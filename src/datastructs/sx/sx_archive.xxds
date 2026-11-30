@@ -14,7 +14,8 @@ include("_sx_archive_lzip");
 include("_sx_archive_lzop");
 include("_sx_archive_zstd");
 
-function fileTypes() { return ["CPIO", "CAB", "LZIP", "ZSTD", "LZ4", "LZOP"]; }
+// CPIO, CAB: served by the hand-written cpio.xxds, cab.xxds scripts.
+function fileTypes() { return ["LZIP", "ZSTD", "LZ4", "LZOP"]; }
 
 var sx_archive_layouts = [sx_a_cpio_newc_header, sx_a_cpio_odc_header, sx_a_cpio_afio_header, sx_a_cpio_binary_le_header,
     sx_a_cpio_binary_be_header, sx_a_cpio_solaris_tl, sx_a_cpio_solaris_tg, sx_a_cpio_solaris_block, sx_a_cab_header,

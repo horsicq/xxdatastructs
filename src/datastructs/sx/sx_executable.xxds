@@ -14,7 +14,8 @@ include("_sx_executable_msdos");
 include("_sx_executable_te_executable");
 include("_sx_executable_wasm");
 
-function fileTypes() { return ["MSDOS", "DEX", "WASM", "MACHOFAT", "COFF_OBJECT", "TE_EXECUTABLE"]; }
+// MSDOS: served by the hand-written msdos.xxds scripts.
+function fileTypes() { return ["DEX", "WASM", "MACHOFAT", "COFF_OBJECT", "TE_EXECUTABLE"]; }
 
 var sx_executable_layouts = [sx_mz_header, sx_mz_extended_header, sx_mz_relocation, sx_dex_header_le, sx_dex_header_be,
     sx_dex_map_list_le, sx_dex_map_list_be, sx_dex_map_item_le, sx_dex_map_item_be, sx_dex_string_id_item_le,

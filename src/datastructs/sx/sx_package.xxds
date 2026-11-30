@@ -27,9 +27,8 @@ include("_sx_package_xpak");
 include("_sx_package_zlib");
 include("_sx_package_zoo");
 
-function fileTypes() { return ["ACE", "ALZ", "ARJ", "LZMA", "UNIX_PACK", "ZLIB", "UNIX_COMPRESS", "XAR", "LHA", "HA", "ZOO",
-    "PP20", "TNEF", "BINDER", "WIM", "XPAK", "CHM", "RPM", "SNAPPY_FRAMED", "TEX_DVI", "LZMA86", "MOZILLA_MAR", "CFBF",
-    "CHROMIUM_PAK"]; }
+// ARJ, XAR, LHA: served by the hand-written arj.xxds, xar.xxds, lha.xxds scripts.
+function fileTypes() { return ["ACE", "ALZ", "LZMA", "UNIX_PACK", "ZLIB", "UNIX_COMPRESS", "HA", "ZOO", "PP20", "TNEF", "BINDER", "WIM", "XPAK", "CHM", "RPM", "SNAPPY_FRAMED", "TEX_DVI", "LZMA86", "MOZILLA_MAR", "CFBF", "CHROMIUM_PAK"]; }
 
 var sx_package_layouts = [sx_p_arj_prefix, sx_p_arj_main, sx_p_arj_file, sx_p_crc32, sx_p_crc16, sx_p_length16, sx_p_ace_main,
     sx_p_ace_generic, sx_p_ace_file32, sx_p_ace_file64, sx_p_alz_header, sx_p_alz_file, sx_p_alz_sizes1, sx_p_alz_sizes2,
