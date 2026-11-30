@@ -1,0 +1,1305 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// .NET (CLR) images (ECMA-335 II.22 - II.25): a PE image with a CLR header.
+// Reports every PE structure of pe.xxds, then the CLR header, the metadata
+// root with its stream headers, the metadata tables stream (#~ or #-: its
+// header and one occurrence per table), the #GUID heap, the method bodies
+// (tiny and fat headers with their IL, extra sections and exception clauses),
+// the managed resources, the strong name signature and the VTable fixups with
+// their slots. The #Strings, #US and #Blob heaps are special (SPEC)
+// structures listing their entries; table rows that index a heap show the
+// string, the blob size or the GUID as a comment.
+//
+// Ids 112..117 (RESERVED_112..117 in pe.xxds) are the CLR structures
+// (XX_DOTNET_DATA_STRUCT_*, include/xxfclib/formats/executable/dotnet/xx_dotnet.h).
+// The structures added here have ids of their own from 1001 (the stream
+// structures) and 1100 + table number (the metadata tables), away from the
+// ids pe.xxds appends.
+
+include("pe");
+
+// include() runs after the function declarations of this script were hoisted,
+// so the fileTypes/structs/scan of pe.xxds replaced them. The DOTNET versions
+// are therefore named dn*() and installed by assignment below; fileTypes()
+// stays a declaration because the registry generator reads it textually.
+function fileTypes() { return ["DOTNET"]; }
+function dnFileTypes() { return ["DOTNET"]; }
+
+var DN_NAMES = {
+    112: "IMAGE_COR20_HEADER",
+    113: "STORAGESIGNATURE",
+    114: "STORAGEHEADER",
+    115: "STORAGESTREAM",
+    116: "IMAGE_COR_VTABLEFIXUP",
+    117: "CLR_RAW"
+};
+
+var DN_MAX_STREAMS = 64;
+var DN_MAX_METHODS = 150000;      // method bodies reported
+var DN_MAX_SECTIONS = 16;         // extra sections of one method body
+var DN_MAX_RESOURCES = 16384;
+var DN_MAX_TEXT = 200;            // characters of a heap string in a comment
+var DN_RESERVE = 4096;            // occurrences left for whatever follows a big list
+var DN_TABLE_ID = 1100;           // id of metadata table 0 (Module)
+
+// The structures added to the catalog of pe.xxds: [id, name, description].
+var DN_EXTRA = [
+    [1001, "CLR_TABLES_HEADER", "The header of the metadata tables stream (#~, or #- when unoptimized): heap index widths, the bit masks of the present and of the sorted tables, and one row count per present table."],
+    [1002, "CLR_GUID", "One 16-byte entry of the #GUID heap; rows refer to it by 1-based index."],
+    [1003, "CLR_METHOD_BODY_TINY", "A method body with a tiny header: one byte holding the format (low two bits 10) and the code size, then the IL. No locals, no exception clauses, at most 8 stack slots."],
+    [1004, "CLR_METHOD_BODY_FAT", "A method body with a fat header: flags and header size, maximum stack depth, code size and the token of the local variable signature, then the IL."],
+    [1005, "CLR_METHOD_SECTION_SMALL", "Header of an extra data section after the IL of a fat method body (small form): kind and a one-byte size."],
+    [1006, "CLR_METHOD_SECTION_FAT", "Header of an extra data section after the IL of a fat method body (fat form): kind and a three-byte size."],
+    [1007, "CLR_EH_CLAUSE_SMALL", "One exception handling clause, small form (12 bytes): the protected block, its handler and the caught class or the filter."],
+    [1008, "CLR_EH_CLAUSE_FAT", "One exception handling clause, fat form (24 bytes): the protected block, its handler and the caught class or the filter."],
+    [1009, "CLR_RESOURCE", "One embedded managed resource: a 32-bit length followed by the data. ManifestResource.Offset points here, from the start of the Resources directory."],
+    [1010, "CLR_STRONG_NAME_SIGNATURE", "The strong name signature: the RSA signature over the hash of the image, or zeros when the assembly is delay-signed."],
+    [1011, "CLR_VTABLE_SLOT", "One slot of a VTable fixup: a metadata token the loader replaces with the address of the method (or of a thunk to it)."],
+    [1012, "CLR_STRINGS_HEAP", "The #Strings heap: NUL-terminated UTF-8 identifiers. Rows refer to a string by the offset of its first byte."],
+    [1013, "CLR_US_HEAP", "The #US heap: user string literals. Each entry is a compressed length, UTF-16LE text and one flag byte; ldstr refers to an entry by offset (token 0x70xxxxxx)."],
+    [1014, "CLR_BLOB_HEAP", "The #Blob heap: signatures, constants, custom attribute values and public keys. Each entry is a compressed length followed by the bytes; rows refer to an entry by offset."]
+];
+
+// Structures whose field list depends only on their size (their hooks read the value they are passed):
+// the host builds the list once per size instead of once per method body (RULES.md, section 4).
+var DN_SIZED_FIELDS = { 1003: true, 1005: true, 1006: true };
+
+// The heaps are special (SPEC) structures decoded to one row per entry.
+var DN_HEAP_STRUCTS = { "#Strings": "CLR_STRINGS_HEAP", "#US": "CLR_US_HEAP", "#Blob": "CLR_BLOB_HEAP" };
+var DN_MAX_HEAP_ROWS = 4000;      // entries listed of one heap; the rest is one closing row
+
+// ----------------------------------------------- metadata schema (II.22)
+
+// Column kinds: u1/u2/u4 fixed integers; S, G, B indexes into #Strings, #GUID, #Blob; T<n> a row index into
+// table n; C<name> a coded index (DN_CODED).
+var DN_TABLES = [
+    ["Module", [["Generation", "u2"], ["Name", "S"], ["Mvid", "G"], ["EncId", "G"], ["EncBaseId", "G"]]],
+    ["TypeRef", [["ResolutionScope", "CResolutionScope"], ["TypeName", "S"], ["TypeNamespace", "S"]]],
+    ["TypeDef", [["Flags", "u4"], ["TypeName", "S"], ["TypeNamespace", "S"], ["Extends", "CTypeDefOrRef"], ["FieldList", "T4"],
+        ["MethodList", "T6"]]],
+    ["FieldPtr", [["Field", "T4"]]],
+    ["Field", [["Flags", "u2"], ["Name", "S"], ["Signature", "B"]]],
+    ["MethodPtr", [["Method", "T6"]]],
+    ["MethodDef", [["RVA", "u4"], ["ImplFlags", "u2"], ["Flags", "u2"], ["Name", "S"], ["Signature", "B"], ["ParamList", "T8"]]],
+    ["ParamPtr", [["Param", "T8"]]],
+    ["Param", [["Flags", "u2"], ["Sequence", "u2"], ["Name", "S"]]],
+    ["InterfaceImpl", [["Class", "T2"], ["Interface", "CTypeDefOrRef"]]],
+    ["MemberRef", [["Class", "CMemberRefParent"], ["Name", "S"], ["Signature", "B"]]],
+    ["Constant", [["Type", "u1"], ["Padding", "u1"], ["Parent", "CHasConstant"], ["Value", "B"]]],
+    ["CustomAttribute", [["Parent", "CHasCustomAttribute"], ["Type", "CCustomAttributeType"], ["Value", "B"]]],
+    ["FieldMarshal", [["Parent", "CHasFieldMarshal"], ["NativeType", "B"]]],
+    ["DeclSecurity", [["Action", "u2"], ["Parent", "CHasDeclSecurity"], ["PermissionSet", "B"]]],
+    ["ClassLayout", [["PackingSize", "u2"], ["ClassSize", "u4"], ["Parent", "T2"]]],
+    ["FieldLayout", [["Offset", "u4"], ["Field", "T4"]]],
+    ["StandAloneSig", [["Signature", "B"]]],
+    ["EventMap", [["Parent", "T2"], ["EventList", "T20"]]],
+    ["EventPtr", [["Event", "T20"]]],
+    ["Event", [["EventFlags", "u2"], ["Name", "S"], ["EventType", "CTypeDefOrRef"]]],
+    ["PropertyMap", [["Parent", "T2"], ["PropertyList", "T23"]]],
+    ["PropertyPtr", [["Property", "T23"]]],
+    ["Property", [["Flags", "u2"], ["Name", "S"], ["Type", "B"]]],
+    ["MethodSemantics", [["Semantics", "u2"], ["Method", "T6"], ["Association", "CHasSemantics"]]],
+    ["MethodImpl", [["Class", "T2"], ["MethodBody", "CMethodDefOrRef"], ["MethodDeclaration", "CMethodDefOrRef"]]],
+    ["ModuleRef", [["Name", "S"]]],
+    ["TypeSpec", [["Signature", "B"]]],
+    ["ImplMap", [["MappingFlags", "u2"], ["MemberForwarded", "CMemberForwarded"], ["ImportName", "S"], ["ImportScope", "T26"]]],
+    ["FieldRVA", [["RVA", "u4"], ["Field", "T4"]]],
+    ["EncLog", [["Token", "u4"], ["FuncCode", "u4"]]],
+    ["EncMap", [["Token", "u4"]]],
+    ["Assembly", [["HashAlgId", "u4"], ["MajorVersion", "u2"], ["MinorVersion", "u2"], ["BuildNumber", "u2"], ["RevisionNumber", "u2"],
+        ["Flags", "u4"], ["PublicKey", "B"], ["Name", "S"], ["Culture", "S"]]],
+    ["AssemblyProcessor", [["Processor", "u4"]]],
+    ["AssemblyOS", [["OSPlatformID", "u4"], ["OSMajorVersion", "u4"], ["OSMinorVersion", "u4"]]],
+    ["AssemblyRef", [["MajorVersion", "u2"], ["MinorVersion", "u2"], ["BuildNumber", "u2"], ["RevisionNumber", "u2"], ["Flags", "u4"],
+        ["PublicKeyOrToken", "B"], ["Name", "S"], ["Culture", "S"], ["HashValue", "B"]]],
+    ["AssemblyRefProcessor", [["Processor", "u4"], ["AssemblyRef", "T35"]]],
+    ["AssemblyRefOS", [["OSPlatformID", "u4"], ["OSMajorVersion", "u4"], ["OSMinorVersion", "u4"], ["AssemblyRef", "T35"]]],
+    ["File", [["Flags", "u4"], ["Name", "S"], ["HashValue", "B"]]],
+    ["ExportedType", [["Flags", "u4"], ["TypeDefId", "u4"], ["TypeName", "S"], ["TypeNamespace", "S"], ["Implementation", "CImplementation"]]],
+    ["ManifestResource", [["Offset", "u4"], ["Flags", "u4"], ["Name", "S"], ["Implementation", "CImplementation"]]],
+    ["NestedClass", [["NestedClass", "T2"], ["EnclosingClass", "T2"]]],
+    ["GenericParam", [["Number", "u2"], ["Flags", "u2"], ["Owner", "CTypeOrMethodDef"], ["Name", "S"]]],
+    ["MethodSpec", [["Method", "CMethodDefOrRef"], ["Instantiation", "B"]]],
+    ["GenericParamConstraint", [["Owner", "T42"], ["Constraint", "CTypeDefOrRef"]]]
+];
+
+// Coded indexes (II.24.2.6): [tag bits, tables by tag (-1: unused tag)].
+var DN_CODED = {
+    TypeDefOrRef: [2, [2, 1, 27]],
+    HasConstant: [2, [4, 8, 23]],
+    HasCustomAttribute: [5, [6, 4, 1, 2, 8, 9, 10, 0, 14, 23, 20, 17, 26, 27, 32, 35, 38, 39, 40, 42, 44, 43]],
+    HasFieldMarshal: [1, [4, 8]],
+    HasDeclSecurity: [2, [2, 6, 32]],
+    MemberRefParent: [3, [2, 1, 26, 6, 27]],
+    HasSemantics: [1, [20, 23]],
+    MethodDefOrRef: [1, [6, 10]],
+    MemberForwarded: [1, [4, 6]],
+    Implementation: [2, [38, 35, 39]],
+    CustomAttributeType: [3, [-1, -1, 6, 10, -1]],
+    ResolutionScope: [2, [0, 26, 35, 1]],
+    TypeOrMethodDef: [1, [2, 6]]
+};
+
+// Portable PDB tables (0x30..0x37) may follow in a #Pdb stream; they are named only.
+var DN_PDB_TABLES = { 48: "Document", 49: "MethodDebugInformation", 50: "LocalScope", 51: "LocalVariable", 52: "LocalConstant",
+    53: "ImportScope", 54: "StateMachineMethod", 55: "CustomDebugInformation" };
+
+var DN_STREAM_NAMES = { "#~": "Metadata tables (optimized)", "#-": "Metadata tables (unoptimized, may hold pointer tables)",
+    "#Strings": "Identifier strings, UTF-8, NUL-terminated", "#US": "User strings, UTF-16LE, length-prefixed",
+    "#Blob": "Signatures and other binary data, length-prefixed", "#GUID": "16-byte GUIDs", "#Pdb": "Portable PDB stream",
+    "#JTD": "Edit-and-continue marker: all indexes are 4 bytes wide" };
+
+function dnTableName(t) {
+    if (t < DN_TABLES.length) return DN_TABLES[t][0];
+    return DN_PDB_TABLES[t] !== undefined ? DN_PDB_TABLES[t] : "Table" + Util.hex(t, 2);
+}
+
+function dnStructName(t) { return "CLR_TABLE_" + DN_TABLES[t][0].toUpperCase(); }
+
+// ------------------------------------------------------------ flag names
+
+var DN_COMIMAGE_FLAGS = [[0x00000001, "COMIMAGE_FLAGS_ILONLY"], [0x00000002, "COMIMAGE_FLAGS_32BITREQUIRED"],
+    [0x00000004, "COMIMAGE_FLAGS_IL_LIBRARY"], [0x00000008, "COMIMAGE_FLAGS_STRONGNAMESIGNED"],
+    [0x00000010, "COMIMAGE_FLAGS_NATIVE_ENTRYPOINT"], [0x00010000, "COMIMAGE_FLAGS_TRACKDEBUGDATA"],
+    [0x00020000, "COMIMAGE_FLAGS_32BITPREFERRED"]];
+
+var DN_VTABLE_FLAGS = [[0x01, "COR_VTABLE_32BIT"], [0x02, "COR_VTABLE_64BIT"], [0x04, "COR_VTABLE_FROM_UNMANAGED"],
+    [0x08, "COR_VTABLE_FROM_UNMANAGED_RETAIN_APPDOMAIN"], [0x10, "COR_VTABLE_CALL_MOST_DERIVED"]];
+
+var DN_HEAP_FLAGS = [[0x01, "#Strings indexes are 4 bytes"], [0x02, "#GUID indexes are 4 bytes"], [0x04, "#Blob indexes are 4 bytes"],
+    [0x08, "padding"], [0x20, "delta only"], [0x40, "extra 4 bytes after the row counts"], [0x80, "has deleted rows"]];
+
+var DN_ACCESS = ["CompilerControlled", "Private", "FamANDAssem", "Assembly", "Family", "FamORAssem", "Public"];
+var DN_TYPE_VISIBILITY = ["NotPublic", "Public", "NestedPublic", "NestedPrivate", "NestedFamily", "NestedAssembly", "NestedFamANDAssem",
+    "NestedFamORAssem"];
+var DN_TYPE_FLAGS = [[0x00000008, "SequentialLayout"], [0x00000010, "ExplicitLayout"], [0x00000020, "Interface"], [0x00000080, "Abstract"],
+    [0x00000100, "Sealed"], [0x00000400, "SpecialName"], [0x00000800, "RTSpecialName"], [0x00001000, "Import"],
+    [0x00002000, "Serializable"], [0x00004000, "WindowsRuntime"], [0x00030000, "CustomFormatClass"], [0x00010000, "UnicodeClass"],
+    [0x00020000, "AutoClass"], [0x00040000, "HasSecurity"], [0x00100000, "BeforeFieldInit"], [0x00200000, "Forwarder"]];
+var DN_FIELD_FLAGS = [[0x0010, "Static"], [0x0020, "InitOnly"], [0x0040, "Literal"], [0x0080, "NotSerialized"], [0x0100, "HasFieldRVA"],
+    [0x0200, "SpecialName"], [0x0400, "RTSpecialName"], [0x1000, "HasFieldMarshal"], [0x2000, "PinvokeImpl"], [0x8000, "HasDefault"]];
+var DN_METHOD_FLAGS = [[0x0008, "UnmanagedExport"], [0x0010, "Static"], [0x0020, "Final"], [0x0040, "Virtual"], [0x0080, "HideBySig"],
+    [0x0100, "NewSlot"], [0x0200, "Strict"], [0x0400, "Abstract"], [0x0800, "SpecialName"], [0x1000, "RTSpecialName"],
+    [0x2000, "PinvokeImpl"], [0x4000, "HasSecurity"], [0x8000, "RequireSecObject"]];
+var DN_CODE_TYPES = ["IL", "Native", "OPTIL", "Runtime"];
+var DN_IMPL_FLAGS = [[0x0004, "Unmanaged"], [0x0008, "NoInlining"], [0x0010, "ForwardRef"], [0x0020, "Synchronized"],
+    [0x0040, "NoOptimization"], [0x0080, "PreserveSig"], [0x0100, "AggressiveInlining"], [0x0200, "AggressiveOptimization"],
+    [0x1000, "InternalCall"]];
+var DN_PARAM_FLAGS = [[0x0001, "In"], [0x0002, "Out"], [0x0010, "Optional"], [0x1000, "HasDefault"], [0x2000, "HasFieldMarshal"]];
+var DN_ASSEMBLY_FLAGS = [[0x0001, "PublicKey"], [0x0100, "Retargetable"], [0x0200, "WindowsRuntime"],
+    [0x4000, "DisableJITcompileOptimizer"], [0x8000, "EnableJITcompileTracking"]];
+var DN_HASH_ALGORITHMS = { 0x0000: "None", 0x8003: "MD5", 0x8004: "SHA1", 0x800C: "SHA256", 0x800D: "SHA384", 0x800E: "SHA512" };
+var DN_SPECIAL_FLAGS = [[0x0200, "SpecialName"], [0x0400, "RTSpecialName"], [0x1000, "HasDefault"]];
+var DN_SEMANTICS = [[0x01, "Setter"], [0x02, "Getter"], [0x04, "Other"], [0x08, "AddOn"], [0x10, "RemoveOn"], [0x20, "Fire"]];
+var DN_GENERIC_FLAGS = [[0x01, "Covariant"], [0x02, "Contravariant"], [0x04, "ReferenceTypeConstraint"],
+    [0x08, "NotNullableValueTypeConstraint"], [0x10, "DefaultConstructorConstraint"]];
+var DN_PINVOKE_FLAGS = [[0x0001, "NoMangle"], [0x0040, "SupportsLastError"]];
+var DN_PINVOKE_CHARSETS = { 0x0002: "CharSetAnsi", 0x0004: "CharSetUnicode", 0x0006: "CharSetAuto" };
+var DN_PINVOKE_CALLCONVS = { 0x0100: "CallConvWinapi", 0x0200: "CallConvCdecl", 0x0300: "CallConvStdcall",
+    0x0400: "CallConvThiscall", 0x0500: "CallConvFastcall" };
+var DN_SECURITY_ACTIONS = { 1: "Request", 2: "Demand", 3: "Assert", 4: "Deny", 5: "PermitOnly", 6: "LinkDemand",
+    7: "InheritanceDemand", 8: "RequestMinimum", 9: "RequestOptional", 10: "RequestRefuse", 11: "PrejitGrant", 12: "PrejitDenied",
+    13: "NonCasDemand", 14: "NonCasLinkDemand", 15: "NonCasInheritance" };
+var DN_ELEMENT_TYPES = { 0x02: "ELEMENT_TYPE_BOOLEAN", 0x03: "ELEMENT_TYPE_CHAR", 0x04: "ELEMENT_TYPE_I1", 0x05: "ELEMENT_TYPE_U1",
+    0x06: "ELEMENT_TYPE_I2", 0x07: "ELEMENT_TYPE_U2", 0x08: "ELEMENT_TYPE_I4", 0x09: "ELEMENT_TYPE_U4", 0x0A: "ELEMENT_TYPE_I8",
+    0x0B: "ELEMENT_TYPE_U8", 0x0C: "ELEMENT_TYPE_R4", 0x0D: "ELEMENT_TYPE_R8", 0x0E: "ELEMENT_TYPE_STRING",
+    0x12: "ELEMENT_TYPE_CLASS (null reference)" };
+var DN_SIGNATURE_KINDS = { 0: "DEFAULT", 1: "C", 2: "STDCALL", 3: "THISCALL", 4: "FASTCALL", 5: "VARARG", 6: "FIELD", 7: "LOCAL_SIG",
+    8: "PROPERTY", 9: "UNMANAGED", 10: "GENERICINST" };
+var DN_EH_FLAGS = { 0: "COR_ILEXCEPTION_CLAUSE_EXCEPTION (typed catch)", 1: "COR_ILEXCEPTION_CLAUSE_FILTER",
+    2: "COR_ILEXCEPTION_CLAUSE_FINALLY", 4: "COR_ILEXCEPTION_CLAUSE_FAULT" };
+var DN_METHOD_BODY_FLAGS = [[0x08, "CorILMethod_MoreSects"], [0x10, "CorILMethod_InitLocals"]];
+var DN_SECTION_FLAGS = [[0x01, "CorILMethod_Sect_EHTable"], [0x02, "CorILMethod_Sect_OptILTable"], [0x40, "CorILMethod_Sect_FatFormat"],
+    [0x80, "CorILMethod_Sect_MoreSects"]];
+
+// ---------------------------------------------------------------- catalog
+
+function dnStructs() {
+    var list = peStructs(), i, t;
+    for (i = 0; i < list.length; i++) {
+        if (DN_NAMES[list[i].id] !== undefined) {
+            list[i].name = DN_NAMES[list[i].id];
+            list[i].fields = dnRecordFields;
+        }
+    }
+    for (i = 0; i < DN_EXTRA.length; i++) {
+        if (DN_EXTRA[i][0] >= 1012) list.push({ id: DN_EXTRA[i][0], name: DN_EXTRA[i][1], specHandle: dnHeapRows, description: DN_EXTRA[i][2] });
+        else list.push({ id: DN_EXTRA[i][0], name: DN_EXTRA[i][1], fields: dnExtraFields, description: DN_EXTRA[i][2],
+            sizedFields: DN_SIZED_FIELDS[DN_EXTRA[i][0]] === true });
+    }
+    for (t = 0; t < DN_TABLES.length; t++) {
+        list.push({ id: DN_TABLE_ID + t, name: dnStructName(t), fields: dnTableFields,
+            description: "Metadata table " + Util.hex(t, 2) + " (" + DN_TABLES[t][0] + "): one entry per row. Index widths follow the heap sizes and the row counts of the tables stream header." });
+    }
+    return list;
+}
+
+function dnScan() { return peScan(dnClr); }
+
+fileTypes = dnFileTypes;
+structs = dnStructs;
+scan = dnScan;
+
+// ------------------------------------------------------- metadata facts
+
+// Static column descriptors of every table, built once from DN_TABLES (nothing in them depends on a file):
+// { name, kind ("u", "S", "G", "B", "T", "C"), arg (bytes, table number or coded index name) }.
+function dnBuildSchema() {
+    var schema = [], t, i, columns, text;
+    for (t = 0; t < DN_TABLES.length; t++) {
+        columns = [];
+        for (i = 0; i < DN_TABLES[t][1].length; i++) {
+            text = DN_TABLES[t][1][i][1];
+            columns.push({ name: DN_TABLES[t][1][i][0], kind: text.charAt(0),
+                arg: text.charAt(0) === "C" ? text.substr(1) : (text.length > 1 ? +text.substr(1) : 0) });
+        }
+        schema.push(columns);
+    }
+    return schema;
+}
+var DN_SCHEMA = dnBuildSchema();
+
+// Structure name -> table number.
+function dnBuildStructIndex() {
+    var map = {}, t;
+    for (t = 0; t < DN_TABLES.length; t++) map[dnStructName(t)] = t;
+    return map;
+}
+var DN_STRUCT_INDEX = dnBuildStructIndex();
+
+// The file offset of the CLR header (data directory 14, at least 72 bytes), -1 when there is none.
+function dnClrOffset() {
+    var nt, optional, prefix, count, available, rva, size;
+    if (!File.valid(0, 64)) return -1;
+    nt = File.u32(0x3C);
+    if (!File.valid(nt, 24 + 112 + 15 * 8)) return -1;
+    optional = nt + 24;
+    prefix = File.u16(optional) === 0x20B ? 112 : 96;
+    count = File.u32(optional + prefix - 4);
+    available = File.u16(nt + 20) >= prefix ? Math.floor((File.u16(nt + 20) - prefix) / 8) : 0;
+    if (count > available) count = available;
+    if (count < 15) return -1;
+    rva = File.u32(optional + prefix + 14 * 8);
+    size = File.u32(optional + prefix + 14 * 8 + 4);
+    if (!rva || size < 72) return -1;
+    return peRva(rva, 72);
+}
+
+// Everything the scanner and the hooks need to know about the CLR data of the file: the CLR header, the
+// metadata root, the streams and, when the tables stream parses, the row counts, the index widths and the
+// offset of every table. Derived once per file through the host (Format.memo); every comment hook of a
+// method body or a table row needs it. The result is shared: callers must not change it (columnCache is
+// filled lazily, with values derived from the file only).
+function dnMeta() { return Format.memo("dnMeta", dnMetaCompute); }
+
+function dnMetaCompute() {
+    var rva, size, m, versionLength, storage, count, cursor, index, nameLength, next, name, o, n, s, clr = dnClrOffset();
+    if (clr < 0) return null;
+    m = { clr: clr, md: -1, mdSize: 0, streams: {}, streamList: [], tables: null };
+    m.flags = File.u32(m.clr + 16);
+    rva = File.u32(m.clr + 8);
+    size = File.u32(m.clr + 12);
+    if (!rva || size < 20 || (o = peRva(rva, size)) < 0 || File.u32(o) !== 0x424A5342) return m;
+    versionLength = File.u32(o + 12);
+    storage = peAlign(16 + versionLength, 4);
+    if (versionLength > size - 16 || storage > size - 4) return m;
+    m.md = o;
+    m.mdSize = size;
+    count = File.u16(o + storage + 2);
+    cursor = storage + 4;
+    for (index = 0; index < count && index < DN_MAX_STREAMS; index++) {
+        if (size - cursor < 9) break;
+        nameLength = peCString(o + cursor + 8, size - cursor - 8);
+        if (!nameLength) break;
+        next = peAlign(cursor + 8 + nameLength, 4);
+        if (next > size) break;
+        name = File.cstr(o + cursor + 8, nameLength);
+        s = { name: name, header: o + cursor, headerSize: next - cursor, o: -1, n: 0 };
+        n = File.u32(o + cursor + 4);
+        if (File.u32(o + cursor) <= size && n <= size - File.u32(o + cursor)) {
+            s.o = o + File.u32(o + cursor);
+            s.n = n;
+        }
+        m.streamList.push(s);
+        // A later header of the same name wins, as in the runtime.
+        m.streams[name] = s;
+        cursor = next;
+    }
+    s = m.streams["#~"] !== undefined ? m.streams["#~"] : m.streams["#-"];
+    if (s !== undefined && s.o >= 0 && s.n >= 24) dnTables(m, s);
+    return m;
+}
+
+function dnHeap(m, name) {
+    var s = m.streams[name];
+    return s !== undefined && s.o >= 0 && s.n > 0 ? s : null;
+}
+
+// The byte width of a column.
+function dnColumnSize(m, column) {
+    switch (column.kind) {
+        case "u": return column.arg;
+        case "S": return m.stringWidth;
+        case "G": return m.guidWidth;
+        case "B": return m.blobWidth;
+        case "T": return m.wide || m.rows[column.arg] > 0xFFFF ? 4 : 2;
+        default: return m.codedWidth[column.arg];
+    }
+}
+
+// Parses the tables stream header at s and places the tables behind it.
+function dnTables(m, s) {
+    var o = s.o, n = s.n, pos = 24, t, present, i, columns, rowSize, cursor, known = true, name, coded, limit;
+    m.heapSizes = File.u8(o + 6);
+    m.validLow = File.u32(o + 8);
+    m.validHigh = File.u32(o + 12);
+    m.rows = [];
+    m.present = [];
+    for (t = 0; t < 64; t++) {
+        present = (((t < 32 ? m.validLow : m.validHigh) >>> (t & 31)) & 1) === 1;
+        m.present.push(present);
+        if (present) {
+            if (pos + 4 > n) return;
+            m.rows.push(File.u32(o + pos));
+            pos += 4;
+        } else {
+            m.rows.push(0);
+        }
+    }
+    if (m.heapSizes & 0x40) pos += 4;
+    if (pos > n) return;
+    // "#JTD" (edit-and-continue) streams use 4-byte indexes everywhere.
+    m.wide = m.streams["#JTD"] !== undefined;
+    m.stringWidth = (m.heapSizes & 1) || m.wide ? 4 : 2;
+    m.guidWidth = (m.heapSizes & 2) || m.wide ? 4 : 2;
+    m.blobWidth = (m.heapSizes & 4) || m.wide ? 4 : 2;
+    // A coded index is 2 bytes while every table it can name has fewer than 2^(16 - tag bits) rows.
+    m.codedWidth = {};
+    for (name in DN_CODED) {
+        coded = DN_CODED[name];
+        limit = Math.pow(2, 16 - coded[0]);
+        m.codedWidth[name] = m.wide ? 4 : 2;
+        for (i = 0; i < coded[1].length; i++) if (coded[1][i] >= 0 && m.rows[coded[1][i]] >= limit) m.codedWidth[name] = 4;
+    }
+    m.headerSize = pos;
+    m.rowSize = [];
+    m.tableOffset = [];
+    m.columnCache = [];
+    cursor = o + pos;
+    for (t = 0; t < 64; t++) {
+        if (t >= DN_TABLES.length) {
+            // A table this script has no layout for: everything from it on cannot be placed.
+            if (m.present[t] && m.rows[t] !== 0) known = false;
+            m.rowSize.push(0);
+            m.tableOffset.push(-1);
+            continue;
+        }
+        columns = DN_SCHEMA[t];
+        rowSize = 0;
+        for (i = 0; i < columns.length; i++) rowSize += dnColumnSize(m, columns[i]);
+        m.rowSize.push(rowSize);
+        if (known && m.present[t] && m.rows[t] !== 0 && m.rows[t] * rowSize <= o + n - cursor) {
+            m.tableOffset.push(cursor);
+            cursor += m.rows[t] * rowSize;
+        } else {
+            if (m.present[t] && m.rows[t] !== 0) known = false;
+            m.tableOffset.push(-1);
+        }
+    }
+    m.tablesEnd = cursor;
+    m.tablesStream = s;
+    m.tables = true;
+}
+
+// The columns of a table in this file: the schema entries with their offset and size.
+function dnColumns(m, t) {
+    var columns = m.columnCache[t], schema, i, offset = 0, size;
+    if (columns !== undefined) return columns;
+    columns = [];
+    schema = DN_SCHEMA[t];
+    for (i = 0; i < schema.length; i++) {
+        size = dnColumnSize(m, schema[i]);
+        columns.push({ name: schema[i].name, kind: schema[i].kind, arg: schema[i].arg, offset: offset, size: size });
+        offset += size;
+    }
+    m.columnCache[t] = columns;
+    return columns;
+}
+
+// The value of a column of a 1-based row; -1 when the row is not there.
+function dnCell(m, t, row, columnIndex) {
+    var column, o;
+    if (!m.tables || t < 0 || t >= DN_TABLES.length || m.tableOffset[t] < 0 || row < 1 || row > m.rows[t]) return -1;
+    column = dnColumns(m, t)[columnIndex];
+    o = m.tableOffset[t] + (row - 1) * m.rowSize[t] + column.offset;
+    return column.size === 1 ? File.u8(o) : (column.size === 2 ? File.u16(o) : File.u32(o));
+}
+
+function dnColumnIndex(t, name) {
+    var i, columns = DN_SCHEMA[t];
+    for (i = 0; i < columns.length; i++) if (columns[i].name === name) return i;
+    return -1;
+}
+
+// ASCII rendering of heap bytes for a comment: other bytes become '?'.
+function dnAscii(text) {
+    var out = "", i, code, n = text.length < DN_MAX_TEXT ? text.length : DN_MAX_TEXT;
+    for (i = 0; i < n; i++) {
+        code = text.charCodeAt(i) & 0xFF;
+        out += code >= 0x20 && code < 0x7F ? String.fromCharCode(code) : "?";
+    }
+    if (text.length > DN_MAX_TEXT) out += "...";
+    return out;
+}
+
+// The #Strings entry at an index; undefined outside the heap.
+function dnString(m, index) {
+    var heap = dnHeap(m, "#Strings"), limit;
+    if (!heap || index < 0 || index >= heap.n) return undefined;
+    limit = heap.n - index;
+    if (limit > DN_MAX_TEXT + 1) limit = DN_MAX_TEXT + 1;
+    return dnAscii(File.cstr(heap.o + index, limit));
+}
+
+// The #Blob entry at an index: { o, n } of its data; null outside the heap.
+function dnBlob(m, index) {
+    var heap = dnHeap(m, "#Blob"), o, b, n, head;
+    if (!heap || index < 0 || index >= heap.n) return null;
+    o = heap.o + index;
+    b = File.u8(o);
+    if (b < 0x80) { n = b; head = 1; }
+    else if ((b & 0xC0) === 0x80) {
+        if (index + 2 > heap.n) return null;
+        n = (b & 0x3F) * 256 + File.u8(o + 1);
+        head = 2;
+    } else if ((b & 0xE0) === 0xC0) {
+        if (index + 4 > heap.n) return null;
+        n = (b & 0x1F) * 16777216 + File.u8(o + 1) * 65536 + File.u8(o + 2) * 256 + File.u8(o + 3);
+        head = 4;
+    } else return null;
+    if (n > heap.n - index - head) return null;
+    return { o: o + head, n: n };
+}
+
+function dnHexBytes(o, n) {
+    var text = File.bytes(o, n), out = "", i, code;
+    for (i = 0; i < text.length; i++) {
+        code = text.charCodeAt(i) & 0xFF;
+        out += PE_HEX_DIGITS.charAt(code >> 4) + PE_HEX_DIGITS.charAt(code & 15);
+    }
+    return out;
+}
+
+// "{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}" of the 16 bytes at o.
+function dnGuidText(o) {
+    var out = "{" + Util.hex(File.u32(o), 8).substr(2) + "-" + Util.hex(File.u16(o + 4), 4).substr(2) + "-" +
+        Util.hex(File.u16(o + 6), 4).substr(2) + "-" + dnHexBytes(o + 8, 2) + "-" + dnHexBytes(o + 10, 6) + "}";
+    return out;
+}
+
+function dnGuid(m, index) {
+    var heap = dnHeap(m, "#GUID");
+    if (index === 0) return "none";
+    if (!heap || index < 1 || index * 16 > heap.n) return undefined;
+    return dnGuidText(heap.o + (index - 1) * 16);
+}
+
+// The TypeDef row that owns member `row` of the list column (FieldList, MethodList): the last type whose list
+// starts at or before the row. 0 when it cannot be told (pointer tables present, no types).
+function dnOwner(m, listColumn, pointerTable, row) {
+    var low = 1, high = m.rows[2], mid, found = 0;
+    if (!m.tables || m.tableOffset[2] < 0 || m.rows[pointerTable] !== 0) return 0;
+    while (low <= high) {
+        mid = Math.floor((low + high) / 2);
+        if (dnCell(m, 2, mid, listColumn) <= row) { found = mid; low = mid + 1; }
+        else high = mid - 1;
+    }
+    return found;
+}
+
+function dnTypeName(m, t, row) {
+    var name = dnString(m, dnCell(m, t, row, dnColumnIndex(t, "TypeName"))),
+        space = dnString(m, dnCell(m, t, row, dnColumnIndex(t, "TypeNamespace")));
+    if (name === undefined) return undefined;
+    return space ? space + "." + name : name;
+}
+
+// A readable name of a row, undefined when the table has none: "Namespace.Type", "Type::Member", a plain name.
+function dnRowName(m, t, row, depth) {
+    var column, name, owner, parent, coded;
+    if (!m.tables || t < 0 || t >= DN_TABLES.length || row < 1 || row > m.rows[t] || m.tableOffset[t] < 0) return undefined;
+    if (t === 1 || t === 2 || t === 39) return dnTypeName(m, t, row);
+    column = dnColumnIndex(t, "Name");
+    if (column < 0) return undefined;
+    name = dnString(m, dnCell(m, t, row, column));
+    if (name === undefined || depth) return name;
+    if (t === 4 || t === 6) {
+        owner = dnOwner(m, t === 4 ? 4 : 5, t === 4 ? 3 : 5, row);
+        parent = owner ? dnTypeName(m, 2, owner) : undefined;
+    } else if (t === 10) {
+        coded = dnDecode(m, "MemberRefParent", dnCell(m, 10, row, 0));
+        parent = coded ? dnRowName(m, coded.table, coded.row, 1) : undefined;
+    }
+    return parent ? parent + "::" + name : name;
+}
+
+// A coded index value: { table, row }; null for an unused tag.
+function dnDecode(m, codedName, value) {
+    var coded = DN_CODED[codedName], scale = Math.pow(2, coded[0]), tag = value % scale, table;
+    if (tag >= coded[1].length) return null;
+    table = coded[1][tag];
+    if (table < 0) return null;
+    return { table: table, row: Math.floor(value / scale) };
+}
+
+function dnRowText(m, t, row) {
+    var name;
+    if (row === 0) return "null";
+    name = dnRowName(m, t, row, 0);
+    return dnTableName(t) + "[" + row + "]" + (name !== undefined && name !== "" ? " \"" + name + "\"" : "") +
+        (m.tables && t < 64 && row > m.rows[t] ? " (past the end of the table)" : "");
+}
+
+// A metadata token: table in the top byte (0x70: a #US offset), row below.
+function dnTokenText(m, token) {
+    var table = Math.floor(token / 16777216), row = token % 16777216;
+    if (token === 0) return "null token";
+    if (table === 0x70) return "User string at #US offset " + Util.hex(row, 6);
+    if (!m || !m.tables || table >= 64) return "Token table " + Util.hex(table, 2) + ", row " + row;
+    return dnRowText(m, table, row);
+}
+
+// Tables whose rows have a name (dnRowName): only their tokens need the metadata for a comment.
+var DN_NAMED_TABLES = { 0: true, 1: true, 2: true, 4: true, 6: true, 8: true, 10: true, 20: true, 23: true, 26: true, 32: true, 35: true,
+    38: true, 39: true, 40: true, 42: true };
+
+function dnTokenComment(value) {
+    var table = Math.floor(value / 16777216);
+    if (value === 0 || table === 0x70) return dnTokenText(null, value);
+    if (table < DN_TABLES.length && !DN_NAMED_TABLES[table]) return dnTableName(table) + "[" + (value % 16777216) + "]";
+    return dnTokenText(dnMeta(), value);
+}
+
+// A flags word: the names of the set bits; `prefix` (an enumerated part) leads.
+function dnFlagsText(value, names, prefix) {
+    var remaining = value, out = prefix === undefined ? "" : prefix, i, mask;
+    for (i = 0; i < names.length; i++) {
+        mask = names[i][0];
+        if (((remaining & mask) >>> 0) === mask) {
+            out += (out ? "|" : "") + names[i][1];
+            remaining = (remaining & ~mask) >>> 0;
+        }
+    }
+    if (remaining !== 0) out += (out ? "|" : "") + Util.hex(remaining, 4);
+    return out === "" ? "0" : out;
+}
+
+// ------------------------------------------------------ table row fields
+
+// What a signature blob starts with (II.23.2): calling convention and parameter count.
+function dnSignatureText(blob) {
+    var first, kind, out, at = 1, count;
+    if (blob.n < 1) return "";
+    first = File.u8(blob.o);
+    kind = first & 0x0F;
+    out = DN_SIGNATURE_KINDS[kind] !== undefined ? DN_SIGNATURE_KINDS[kind] : "kind " + kind;
+    if (first & 0x20) out += "|HASTHIS";
+    if (first & 0x40) out += "|EXPLICITTHIS";
+    if (first & 0x10) { out += "|GENERIC"; at++; }
+    if (kind !== 6 && kind !== 7 && kind !== 10 && blob.n > at) {
+        count = File.u8(blob.o + at);
+        if (count < 0x80) out += ", " + count + (count === 1 ? " parameter" : " parameters");
+    }
+    return ": " + out;
+}
+
+function dnBlobComment(m, table, name) {
+    return function (value) {
+        var blob;
+        if (value === 0) return "Empty blob";
+        blob = dnBlob(m, value);
+        if (!blob) return "Outside the #Blob heap";
+        if (name === "PublicKeyOrToken" || name === "HashValue" || (name === "PublicKey" && blob.n <= 16)) {
+            return blob.n + " Bytes" + (blob.n > 0 && blob.n <= 32 ? ": " + dnHexBytes(blob.o, blob.n) : "") +
+                (name === "PublicKeyOrToken" && blob.n === 8 ? " (public key token)" : "");
+        }
+        if (name === "Signature" && table !== 27 && table !== 17) return blob.n + " Bytes" + dnSignatureText(blob);
+        if (name === "Value" && table === 12 && blob.n >= 2) {
+            return blob.n + " Bytes" + (File.u16(blob.o) === 0x0001 ? ", prolog 0x0001" : ", unexpected prolog");
+        }
+        return blob.n + " Bytes at file offset " + Util.hex(blob.o, 8);
+    };
+}
+
+// Comment of MajorVersion: the four version words, which start `at` bytes into the row.
+function dnVersionComment(at) {
+    return function (value, ds) {
+        var o = ds.offset + at;
+        return File.valid(o, 8) ? "Version " + File.u16(o) + "." + File.u16(o + 2) + "." + File.u16(o + 4) + "." + File.u16(o + 6) : undefined;
+    };
+}
+
+function dnRvaComment(value) {
+    var o;
+    if (value === 0) return "No body";
+    o = peRva(value, 1);
+    return o < 0 ? "RVA outside the file data" : "File offset " + Util.hex(o, 8);
+}
+
+function dnPinvokeFlagsComment(value) {
+    var out = [], cs = value & 0x0006, cc = value & 0x0700, rest = value & ~(0x0006 | 0x0700);
+    if (value & 0x0001) { out.push("NoMangle"); rest &= ~0x0001; }
+    if (DN_PINVOKE_CHARSETS[cs] !== undefined) out.push(DN_PINVOKE_CHARSETS[cs]);
+    if (value & 0x0040) { out.push("SupportsLastError"); rest &= ~0x0040; }
+    if (DN_PINVOKE_CALLCONVS[cc] !== undefined) out.push(DN_PINVOKE_CALLCONVS[cc]);
+    else if (cc !== 0) rest |= cc;
+    if (rest !== 0) out.push(Util.hex(rest, 4));
+    return out.length ? out.join("|") : "0";
+}
+
+// The comment hook of a fixed-integer column, by table and column name.
+function dnIntegerComment(m, t, name) {
+    var key = DN_TABLES[t][0] + "." + name;
+    switch (key) {
+        case "TypeDef.Flags": return function (v) { return dnFlagsText((v & ~7) >>> 0, DN_TYPE_FLAGS, DN_TYPE_VISIBILITY[v & 7]); };
+        case "ExportedType.Flags": return function (v) { return dnFlagsText((v & ~7) >>> 0, DN_TYPE_FLAGS, DN_TYPE_VISIBILITY[v & 7]); };
+        case "Field.Flags": return function (v) {
+            return dnFlagsText(v & ~7, DN_FIELD_FLAGS, DN_ACCESS[v & 7] !== undefined ? DN_ACCESS[v & 7] : "access 7");
+        };
+        case "MethodDef.Flags": return function (v) {
+            return dnFlagsText(v & ~7, DN_METHOD_FLAGS, DN_ACCESS[v & 7] !== undefined ? DN_ACCESS[v & 7] : "access 7");
+        };
+        case "MethodDef.ImplFlags": return function (v) { return dnFlagsText(v & ~3, DN_IMPL_FLAGS, DN_CODE_TYPES[v & 3]); };
+        case "MethodDef.RVA": return dnRvaComment;
+        case "FieldRVA.RVA": return function (v) {
+            var o = peRva(v, 1);
+            return o < 0 ? "RVA outside the file data" : "Initial value at file offset " + Util.hex(o, 8);
+        };
+        case "Param.Flags": return function (v) { return dnFlagsText(v, DN_PARAM_FLAGS); };
+        case "Param.Sequence": return function (v) { return v === 0 ? "The return value" : "Parameter " + v; };
+        case "Constant.Type": return DN_ELEMENT_TYPES;
+        case "DeclSecurity.Action": return DN_SECURITY_ACTIONS;
+        case "Event.EventFlags": return function (v) { return dnFlagsText(v, DN_SPECIAL_FLAGS); };
+        case "Property.Flags": return function (v) { return dnFlagsText(v, DN_SPECIAL_FLAGS); };
+        case "MethodSemantics.Semantics": return function (v) { return dnFlagsText(v, DN_SEMANTICS); };
+        case "ImplMap.MappingFlags": return dnPinvokeFlagsComment;
+        case "Assembly.HashAlgId": return DN_HASH_ALGORITHMS;
+        case "Assembly.MajorVersion": return dnVersionComment(4);
+        case "AssemblyRef.MajorVersion": return dnVersionComment(0);
+        case "Assembly.Flags": return function (v) { return dnFlagsText(v, DN_ASSEMBLY_FLAGS); };
+        case "AssemblyRef.Flags": return function (v) { return dnFlagsText(v, DN_ASSEMBLY_FLAGS); };
+        case "File.Flags": return { 0: "ContainsMetaData", 1: "ContainsNoMetaData" };
+        case "ManifestResource.Flags": return function (v) {
+            return (v & 7) === 1 ? "Public" : ((v & 7) === 2 ? "Private" : Util.hex(v, 8));
+        };
+        case "ManifestResource.Offset": return function (v, ds) {
+            var base = File.u32(m.clr + 24), size = File.u32(m.clr + 28), o;
+            if (!base || v >= size || (o = peRva(base + v, 4)) < 0) return "Offset in the Resources directory (or in another file)";
+            return "From the Resources directory: file offset " + Util.hex(o, 8);
+        };
+        case "GenericParam.Flags": return function (v) { return dnFlagsText(v, DN_GENERIC_FLAGS); };
+        case "GenericParam.Number": return "Index of the generic parameter";
+        case "ClassLayout.PackingSize": return "Field alignment in bytes";
+        case "ClassLayout.ClassSize": return "Size of the class in bytes";
+        case "FieldLayout.Offset": return "Offset of the field in its class";
+        case "Module.Generation": return "Reserved, zero";
+        case "ExportedType.TypeDefId": return function (v) { return v === 0 ? undefined : "Hint: TypeDef token " + Util.hex(v, 8) + " in the other module"; };
+        case "EncLog.Token": return function (v) { return dnTokenText(m, v); };
+        case "EncMap.Token": return function (v) { return dnTokenText(m, v); };
+        default: return undefined;
+    }
+}
+
+// The end of a member run: FieldList/MethodList/ParamList/EventList/PropertyList name the first row; the run
+// ends before the value of the next row (or at the end of the target table).
+var DN_POINTER_TABLES = { 4: 3, 6: 5, 8: 7, 20: 19, 23: 22 };
+
+function dnListComment(m, t, column, target) {
+    // Unoptimized metadata (#-) reaches the members through a pointer table when that table has rows.
+    if (m.rows[DN_POINTER_TABLES[target]] !== 0) target = DN_POINTER_TABLES[target];
+    return function (value, ds) {
+        var start = m.tableOffset[t], size = m.rowSize[t], row, next;
+        if (value === 0) return "null";
+        if (start < 0 || ds.offset < start || (ds.offset - start) % size !== 0) return dnTableName(target) + "[" + value + "]";
+        row = (ds.offset - start) / size + 1;
+        next = row < m.rows[t] ? dnCell(m, t, row + 1, column) : m.rows[target] + 1;
+        if (next <= value) return "No " + dnTableName(target) + " rows (next would be " + value + ")";
+        return dnTableName(target) + "[" + value + (next - 1 > value ? ".." + (next - 1) : "") + "]";
+    };
+}
+
+// The fields of one row of a metadata table. The occurrence names the table; the layout is the file's.
+function dnTableFields(ds) {
+    var m, t, columns, i, column, type, role, comment, out = [], kind, name, coded;
+    if (ds.offset < 0 || ds.totalSize <= 0) return undefined;
+    m = dnMeta();
+    if (!m || !m.tables) return undefined;
+    t = DN_STRUCT_INDEX[ds.name];
+    if (t === undefined || m.tableOffset[t] < 0) return undefined;
+    columns = dnColumns(m, t);
+    for (i = 0; i < columns.length; i++) {
+        column = columns[i];
+        kind = column.kind;
+        name = column.name;
+        type = column.size === 1 ? "uint8" : (column.size === 2 ? "uint16" : "uint32");
+        role = NONE;
+        comment = undefined;
+        if (kind === "u") {
+            comment = dnIntegerComment(m, t, name);
+            if (name.indexOf("Flags") >= 0 || name === "Semantics") role = FLAGS;
+            else if (name === "RVA") role = VA;
+            else if (name === "Offset" && t === 40) role = OFFSET;
+            else if (name === "Token") role = ID;
+        } else if (kind === "S") {
+            role = OFFSET;
+            comment = (function () {
+                return function (value) {
+                    var text = dnString(m, value);
+                    return text === undefined ? "Outside the #Strings heap" : "\"" + text + "\"";
+                };
+            })();
+        } else if (kind === "G") {
+            role = ID;
+            comment = function (value) {
+                var text = dnGuid(m, value);
+                return text === undefined ? "Outside the #GUID heap" : text;
+            };
+        } else if (kind === "B") {
+            role = OFFSET;
+            comment = dnBlobComment(m, t, name);
+        } else if (kind === "T") {
+            role = ID;
+            if (name.length > 4 && name.substr(name.length - 4) === "List") {
+                comment = dnListComment(m, t, i, column.arg);
+            } else {
+                comment = (function (target) {
+                    return function (value) { return dnRowText(m, target, value); };
+                })(column.arg);
+            }
+        } else {
+            role = ID;
+            comment = (function (codedName) {
+                return function (value) {
+                    var d = dnDecode(m, codedName, value);
+                    return d ? dnRowText(m, d.table, d.row) : "Unused " + codedName + " tag";
+                };
+            })(column.arg);
+        }
+        coded = { name: name, type: type, offset: column.offset, size: column.size, role: role };
+        if (comment !== undefined) coded.comment = comment;
+        if (column.offset + column.size <= ds.totalSize) out.push(coded);
+    }
+    return out.length ? out : undefined;
+}
+
+// --------------------------------------------- fields of the other structures
+
+function dnHeapSizesComment(value) { return dnFlagsText(value, DN_HEAP_FLAGS); }
+
+// The names of the tables of a 64-bit mask stored at offset `field` of the tables stream header.
+function dnMaskComment(field) {
+    return function (value, ds) {
+        var low, high, t, out = "", count = 0;
+        if (!File.valid(ds.offset, 24)) return undefined;
+        low = File.u32(ds.offset + field);
+        high = File.u32(ds.offset + field + 4);
+        for (t = 0; t < 64; t++) {
+            if (Math.floor((t < 32 ? low : high) / Math.pow(2, t % 32)) % 2 === 1) {
+                out += (out ? ", " : "") + dnTableName(t);
+                count++;
+            }
+        }
+        return count + (count === 1 ? " table: " : " tables: ") + (out ? out : "none");
+    };
+}
+
+function dnTablesHeaderFields(ds) {
+    var m = dnMeta(), out, t, pos = 24;
+    out = [["Reserved", "uint32", 0, 4, RESERVED], ["MajorVersion", "uint8", 4, 1, NONE], ["MinorVersion", "uint8", 5, 1, NONE],
+        ["HeapSizes", "uint8", 6, 1, FLAGS, { comment: dnHeapSizesComment }], ["Reserved2", "uint8", 7, 1, RESERVED],
+        ["Valid", "uint64", 8, 8, FLAGS, { comment: dnMaskComment(8) }], ["Sorted", "uint64", 16, 8, FLAGS, { comment: dnMaskComment(16) }]];
+    if (m && m.tables && m.tablesStream.o === ds.offset) {
+        for (t = 0; t < 64; t++) {
+            if (!m.present[t]) continue;
+            out.push(["Rows[" + dnTableName(t) + "]", "uint32", pos, 4, COUNT,
+                t < DN_TABLES.length ? { comment: "Table " + Util.hex(t, 2) + ", " + m.rowSize[t] + "-byte rows" } : undefined]);
+            pos += 4;
+        }
+        if (m.heapSizes & 0x40) out.push(["ExtraData", "uint32", pos, 4, NONE]);
+    }
+    return out;
+}
+
+function dnMethodFlagsComment(value) {
+    return dnFlagsText(value & 0x0FFC, DN_METHOD_BODY_FLAGS, "CorILMethod_FatFormat") + ", header " + ((value >> 12) * 4) + " Bytes";
+}
+
+function dnSectionKindComment(value) { return dnFlagsText(value, DN_SECTION_FLAGS); }
+
+function dnClauseFields(ds, fat) {
+    var flags = File.valid(ds.offset, 4) ? (fat ? File.u32(ds.offset) : File.u16(ds.offset)) : 0, last, w = fat ? "uint32" : "uint16",
+        b = fat ? "uint32" : "uint8", s = fat ? 4 : 2, c = fat ? 4 : 1, at = 0, out = [];
+    function add(name, type, size, role, extra) {
+        out.push([name, type, at, size, role, extra]);
+        at += size;
+    }
+    add("Flags", w, s, FLAGS, { comment: DN_EH_FLAGS });
+    add("TryOffset", w, s, OFFSET, { comment: "Offset of the protected block from the start of the IL" });
+    add("TryLength", b, c, SIZE);
+    add("HandlerOffset", w, s, OFFSET, { comment: "Offset of the handler from the start of the IL" });
+    add("HandlerLength", b, c, SIZE);
+    if (flags === 1) last = ["FilterOffset", "uint32", at, 4, OFFSET, { comment: "Offset of the filter code from the start of the IL" }];
+    else if (flags === 0) last = ["ClassToken", "uint32", at, 4, ID, { comment: dnTokenComment }];
+    else last = ["ClassTokenOrFilterOffset", "uint32", at, 4, RESERVED, { comment: "Unused by finally and fault clauses" }];
+    out.push(last);
+    return out;
+}
+
+function dnResourceNameComment(value, ds) {
+    var m = dnMeta(), base, o, row, name;
+    if (!m || !m.tables || m.tableOffset[40] < 0) return undefined;
+    base = File.u32(m.clr + 24);
+    if (!base || (o = peRva(base, 4)) < 0) return undefined;
+    for (row = 1; row <= m.rows[40] && row <= DN_MAX_RESOURCES; row++) {
+        if (dnCell(m, 40, row, 3) === 0 && o + dnCell(m, 40, row, 0) === ds.offset) {
+            name = dnString(m, dnCell(m, 40, row, 2));
+            return "ManifestResource[" + row + "]" + (name !== undefined ? " \"" + name + "\"" : "");
+        }
+    }
+    return undefined;
+}
+
+function dnResourceDataComment(value, ds) {
+    if (ds.totalSize >= 8 && File.valid(ds.offset, 8) && File.u32(ds.offset + 4) === 0xBEEFCACE) return "ResourceManager magic 0xBEEFCACE: a .resources set";
+    return undefined;
+}
+
+// Fields of the structures of DN_EXTRA.
+function dnExtraFields(ds) {
+    var out = [], rows, n = ds.totalSize, head, code;
+    if (ds.offset < 0 || n <= 0) return undefined;
+    switch (ds.name) {
+        case "CLR_TABLES_HEADER": rows = dnTablesHeaderFields(ds); break;
+        case "CLR_GUID":
+            rows = [["Guid", "uint8[16]", 0, 16, ID, { display: function (v, d) { return File.valid(d.offset, 16) ? dnGuidText(d.offset) : undefined; },
+                comment: function (v, d) {
+                    var m = dnMeta(), heap = m ? dnHeap(m, "#GUID") : null;
+                    return heap && d.offset >= heap.o && (d.offset - heap.o) % 16 === 0 ? "#GUID index " + ((d.offset - heap.o) / 16 + 1) : undefined;
+                } }]];
+            break;
+        case "CLR_METHOD_BODY_TINY":
+            rows = [["Header", "uint8", 0, 1, FLAGS, { comment: function (v) { return "CorILMethod_TinyFormat, code size " + (v >> 2) + " Bytes"; } }]];
+            if (n > 1) rows.push(["Code", "uint8[" + (n - 1) + "]", 1, n - 1, NONE, { comment: "IL code" }]);
+            break;
+        case "CLR_METHOD_BODY_FAT":
+            head = File.valid(ds.offset, 12) ? (File.u16(ds.offset) >> 12) * 4 : 12;
+            rows = [["Flags", "uint16", 0, 2, FLAGS, { comment: dnMethodFlagsComment }],
+                ["MaxStack", "uint16", 2, 2, COUNT, { comment: "Maximum operand stack depth" }], ["CodeSize", "uint32", 4, 4, SIZE],
+                ["LocalVarSigTok", "uint32", 8, 4, ID, { comment: function (v) { return v === 0 ? "No local variables" : dnTokenComment(v); } }]];
+            if (head > 12 && head <= n) rows.push(["HeaderExtra", "uint8[" + (head - 12) + "]", 12, head - 12, RESERVED]);
+            code = n - head;
+            if (head >= 12 && code > 0) rows.push(["Code", "uint8[" + code + "]", head, code, NONE, { comment: "IL code" }]);
+            break;
+        case "CLR_METHOD_SECTION_SMALL":
+            rows = [["Kind", "uint8", 0, 1, FLAGS, { comment: dnSectionKindComment }],
+                ["DataSize", "uint8", 1, 1, SIZE, { comment: function (v) { return "Section size with this header: " + Math.floor((v - 4) / 12) + " clause(s) of 12 Bytes"; } }],
+                ["Reserved", "uint16", 2, 2, RESERVED]];
+            break;
+        case "CLR_METHOD_SECTION_FAT":
+            rows = [["Kind", "uint8", 0, 1, FLAGS, { comment: dnSectionKindComment }],
+                ["DataSize", "uint8[3]", 1, 3, SIZE, { display: function (v, d) {
+                        return File.valid(d.offset, 4) ? "" + Math.floor(File.u32(d.offset) / 256) : undefined;
+                    }, comment: function (v, d) {
+                        return File.valid(d.offset, 4) ? "24-bit section size with this header: " +
+                            Math.floor((Math.floor(File.u32(d.offset) / 256) - 4) / 24) + " clause(s) of 24 Bytes" : undefined;
+                    } }]];
+            break;
+        case "CLR_EH_CLAUSE_SMALL": rows = dnClauseFields(ds, false); break;
+        case "CLR_EH_CLAUSE_FAT": rows = dnClauseFields(ds, true); break;
+        case "CLR_RESOURCE":
+            rows = [["Length", "uint32", 0, 4, SIZE, { comment: dnResourceNameComment }]];
+            if (n > 4) rows.push(["Data", "uint8[" + (n - 4) + "]", 4, n - 4, NONE, { comment: dnResourceDataComment }]);
+            break;
+        case "CLR_STRONG_NAME_SIGNATURE":
+            rows = [["Signature", "uint8[" + n + "]", 0, n, NONE, { comment: function (v, d) {
+                var i, limit = d.totalSize < 4096 ? d.totalSize : 4096;
+                if (!File.valid(d.offset, limit)) return undefined;
+                for (i = 0; i < limit; i++) if (File.u8(d.offset + i) !== 0) return (d.totalSize * 8) + "-bit signature";
+                return "All zero: not signed (delay-signed or test-signed)";
+            } }]];
+            break;
+        case "CLR_VTABLE_SLOT":
+            rows = [["Token", "uint32", 0, 4, ID, { comment: dnTokenComment }]];
+            if (ds.entrySize >= 8 || (ds.entrySize <= 0 && n >= 8)) rows.push(["TokenHigh", "uint32", 4, 4, RESERVED, { comment: "Upper half of the 64-bit slot" }]);
+            break;
+        default: return undefined;
+    }
+    peTableFields(ds, rows, out);
+    return out.length ? out : undefined;
+}
+
+// ------------------------------------------------------- heap rows (SPEC)
+
+// The compressed unsigned integer at o (II.23.2), at most `limit` bytes: [value, bytes]; null when malformed.
+function dnCompressed(o, limit) {
+    var b;
+    if (limit < 1) return null;
+    b = File.u8(o);
+    if (b < 0x80) return [b, 1];
+    if ((b & 0xC0) === 0x80) return limit < 2 ? null : [(b & 0x3F) * 256 + File.u8(o + 1), 2];
+    if ((b & 0xE0) === 0xC0) {
+        return limit < 4 ? null : [(b & 0x1F) * 16777216 + File.u8(o + 1) * 65536 + File.u8(o + 2) * 256 + File.u8(o + 3), 4];
+    }
+    return null;
+}
+
+// The number of zero bytes at [o, o + limit).
+function dnZeroRun(o, limit) {
+    var n = 0;
+    while (n < limit && File.u8(o + n) === 0) n++;
+    return n;
+}
+
+// UTF-16LE text of n bytes as ASCII ('?' for anything else), at most DN_MAX_TEXT characters.
+function dnWideAscii(o, n) {
+    var out = "", i, code, count = Math.floor(n / 2);
+    for (i = 0; i < count && i < DN_MAX_TEXT; i++) {
+        code = File.u16(o + i * 2);
+        out += code >= 0x20 && code < 0x7F ? String.fromCharCode(code) : "?";
+    }
+    if (count > DN_MAX_TEXT) out += "...";
+    return out;
+}
+
+// CLR_STRINGS_HEAP, CLR_US_HEAP and CLR_BLOB_HEAP: one row per entry, named by the offset rows use for it.
+function dnHeapRows(ds) {
+    var o = ds.offset, total = ds.totalSize, rows = [], pos = 0, n, head, zeros, label, strings = ds.name === "CLR_STRINGS_HEAP",
+        user = ds.name === "CLR_US_HEAP", limit;
+    if (o < 0 || total <= 0 || !File.valid(o, total)) return undefined;
+    function row(name, type, at, size, role, value, comment) {
+        var r = { name: name, type: type, offset: at, size: size, role: role, value: value };
+        if (comment !== undefined) r.comment = comment;
+        rows.push(r);
+    }
+    while (pos < total) {
+        if (rows.length >= DN_MAX_HEAP_ROWS) {
+            row("More", "uint8[" + (total - pos) + "]", pos, total - pos, NONE, "...", (total - pos) + " Bytes of further entries are not listed");
+            break;
+        }
+        label = "[" + Util.hex(pos, 6) + "]";
+        zeros = pos === 0 ? 0 : dnZeroRun(o + pos, total - pos);
+        if (zeros === total - pos || (zeros > 1 && !strings)) {
+            // The heap is padded to 4 bytes with zeros; inside #US and #Blob a zero is an empty entry.
+            if (zeros < total - pos) zeros = zeros - 1;
+            row(zeros === total - pos ? "Padding" : label + " Empty", "uint8[" + zeros + "]", pos, zeros, RESERVED, "",
+                zeros === total - pos ? "Zero bytes to the end of the heap" : zeros + " empty entries");
+            pos += zeros;
+            continue;
+        }
+        if (strings) {
+            limit = total - pos;
+            n = File.cstrSize(o + pos, limit > 4096 ? 4096 : limit);
+            if (n < 0) {
+                row(label, "uint8[" + limit + "]", pos, limit, NONE, "...", limit > 4096 ? "A string longer than 4096 bytes: the rest is not listed" : "Not terminated");
+                break;
+            }
+            row(label, "char[" + n + "]", pos, n, STRING, dnAscii(File.cstr(o + pos, n)), n === 1 ? "Empty string" : undefined);
+            pos += n;
+            continue;
+        }
+        head = dnCompressed(o + pos, total - pos);
+        if (!head || head[0] > total - pos - head[1]) {
+            row(label, "uint8[" + (total - pos) + "]", pos, total - pos, NONE, "...", "Not an entry: malformed length");
+            break;
+        }
+        n = head[0];
+        if (user) {
+            row(label, "uint8[" + (head[1] + n) + "]", pos, head[1] + n, STRING, n === 0 ? "" : "\"" + dnWideAscii(o + pos + head[1], n - 1) + "\"",
+                n === 0 ? "Empty entry" : Math.floor((n - 1) / 2) + " characters" +
+                    ((n & 1) && File.u8(o + pos + head[1] + n - 1) === 1 ? ", flag 1: has characters that need special handling" : ""));
+        } else {
+            row(label, "uint8[" + (head[1] + n) + "]", pos, head[1] + n, NONE,
+                n === 0 ? "" : dnHexBytes(o + pos + head[1], n > 32 ? 32 : n) + (n > 32 ? "..." : ""), n === 0 ? "Empty blob" : n + " Bytes");
+        }
+        pos += head[1] + n;
+    }
+    return rows.length ? rows : undefined;
+}
+
+// --------------------------------------------------------------- scanning
+
+function dnRoom(c) { return c.count < PE_MAX_ITEMS - DN_RESERVE; }
+
+// Adds an occurrence when it lies inside the file and there is room; never throws.
+function dnAdd(c, name, offset, entrySize, totalSize, count, kind) {
+    if (totalSize <= 0 || peFileRange(c, offset, totalSize) < 0 || c.count >= PE_MAX_ITEMS - 16) return false;
+    peAdd(c, name, offset, entrySize, totalSize, count, kind);
+    return true;
+}
+
+function dnRawRva(c, name, rva, size) {
+    var offset;
+    if (!size) return;
+    if ((offset = peRva(rva, size)) < 0) peFail("rva outside the image");
+    peRaw(c, name, offset, size);
+}
+
+// The tables stream: its header, then one occurrence per table with rows, then whatever is left.
+function dnTablesStream(c, m, s) {
+    var t, end = s.o + s.n;
+    if (!m.tables || m.tablesStream !== s) {
+        dnAdd(c, "CLR_RAW", s.o, 1, s.n, s.n, RAW);
+        return;
+    }
+    dnAdd(c, "CLR_TABLES_HEADER", s.o, m.headerSize, m.headerSize, 1, STRUCT);
+    for (t = 0; t < DN_TABLES.length; t++) {
+        if (m.tableOffset[t] >= 0) dnAdd(c, dnStructName(t), m.tableOffset[t], m.rowSize[t], m.rows[t] * m.rowSize[t], m.rows[t], ENTRY);
+    }
+    if (end > m.tablesEnd) dnAdd(c, "CLR_RAW", m.tablesEnd, 1, end - m.tablesEnd, end - m.tablesEnd, RAW);
+}
+
+function dnMetadata(c, m, rva, size) {
+    var offset, versionLength, storage, index, s;
+    if (!rva || size < 20 || (offset = peRva(rva, size)) < 0) return;
+    if (m.md < 0) {
+        peRaw(c, "CLR_RAW", offset, size);
+        return;
+    }
+    versionLength = File.u32(offset + 12);
+    storage = peAlign(16 + versionLength, 4);
+    peAdd(c, "STORAGESIGNATURE", offset, 16, 16, 1, STRUCT);
+    if (versionLength) peAdd(c, "ASCII_STRING", offset + 16, 1, versionLength, versionLength, RAW);
+    peRaw(c, "RAW_DATA", offset + 16 + versionLength, storage - 16 - versionLength);
+    peAdd(c, "STORAGEHEADER", offset + storage, 4, 4, 1, STRUCT);
+    for (index = 0; index < m.streamList.length; index++) {
+        s = m.streamList[index];
+        peAdd(c, "STORAGESTREAM", s.header, s.headerSize, s.headerSize, 1, ENTRY);
+        if (s.o < 0 || s.n === 0) continue;
+        if (s.name === "#~" || s.name === "#-") dnTablesStream(c, m, s);
+        else if (s.name === "#GUID" && s.n % 16 === 0) dnAdd(c, "CLR_GUID", s.o, 16, s.n, s.n / 16, ENTRY);
+        else if (DN_HEAP_STRUCTS[s.name] !== undefined && m.streams[s.name] === s) dnAdd(c, DN_HEAP_STRUCTS[s.name], s.o, s.n, s.n, 1, SPEC);
+        else peRaw(c, "CLR_RAW", s.o, s.n);
+    }
+}
+
+// The extra sections after the IL of a fat method body at file offset o (the first one 4-byte aligned).
+function dnMethodSections(c, o, limit) {
+    var index, kind, size, fat, clause, count, more = true;
+    for (index = 0; more && index < DN_MAX_SECTIONS; index++) {
+        o = peAlign(o, 4);
+        if (o + 4 > limit) return;
+        kind = File.u8(o);
+        fat = (kind & 0x40) !== 0;
+        size = fat ? Math.floor(File.u32(o) / 256) : File.u8(o + 1);
+        if (size < 4 || o + size > limit) return;
+        if (!dnAdd(c, fat ? "CLR_METHOD_SECTION_FAT" : "CLR_METHOD_SECTION_SMALL", o, 4, 4, 1, STRUCT)) return;
+        if (kind & 0x01) {
+            clause = fat ? 24 : 12;
+            count = Math.floor((size - 4) / clause);
+            if (count > 0) dnAdd(c, fat ? "CLR_EH_CLAUSE_FAT" : "CLR_EH_CLAUSE_SMALL", o + 4, clause, count * clause, count, ENTRY);
+            if (size - 4 > count * clause) dnAdd(c, "CLR_RAW", o + 4 + count * clause, 1, size - 4 - count * clause, size - 4 - count * clause, RAW);
+        } else if (size > 4) {
+            dnAdd(c, "CLR_RAW", o + 4, 1, size - 4, size - 4, RAW);
+        }
+        more = (kind & 0x80) !== 0;
+        o += size;
+    }
+}
+
+// The IL bodies the MethodDef rows point to (code type IL, RVA not zero).
+function dnMethodBodies(c, m) {
+    var start, rows, size, row, entry, rva, o, first, flags, head, code, total, done = 0, seen = {}, record;
+    if (!m.tables || m.tableOffset[6] < 0) return;
+    start = m.tableOffset[6];
+    rows = m.rows[6];
+    size = m.rowSize[6];
+    for (row = 0; row < rows && done < DN_MAX_METHODS && dnRoom(c); row++) {
+        entry = start + row * size;
+        rva = File.u32(entry);
+        if (rva === 0 || (File.u16(entry + 4) & 3) !== 0 || seen[rva]) continue;
+        seen[rva] = true;
+        o = peRva(rva, 1);
+        if (o < 0) continue;
+        first = File.u8(o);
+        if ((first & 3) === 2) {
+            total = 1 + (first >> 2);
+            if (peRva(rva, total) !== o) continue;
+            if (dnAdd(c, "CLR_METHOD_BODY_TINY", o, total, total, 1, STRUCT)) done++;
+        } else if ((first & 3) === 3) {
+            if (peRva(rva, 12) !== o) continue;
+            flags = File.u16(o);
+            head = (flags >> 12) * 4;
+            code = File.u32(o + 4);
+            total = head + code;
+            if (head < 12 || peRva(rva, total) !== o) continue;
+            if (!dnAdd(c, "CLR_METHOD_BODY_FAT", o, total, total, 1, STRUCT)) continue;
+            done++;
+            if (flags & 0x08) {
+                record = Format.mapRecord(rva);
+                dnMethodSections(c, o + total, record && !record.isVirtual && record.offset >= 0 && record.size > 0 ?
+                    Math.min(c.fileSize, record.offset + record.size) : o + total);
+            }
+        }
+    }
+}
+
+// The Resources directory: one { length, data } per embedded ManifestResource row; raw when they do not parse.
+function dnResources(c, m, header) {
+    var rva = File.u32(header + 24), size = File.u32(header + 28), base, row, rows, offset, length, seen = {}, list = [], i;
+    if (!rva || !size || (base = peRva(rva, size)) < 0) return;
+    rows = m.tables && m.tableOffset[40] >= 0 ? m.rows[40] : 0;
+    for (row = 1; row <= rows && row <= DN_MAX_RESOURCES; row++) {
+        if (dnCell(m, 40, row, 3) !== 0) continue;        // implemented in another file or assembly
+        offset = dnCell(m, 40, row, 0);
+        if (seen[offset]) continue;
+        if (offset > size - 4) { list = []; break; }
+        length = File.u32(base + offset);
+        if (length > size - 4 - offset) { list = []; break; }
+        seen[offset] = true;
+        list.push([offset, length]);
+    }
+    if (list.length === 0) {
+        dnRawRva(c, "CLR_RAW", rva, size);
+        return;
+    }
+    for (i = 0; i < list.length && dnRoom(c); i++) dnAdd(c, "CLR_RESOURCE", base + list[i][0], 4 + list[i][1], 4 + list[i][1], 1, STRUCT);
+}
+
+function dnRawDirectory(c, header, field) {
+    var rva = File.u32(header + field), size = File.u32(header + field + 4);
+    if (!rva || !size || peRva(rva, size) < 0) return;
+    dnRawRva(c, "CLR_RAW", rva, size);
+}
+
+function dnClr(c) {
+    var rva = c.h.rva[14], size = c.h.size[14], offset, fixupRva, fixupSize, fixup, count, index, entry, tableRva, tableCount, stride, m, o;
+    if (!rva || !size || (offset = peRva(rva, size)) < 0) return;
+    if (size < 72 || File.u32(offset) < 72) {
+        peRaw(c, "RESERVED_DIRECTORY_RAW", offset, size);
+        return;
+    }
+    m = dnMeta();
+    if (!m) {
+        peRaw(c, "RESERVED_DIRECTORY_RAW", offset, size);
+        return;
+    }
+    peAdd(c, "IMAGE_COR20_HEADER", offset, 72, 72, 1, STRUCT);
+    peRaw(c, "RESERVED_DIRECTORY_RAW", offset + 72, size - 72);
+    dnMetadata(c, m, File.u32(offset + 8), File.u32(offset + 12));
+    dnMethodBodies(c, m);
+    dnResources(c, m, offset);
+    rva = File.u32(offset + 32);
+    size = File.u32(offset + 36);
+    if (rva && size && (o = peRva(rva, size)) >= 0) dnAdd(c, "CLR_STRONG_NAME_SIGNATURE", o, size, size, 1, STRUCT);
+    dnRawDirectory(c, offset, 40);
+    dnRawDirectory(c, offset, 56);
+    dnRawDirectory(c, offset, 64);
+    fixupRva = File.u32(offset + 48);
+    fixupSize = File.u32(offset + 52);
+    if (!fixupRva || fixupSize < 8 || (fixup = peRva(fixupRva, fixupSize)) < 0) return;
+    count = Math.floor(fixupSize / 8);
+    peAdd(c, "IMAGE_COR_VTABLEFIXUP", fixup, 8, count * 8, count, ENTRY);
+    for (index = 0; index < count && dnRoom(c); index++) {
+        entry = fixup + index * 8;
+        tableRva = File.u32(entry);
+        tableCount = File.u16(entry + 4);
+        stride = (File.u16(entry + 6) & 2) ? 8 : 4;
+        if (tableCount !== 0 && (o = peRva(tableRva, tableCount * stride)) >= 0) {
+            dnAdd(c, "CLR_VTABLE_SLOT", o, stride, tableCount * stride, tableCount, ENTRY);
+        }
+    }
+    peRaw(c, "RESERVED_DIRECTORY_RAW", fixup + count * 8, fixupSize - count * 8);
+}
+
+// ----------------------------------------------- records of ids 112..116
+
+function dnRuntimeVersionComment(value, ds) {
+    return File.valid(ds.offset, 8) ? "CLR header version " + File.u16(ds.offset + 4) + "." + File.u16(ds.offset + 6) +
+        " (2.5 since .NET Framework 2.0)" : undefined;
+}
+
+function dnCorFlagsComment(value) { return peFlagsComment(value, DN_COMIMAGE_FLAGS, 4); }
+
+function dnEntryPointComment(value, ds) {
+    var flags = File.valid(ds.offset, 72) ? File.u32(ds.offset + 16) : 0, o;
+    if (value === 0) return "No entry point (a library)";
+    if (flags & 0x10) {
+        o = peRva(value, 1);
+        return "RVA of the native entry point" + (o >= 0 ? ": file offset " + Util.hex(o, 8) : "");
+    }
+    return "Entry point token: " + dnTokenComment(value);
+}
+
+function dnDirectoryComment(what) {
+    return function (value) {
+        var o;
+        if (value === 0) return what + ": none";
+        o = peRva(value, 1);
+        return what + (o >= 0 ? ": file offset " + Util.hex(o, 8) : ": RVA outside the file data");
+    };
+}
+
+function dnStreamOffsetComment(value) {
+    var m = dnMeta();
+    return m && m.md >= 0 ? "From the metadata root: file offset " + Util.hex(m.md + value, 8) : undefined;
+}
+
+function dnStreamNameComment(value) {
+    var text = "" + value, name = "", i;
+    for (i = 0; i < text.length && text.charCodeAt(i) !== 0; i++) name += text.charAt(i);
+    return DN_STREAM_NAMES[name];
+}
+
+function dnVtableTypeComment(value) { return peFlagsComment(value, DN_VTABLE_FLAGS, 2); }
+
+function dnVtableRvaComment(value, ds) {
+    var o = peRva(value, 1);
+    return o >= 0 ? "Slots at file offset " + Util.hex(o, 8) : "RVA outside the file data";
+}
+
+// Records of the CLR structures; everything else is a PE structure.
+function dnRecordFields(ds) {
+    var out = [];
+    if (ds.offset < 0 || ds.totalSize <= 0) return undefined;
+    switch (ds.name) {
+        case "IMAGE_COR20_HEADER": peTableFields(ds, DN_FIELDS.cor20, out); break;
+        case "STORAGESIGNATURE": peTableFields(ds, DN_FIELDS.clr_root, out); break;
+        case "STORAGEHEADER": peTableFields(ds, DN_FIELDS.clr_storage, out); break;
+        case "STORAGESTREAM":
+            peTableFields(ds, DN_FIELDS.clr_stream.concat([["StreamName", "char[]", 8, ds.totalSize > 8 ? ds.totalSize - 8 : 0, STRING,
+                { comment: dnStreamNameComment }]]), out);
+            break;
+        case "IMAGE_COR_VTABLEFIXUP": peTableFields(ds, DN_FIELDS.clr_vtable, out); break;
+        default: return undefined;
+    }
+    return out.length ? out : undefined;
+}
+
+// [name, type, offset, size, role, extra] rows of the former C field tables.
+var DN_FIELDS = {
+    cor20: [["cb", "uint32", 0, 4, SIZE], ["MajorRuntimeVersion", "uint16", 4, 2, NONE, { comment: dnRuntimeVersionComment }],
+        ["MinorRuntimeVersion", "uint16", 6, 2, NONE],
+        ["MetaData.VirtualAddress", "uint32", 8, 4, VA, { comment: dnDirectoryComment("Metadata root") }],
+        ["MetaData.Size", "uint32", 12, 4, SIZE], ["Flags", "uint32", 16, 4, FLAGS, { comment: dnCorFlagsComment }],
+        ["EntryPointTokenOrRVA", "uint32", 20, 4, POINTER, { comment: dnEntryPointComment }],
+        ["Resources.VirtualAddress", "uint32", 24, 4, VA, { comment: dnDirectoryComment("Managed resources") }],
+        ["Resources.Size", "uint32", 28, 4, SIZE],
+        ["StrongNameSignature.VirtualAddress", "uint32", 32, 4, VA, { comment: dnDirectoryComment("Strong name signature") }],
+        ["StrongNameSignature.Size", "uint32", 36, 4, SIZE],
+        ["CodeManagerTable.VirtualAddress", "uint32", 40, 4, VA, { comment: dnDirectoryComment("Code manager table (reserved)") }],
+        ["CodeManagerTable.Size", "uint32", 44, 4, SIZE],
+        ["VTableFixups.VirtualAddress", "uint32", 48, 4, VA, { comment: dnDirectoryComment("VTable fixups") }],
+        ["VTableFixups.Size", "uint32", 52, 4, SIZE],
+        ["ExportAddressTableJumps.VirtualAddress", "uint32", 56, 4, VA, { comment: dnDirectoryComment("Export address table jumps") }],
+        ["ExportAddressTableJumps.Size", "uint32", 60, 4, SIZE],
+        ["ManagedNativeHeader.VirtualAddress", "uint32", 64, 4, VA, { comment: dnDirectoryComment("Managed native header (precompiled image)") }],
+        ["ManagedNativeHeader.Size", "uint32", 68, 4, SIZE]],
+    clr_root: [["Signature", "char[4]", 0, 4, ID, { comment: "Metadata signature \"BSJB\"" }], ["MajorVersion", "uint16", 4, 2, NONE],
+        ["MinorVersion", "uint16", 6, 2, NONE], ["Reserved", "uint32", 8, 4, RESERVED],
+        ["VersionLength", "uint32", 12, 4, SIZE, { comment: "Length of the version string that follows, padded to 4 bytes" }]],
+    clr_storage: [["Flags", "uint8", 0, 1, FLAGS], ["Pad", "uint8", 1, 1, RESERVED], ["Streams", "uint16", 2, 2, COUNT]],
+    clr_stream: [["Offset", "uint32", 0, 4, OFFSET, { comment: dnStreamOffsetComment }], ["Size", "uint32", 4, 4, SIZE]],
+    clr_vtable: [["RVA", "uint32", 0, 4, VA, { comment: dnVtableRvaComment }], ["Count", "uint16", 4, 2, COUNT, { comment: "Slots" }],
+        ["Type", "uint16", 6, 2, FLAGS, { comment: dnVtableTypeComment }]]
+};

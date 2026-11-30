@@ -1,0 +1,746 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// Unix AR archive ("!<arch>\n"): the global header, then a chain of 60-byte
+// member headers, each followed by its data and a filler byte after an odd
+// size. A BSD "#1/<n>" name keeps the n-byte name at the start of the data.
+// The chain is walked as the reader walks it (xx_ar_walk): it ends at the
+// first header that does not parse, and a file whose first header does not
+// parse is not an archive.
+//
+// A GNU thin archive ("!<thin>\n") stores only the headers of its file members (the size field is
+// the size of the external file); its symbol table and long-name table are stored as usual.
+//
+// The special members at the start of an archive are decoded:
+//   "/"              GNU / System V symbol table, also the COFF first linker member: a big-endian
+//                    symbol count, one member header offset per symbol, the NUL-terminated names
+//   "/SYM64/"        the same with 64-bit count and offsets
+//   "/" (second)     Microsoft second linker member: little-endian member count and offsets, symbol
+//                    count, one 16-bit 1-based member index per symbol, the names in sorted order
+//   "/<ECSYMBOLS>/"  ARM64EC symbols: little-endian count, 16-bit member indices, names
+//   "//"             long-name table referenced by "/<offset>" names (GNU entries end with "/\n",
+//                    Microsoft entries with NUL)
+//   "__.SYMDEF", "__.SYMDEF SORTED" (and the "_64" forms)
+//                    BSD ranlib table: byte size of the ranlib array, { name offset, member offset }
+//                    pairs, byte size of the string table, the strings; in the archiver's byte order
+// A member that starts with a Microsoft short import header (IMPORT_OBJECT_HEADER: Sig1 0,
+// Sig2 0xFFFF, Version 0) is an import-library entry: the header and its two (or three) names.
+
+function fileTypes() { return ["AR"]; }
+
+var AR_MAX_MEMBERS = 256 * 1024;
+var AR_MAX_NAME_SIZE = 1024 * 1024;
+var AR_MAX_OCCURRENCES = 262144 - 64;
+var AR_MAX_ROWS = 1024;             // rows of one SPEC structure
+var AR_MAX_TEXT = 1024 * 1024;      // bytes of a long-name table that are decoded
+var AR_SPECIAL_WALK = 8;            // members looked at for the special tables
+
+var AR_MACHINES = { 0x0000: "IMAGE_FILE_MACHINE_UNKNOWN", 0x014C: "IMAGE_FILE_MACHINE_I386", 0x0166: "IMAGE_FILE_MACHINE_R4000",
+    0x0169: "IMAGE_FILE_MACHINE_WCEMIPSV2", 0x01A2: "IMAGE_FILE_MACHINE_SH3", 0x01A6: "IMAGE_FILE_MACHINE_SH4",
+    0x01C0: "IMAGE_FILE_MACHINE_ARM", 0x01C2: "IMAGE_FILE_MACHINE_THUMB", 0x01C4: "IMAGE_FILE_MACHINE_ARMNT",
+    0x01F0: "IMAGE_FILE_MACHINE_POWERPC", 0x0200: "IMAGE_FILE_MACHINE_IA64", 0x0EBC: "IMAGE_FILE_MACHINE_EBC",
+    0x5032: "IMAGE_FILE_MACHINE_RISCV32", 0x5064: "IMAGE_FILE_MACHINE_RISCV64", 0x6232: "IMAGE_FILE_MACHINE_LOONGARCH32",
+    0x6264: "IMAGE_FILE_MACHINE_LOONGARCH64", 0x8664: "IMAGE_FILE_MACHINE_AMD64", 0xA641: "IMAGE_FILE_MACHINE_ARM64EC",
+    0xA64E: "IMAGE_FILE_MACHINE_ARM64X", 0xAA64: "IMAGE_FILE_MACHINE_ARM64", 0xC0EE: "IMAGE_FILE_MACHINE_CEE" };
+
+var AR_IMPORT_TYPES = { 0: "IMPORT_OBJECT_CODE", 1: "IMPORT_OBJECT_DATA", 2: "IMPORT_OBJECT_CONST" };
+
+var AR_IMPORT_NAME_TYPES = { 0: "IMPORT_OBJECT_ORDINAL: imported by ordinal", 1: "IMPORT_OBJECT_NAME: the symbol name as it is",
+    2: "IMPORT_OBJECT_NAME_NO_PREFIX: the symbol name without its leading ?, @ or _",
+    3: "IMPORT_OBJECT_NAME_UNDECORATE: without the leading ?, @ or _, cut at the first @",
+    4: "IMPORT_OBJECT_NAME_EXPORTAS: the name is the third string" };
+
+var AR_SPECIAL_NAMES = { "//": "long-name table", "/SYM64/": "64-bit symbol table",
+    "/<ECSYMBOLS>/": "ARM64EC symbol table", "/<HYBRIDMAP>/": "ARM64X hybrid object map",
+    "/<XFGHASHMAP>/": "XFG hash map", "__.SYMDEF": "BSD ranlib symbol table",
+    "__.SYMDEF SORTED": "BSD ranlib symbol table (sorted)", "__.SYMDEF_64": "BSD 64-bit ranlib symbol table",
+    "__.SYMDEF_64 SORTED": "BSD 64-bit ranlib symbol table (sorted)" };
+
+function structs() {
+    return [
+        { id: 1, name: "GLOBAL_HEADER", fields: [ arMagicField() ] },
+        { id: 2, name: "MEMBER_HEADER", fields: [
+            arNameField(), arTimeField(), arText("owner_id", 6, NONE), arText("group_id", 6, NONE), arModeField(),
+            arSizeField(), arTrailerField() ],
+            description: "60 bytes of text before every member: name, decimal date, owner and group, octal mode, decimal size." },
+        { id: 3, name: "BSD_EXTENDED_NAME", fields: arBsdNameFields,
+            description: "The member name of a BSD \"#1/<n>\" header: the first n bytes of the member data." },
+        { id: 4, name: "DATA" },
+        { id: 5, name: "PADDING", description: "Filler byte after a member of odd size." },
+        { id: 6, name: "SYMBOL_TABLE", endian: BE, fields: [ u32("symbol_count", COUNT) ],
+            description: "Start of the \"/\" member (GNU/System V armap, COFF first linker member): the big-endian symbol count." },
+        { id: 7, name: "SYMBOL_OFFSET", endian: BE, fields: [ arMemberOffsetField("member_offset", "uint32", 4) ],
+            description: "For one symbol, the archive offset of the header of the member that defines it (big-endian)." },
+        { id: 8, name: "SYMBOL_NAMES", specHandle: arSymbolNameRows,
+            description: "The NUL-terminated symbol names of a symbol table, in the order of its offsets or indices." },
+        { id: 9, name: "SYMBOL_TABLE_64", endian: BE, fields: [ u64("symbol_count", COUNT) ],
+            description: "Start of the \"/SYM64/\" member: the big-endian 64-bit symbol count." },
+        { id: 10, name: "SYMBOL_OFFSET_64", endian: BE, fields: [ arMemberOffsetField("member_offset", "uint64", 8) ] },
+        { id: 11, name: "MEMBER_COUNT", fields: [ u32("number_of_members", COUNT) ],
+            description: "Start of the Microsoft second linker member: the number of archive members." },
+        { id: 12, name: "MEMBER_OFFSET", fields: [ arMemberOffsetField("offset", "uint32", 4) ],
+            description: "Archive offset of one member header (second linker member, little-endian)." },
+        { id: 13, name: "SYMBOL_COUNT", fields: [ u32("number_of_symbols", COUNT) ] },
+        { id: 14, name: "SYMBOL_INDEX", fields: [ arMemberIndexField() ],
+            description: "For one symbol (in sorted order), the 1-based index of its member in the member offsets." },
+        { id: 15, name: "LONG_NAMES", specHandle: arLongNameRows,
+            description: "The \"//\" member: names too long for the header, referenced as \"/<offset>\"." },
+        { id: 16, name: "RANLIB_SIZE", fields: function (ds) { return arBsdFields(ds, "ranlib_bytes", false); },
+            description: "Start of a BSD __.SYMDEF member: the byte size of the ranlib array." },
+        { id: 17, name: "RANLIB", fields: function (ds) { return arRanlibFields(ds, false); },
+            description: "struct ranlib: the symbol's name offset in the string table and the archive offset of its member header." },
+        { id: 18, name: "RANLIB_STRING_SIZE", fields: function (ds) { return arBsdFields(ds, "string_bytes", false); } },
+        { id: 19, name: "RANLIB_SIZE_64", fields: function (ds) { return arBsdFields(ds, "ranlib_bytes", true); } },
+        { id: 20, name: "RANLIB_64", fields: function (ds) { return arRanlibFields(ds, true); } },
+        { id: 21, name: "RANLIB_STRING_SIZE_64", fields: function (ds) { return arBsdFields(ds, "string_bytes", true); } },
+        { id: 22, name: "IMPORT_OBJECT_HEADER", fields: arImportHeaderFields(),
+            description: "Microsoft short import header: one imported symbol of a DLL, in place of a COFF object." },
+        { id: 23, name: "IMPORT_OBJECT_NAMES", fields: arImportNameFields,
+            description: "The strings after a short import header: the symbol name, the DLL name and, for EXPORTAS, the export name." }
+    ];
+}
+
+// ------------------------------------------------------------------- text helpers
+
+// Names end at the first NUL. Fixed header names also have space padding;
+// numeric and other header text keep their existing trailing-space trimming.
+function arTrim(text, name, padded) {
+    var nul;
+    if (name) {
+        nul = text.indexOf("\0");
+        if (nul >= 0) return text.substring(0, nul);
+        if (!padded) return text;
+    }
+    text = text.replace(/[ \0]+$/, "");
+    nul = text.indexOf("\0");
+    return nul < 0 ? text : text.substring(0, nul);
+}
+
+// A header text field displayed trimmed, as the archive tools show it.
+function arText(name, size, role) {
+    var f = chars(name, size, role);
+    f.display = function (value, ds) { return arTrim(File.bytes(ds.offset + f.offset, size), name === "name", true); };
+    return f;
+}
+
+// True for printable ASCII only (comments and row names take no other text).
+function arPlain(text) { return /^[\x20-\x7E]*$/.test(text); }
+
+// Text made safe for a comment: other bytes become \xNN.
+function arEscape(text) {
+    var out = "", i, c;
+    if (arPlain(text)) return text;
+    for (i = 0; i < text.length; i++) {
+        c = text.charCodeAt(i);
+        out += c >= 0x20 && c <= 0x7E ? text.charAt(i) : "\\x" + (c < 16 ? "0" : "") + c.toString(16).toUpperCase();
+    }
+    return out;
+}
+
+// Unsigned decimal of a header field (xx_ar_parse_uint, base 10): leading
+// spaces, trailing spaces/NULs, digits only. -1 when it does not parse.
+function arNumber(text) {
+    var m = /^ *([0-9]+)[ \0]*$/.exec(text);
+    return m ? Number(m[1]) : -1;
+}
+
+// Octal value of a header field, -1 when it does not parse.
+function arOctal(text) {
+    var m = /^ *([0-7]{1,12})[ \0]*$/.exec(text);
+    return m ? parseInt(m[1], 8) : -1;
+}
+
+// Member data size; early COFF librarians end the field with NUL and '`'.
+function arMemberSize(field) {
+    var value = arNumber(field);
+    if (value < 0 && field.charCodeAt(8) === 0 && field.charCodeAt(9) === 0x60) value = arNumber(field.substring(0, 8));
+    return value;
+}
+
+// ------------------------------------------------------------------- member chain
+
+function arIsThin() { return File.size() >= 8 && File.bytes(0, 8) === "!<thin>\n"; }
+
+// One member at `offset`, or null where the chain ends. `stored` is the number of data bytes kept
+// in the archive: all of them, or none for a file member of a thin archive.
+function arMember(offset, total, thin) {
+    var header, size, stored, end, raw, nameSize = 0;
+    if (total - offset < 60) return null;
+    header = File.bytes(offset, 60);
+    if (header.charCodeAt(58) !== 0x60 || header.charCodeAt(59) !== 0x0A) return null;
+    size = arMemberSize(header.substring(48, 58));
+    if (size < 0) return null;
+    raw = arTrim(header.substring(0, 16), true, true);
+    stored = thin && raw !== "/" && raw !== "//" && raw !== "/SYM64/" ? 0 : size;
+    end = offset + 60 + stored;
+    if (end > total) return null;
+    if (stored % 2 === 1 && end < total) end++;
+    if (stored && raw.length >= 3 && raw.substring(0, 3) === "#1/") {
+        nameSize = raw.length === 3 ? -1 : arNumber(raw.substring(3));
+        if (nameSize < 0 || nameSize > size || nameSize > AR_MAX_NAME_SIZE) return null;
+    }
+    return { header: offset, size: size, stored: stored, nameSize: nameSize, next: end, raw: raw };
+}
+
+// The name that decides what a member is: the header name, or the BSD name behind "#1/<n>".
+function arOwnName(m) {
+    if (m.nameSize > 0) return arTrim(File.bytes(m.header + 60, Math.min(m.nameSize, 64)), true);
+    return m.raw;
+}
+
+// Kind of a member: "symtab", "second", "sym64", "longnames", "ec", "bsd", "bsd64", "special" or "file".
+function arKind(m, index, hadFirst) {
+    var name = arOwnName(m);
+    if (name === "/") return index === 0 ? "symtab" : index === 1 && hadFirst ? "second" : "file";
+    if (name === "//") return "longnames";
+    if (name === "/SYM64/") return "sym64";
+    if (name === "/<ECSYMBOLS>/") return "ec";
+    if (name === "/<HYBRIDMAP>/" || name === "/<XFGHASHMAP>/") return "special";
+    if (name === "__.SYMDEF" || name === "__.SYMDEF SORTED") return "bsd";
+    if (name === "__.SYMDEF_64" || name === "__.SYMDEF_64 SORTED") return "bsd64";
+    return "file";
+}
+
+// The special members at the start of the archive: each { data, size } or null.
+function arSpecials() {
+    var total = File.size(), sp = { thin: arIsThin(), symtab: null, second: null, sym64: null, longnames: null, ec: null,
+        bsd: null, bsd64: null }, offset = 8, i, m, kind;
+    for (i = 0; i < AR_SPECIAL_WALK && offset < total; i++) {
+        m = arMember(offset, total, sp.thin);
+        if (!m) break;
+        kind = arKind(m, i, sp.symtab !== null);
+        if (kind === "file") break;
+        if (kind !== "special" && !sp[kind]) sp[kind] = { data: m.header + 60 + m.nameSize, size: m.stored - m.nameSize };
+        offset = m.next;
+    }
+    return sp;
+}
+
+// The name at `ref` of the long-name table, or undefined. A GNU entry ends with a slash and a line
+// feed, a Microsoft entry with NUL.
+function arLongName(sp, ref) {
+    var t = sp.longnames, start, limit, nul, lf, end;
+    if (!t || ref < 0 || ref >= t.size) return undefined;
+    start = t.data + ref;
+    limit = Math.min(t.size - ref, 4096);
+    nul = File.find(start, limit, "\0");
+    lf = File.find(start, limit, "\n");
+    end = nul < 0 ? lf : lf < 0 ? nul : Math.min(nul, lf);
+    if (end < 0) end = start + limit;
+    if (end > start && end === lf && File.u8(end - 1) === 0x2F) end--;
+    return File.bytes(start, end - start);
+}
+
+// The file name of the member whose header is at `offset`, or undefined.
+function arNameAt(sp, offset) {
+    var total = File.size(), m, raw, name;
+    if (offset < 8 || offset + 60 > total) return undefined;
+    m = arMember(offset, total, sp.thin);
+    if (!m) return undefined;
+    raw = m.raw;
+    if (m.nameSize > 0) return arTrim(File.bytes(m.header + 60, Math.min(m.nameSize, 4096)), true);
+    if (raw.length > 1 && raw.charAt(0) === "/" && arNumber(raw.substring(1)) >= 0) {
+        name = arLongName(sp, arNumber(raw.substring(1)));
+        return name === undefined ? raw : name;
+    }
+    if (raw.length > 1 && raw.charAt(raw.length - 1) === "/") return raw.substring(0, raw.length - 1);
+    return raw;
+}
+
+// "member 0x... (name)" for a comment.
+function arMemberText(sp, offset) {
+    var name = arNameAt(sp, offset);
+    return name === undefined ? "no member header at " + Util.hex(offset) : arEscape(name);
+}
+
+// Actual member headers reached by the archive walk, shared by every BSD byte-order check.
+function arMemberOffsets() {
+    return Format.memo("ar.memberOffsets", function () {
+        var total = File.size(), offset = 8, count = 0, thin = arIsThin(), offsets = {}, m;
+        if (total < 8 || (!thin && File.bytes(0, 8) !== "!<arch>\n")) return offsets;
+        while (offset < total && count < AR_MAX_MEMBERS) {
+            m = arMember(offset, total, thin);
+            if (!m) break;
+            offsets["m" + m.header] = true;
+            offset = m.next;
+            count++;
+        }
+        return offsets;
+    });
+}
+
+// The BSD ranlib table of a __.SYMDEF member, or null: byte order, the ranlib array and the strings.
+function arBsdTable(t, wide) {
+    if (!t) return null;
+    return Format.memo("ar.bsd." + t.data + "." + t.size + "." + wide, function () { return arBsdDecode(t, wide); });
+}
+
+function arBsdDecode(t, wide) {
+    var w = wide ? 8 : 4, order, be, ranlibBytes, stringBytes, first = null, chosen = null, validOrders = 0,
+        candidate, i, p, strx, member, valid, offsets;
+    if (!t || t.size < 2 * w || !File.valid(t.data, t.size)) return null;
+    offsets = arMemberOffsets();
+    for (order = 0; order < 2; order++) {
+        be = order === 1;
+        ranlibBytes = wide ? File.u64(t.data, be) : File.u32(t.data, be);
+        if (ranlibBytes % (2 * w) || 2 * w + ranlibBytes > t.size) continue;
+        stringBytes = wide ? File.u64(t.data + w + ranlibBytes, be) : File.u32(t.data + w + ranlibBytes, be);
+        if (2 * w + ranlibBytes + stringBytes > t.size) continue;
+        candidate = { be: be, width: w, ranlibs: t.data + w, count: ranlibBytes / (2 * w), stringSize: t.data + w + ranlibBytes,
+            strings: t.data + 2 * w + ranlibBytes, stringBytes: stringBytes, end: t.data + 2 * w + ranlibBytes + stringBytes };
+        if (!first) first = candidate;
+        valid = true;
+        for (i = 0; i < candidate.count; i++) {
+            p = candidate.ranlibs + i * 2 * w;
+            strx = wide ? File.u64(p, be) : File.u32(p, be);
+            member = wide ? File.u64(p + w, be) : File.u32(p + w, be);
+            if (strx >= stringBytes || offsets["m" + member] !== true ||
+                File.cstrSize(candidate.strings + strx, stringBytes - strx) < 1) {
+                valid = false;
+                break;
+            }
+        }
+        if (valid) { validOrders++; chosen = candidate; }
+    }
+    return validOrders === 1 ? chosen : first;
+}
+
+// ------------------------------------------------------------------- header fields
+
+function arMagicField() {
+    var f = arText("magic", 8, ID);
+    f.comment = function (value, ds) {
+        var magic = File.bytes(ds.offset, 8);
+        return magic === "!<arch>\n" ? "ar archive" : magic === "!<thin>\n" ? "GNU thin archive: file members are not stored" : undefined;
+    };
+    return f;
+}
+
+function arNameField() {
+    var f = arText("name", 16, STRING);
+    f.comment = function (value, ds) {
+        var raw = arTrim(File.bytes(ds.offset, 16), true, true), sp, name, number;
+        if (raw === "/") {
+            sp = arSpecials();
+            if (ds.offset === 8) return sp.second ? "COFF first linker member (symbol table, big-endian)" : "symbol table (GNU / System V armap)";
+            if (sp.second && sp.second.data === ds.offset + 60) return "COFF second linker member (sorted symbol table, little-endian)";
+            return undefined;
+        }
+        if (AR_SPECIAL_NAMES[raw]) return AR_SPECIAL_NAMES[raw];
+        if (raw.substring(0, 3) === "#1/") {
+            number = arNumber(raw.substring(3));
+            if (number <= 0 || !File.valid(ds.offset + 60, number)) return "BSD extended name";
+            name = arTrim(File.bytes(ds.offset + 60, Math.min(number, 4096)), true);
+            return "BSD extended name: " + arEscape(name) + (AR_SPECIAL_NAMES[name] ? " (" + AR_SPECIAL_NAMES[name] + ")" : "");
+        }
+        if (raw.length > 1 && raw.charAt(0) === "/") {
+            number = arNumber(raw.substring(1));
+            if (number < 0) return undefined;
+            name = arLongName(arSpecials(), number);
+            return name === undefined ? "long name: offset outside the long-name table" : "long name: " + arEscape(name);
+        }
+        return undefined;
+    };
+    return f;
+}
+
+function arTimeField() {
+    var f = arText("timestamp", 12, TIMESTAMP);
+    f.comment = function (value, ds) {
+        var text = arTrim(File.bytes(ds.offset + 16, 12)), seconds = arNumber(text), date;
+        if (text === "-1") return "not set (-1)";
+        if (seconds < 0) return undefined;
+        if (seconds === 0) return "not set (deterministic archive)";
+        date = seconds <= 253402300799 ? Util.utc(seconds) : undefined;
+        return date ? date + " UTC" : undefined;
+    };
+    return f;
+}
+
+function arModeField() {
+    var f = arText("mode", 8, FLAGS);
+    f.comment = function (value, ds) {
+        var mode = arOctal(File.bytes(ds.offset + 40, 8)), types = { 1: "p", 2: "c", 4: "d", 6: "b", 8: "-", 10: "l", 12: "s" },
+            bits = "rwxrwxrwx", out, i, on, c;
+        if (mode <= 0) return undefined;
+        out = mode > 0xFFF ? (types[(mode >>> 12) & 15] || "?") : "";
+        for (i = 0; i < 9; i++) {
+            on = (mode & (0x100 >> i)) !== 0;
+            c = on ? bits.charAt(i) : "-";
+            if (i === 2 && (mode & 0x800)) c = on ? "s" : "S";
+            if (i === 5 && (mode & 0x400)) c = on ? "s" : "S";
+            if (i === 8 && (mode & 0x200)) c = on ? "t" : "T";
+            out += c;
+        }
+        return out;
+    };
+    return f;
+}
+
+function arSizeField() {
+    var f = arText("size", 10, SIZE);
+    f.comment = function (value, ds) {
+        var m = File.valid(ds.offset, 60) ? arMember(ds.offset, File.size(), arIsThin()) : null;
+        if (!m) return undefined;
+        if (m.size && !m.stored) return m.size + " bytes in the external file (thin archive: no data stored)";
+        if (m.nameSize > 0) return m.size + " bytes: " + m.nameSize + " of name, " + (m.size - m.nameSize) + " of data";
+        return m.size + " bytes";
+    };
+    return f;
+}
+
+function arTrailerField() {
+    var f = arText("trailer", 2, ID);
+    f.comment = function (value, ds) { return File.bytes(ds.offset + 58, 2) === "`\n" ? "header end mark \"`\\n\"" : "invalid"; };
+    return f;
+}
+
+function arBsdNameFields(ds) {
+    var n = ds.totalSize, f;
+    if (n <= 0 || !File.valid(ds.offset, n)) return undefined;
+    f = at(0, chars("name", n, STRING));
+    f.display = function (value, d) { return arTrim(File.bytes(d.offset, Math.min(d.totalSize, 4096)), true); };
+    f.comment = function (value, d) { return AR_SPECIAL_NAMES[arTrim(File.bytes(d.offset, Math.min(d.totalSize, 64)), true)]; };
+    return [f];
+}
+
+// ------------------------------------------------------------------- symbol table fields
+
+// An archive offset of a member header, commented with the member's name.
+function arMemberOffsetField(name, type, size) {
+    var f = field(name, type, size, OFFSET);
+    f.comment = function (value) {
+        if (value > 9007199254740991) return "offset beyond exact numeric range";
+        return typeof value === "number" ? arMemberText(arSpecials(), value) : undefined;
+    };
+    return f;
+}
+
+// The member offset behind a 1-based index of the second linker member, or -1.
+function arIndexedOffset(sp, index) {
+    var t = sp.second, count;
+    if (!t || t.size < 4) return -1;
+    count = File.u32(t.data);
+    if (index < 1 || index > count || 4 + 4 * count > t.size) return -1;
+    return File.u32(t.data + 4 * index);
+}
+
+function arMemberIndexField() {
+    var f = u16("member_index", ID);
+    f.display = function (value) { return String(value); };
+    f.comment = function (value) {
+        var sp = arSpecials(), offset = arIndexedOffset(sp, value);
+        return offset < 0 ? "index outside the member offsets" : "member at " + Util.hex(offset) + ": " + arMemberText(sp, offset);
+    };
+    return f;
+}
+
+function arBsdFields(ds, name, wide) {
+    var sp = arSpecials(), t = arBsdTable(wide ? sp.bsd64 : sp.bsd, wide), f;
+    if (!t) return undefined;
+    f = at(0, field(name, wide ? "uint64" : "uint32", t.width, SIZE));
+    f.endian = t.be ? BE : LE;
+    return [f];
+}
+
+function arRanlibFields(ds, wide) {
+    var sp = arSpecials(), t = arBsdTable(wide ? sp.bsd64 : sp.bsd, wide), type = wide ? "uint64" : "uint32", strx, off;
+    if (!t) return undefined;
+    strx = at(0, field("ran_strx", type, t.width, OFFSET));
+    strx.endian = t.be ? BE : LE;
+    strx.comment = function (value) {
+        var s = arSpecials(), b = arBsdTable(wide ? s.bsd64 : s.bsd, wide);
+        if (!b || typeof value !== "number" || value >= b.stringBytes) return "outside the string table";
+        return arEscape(File.cstr(b.strings + value, Math.min(b.stringBytes - value, 1024)));
+    };
+    off = at(t.width, arMemberOffsetField("ran_off", type, t.width));
+    off.endian = t.be ? BE : LE;
+    return [strx, off];
+}
+
+// ------------------------------------------------------------------- SPEC rows
+
+// What a SYMBOL_NAMES occurrence at `offset` belongs to: { count, member(i) -> header offset or -1,
+// strx(i) -> name offset for a ranlib table }, or null.
+function arSymbolContext(sp, offset) {
+    var t, count, members, bsd, wide;
+    t = sp.symtab;
+    if (t && offset >= t.data && offset < t.data + t.size && t.size >= 4) {
+        count = File.u32(t.data, true);
+        if (4 + 4 * count > t.size) return null;
+        return { count: count, member: function (i) { return File.u32(sp.symtab.data + 4 + 4 * i, true); } };
+    }
+    t = sp.sym64;
+    if (t && offset >= t.data && offset < t.data + t.size && t.size >= 8) {
+        count = File.u64(t.data, true);
+        if (8 + 8 * count > t.size) return null;
+        return { count: count, member: function (i) { return File.u64(sp.sym64.data + 8 + 8 * i, true); } };
+    }
+    t = sp.second;
+    if (t && offset >= t.data && offset < t.data + t.size && t.size >= 8) {
+        members = File.u32(t.data);
+        if (8 + 4 * members > t.size) return null;
+        count = File.u32(t.data + 4 + 4 * members);
+        if (8 + 4 * members + 2 * count > t.size) return null;
+        return { count: count, member: function (i) {
+            return arIndexedOffset(sp, File.u16(sp.second.data + 8 + 4 * members + 2 * i));
+        } };
+    }
+    t = sp.ec;
+    if (t && offset >= t.data && offset < t.data + t.size && t.size >= 4) {
+        count = File.u32(t.data);
+        if (4 + 2 * count > t.size) return null;
+        return { count: count, member: function (i) { return arIndexedOffset(sp, File.u16(sp.ec.data + 4 + 2 * i)); } };
+    }
+    for (wide = 0; wide < 2; wide++) {
+        t = wide ? sp.bsd64 : sp.bsd;
+        if (!t || offset < t.data || offset >= t.data + t.size) continue;
+        bsd = arBsdTable(t, wide === 1);
+        if (!bsd) return null;
+        return { count: bsd.count, bsd: bsd,
+            strx: function (i) { return bsd.width === 8 ? File.u64(bsd.ranlibs + 16 * i, bsd.be) : File.u32(bsd.ranlibs + 8 * i, bsd.be); },
+            member: function (i) {
+                return bsd.width === 8 ? File.u64(bsd.ranlibs + 16 * i + 8, bsd.be) : File.u32(bsd.ranlibs + 8 * i + 4, bsd.be);
+            } };
+    }
+    return null;
+}
+
+// specHandle of SYMBOL_NAMES: one row per symbol with the member that defines it.
+function arSymbolNameRows(ds) {
+    var o = ds.offset, n = ds.totalSize, sp, ctx, rows = [], p = 0, i, size, name, at0, target, shown, known = {}, where;
+    if (n <= 0 || !File.valid(o, n)) return undefined;
+    sp = arSpecials();
+    ctx = arSymbolContext(sp, o);
+    if (!ctx) return undefined;
+    shown = Math.min(ctx.count, AR_MAX_ROWS);
+    for (i = 0; i < shown; i++) {
+        at0 = ctx.strx ? ctx.strx(i) : p;
+        if (at0 >= n) break;
+        size = File.cstrSize(o + at0, Math.min(n - at0, 65536));
+        if (size < 0) break;
+        name = File.cstr(o + at0, size);
+        target = ctx.member(i);
+        // many symbols share a member: its name is looked up once
+        where = target < 0 ? "member index outside the member offsets" : known["m" + target];
+        if (where === undefined) {
+            where = arNameAt(sp, target);
+            where = target > 9007199254740991 ? "offset beyond exact numeric range" :
+                where === undefined ? "no member header at " + Util.hex(target) : "in " + arEscape(where) + " (" + Util.hex(target) + ")";
+            known["m" + target] = where;
+        }
+        rows.push({ name: "[" + i + "]", type: "char[" + size + "]", offset: at0, size: size, role: STRING,
+            value: arPlain(name) ? name : arEscape(name), comment: where });
+        p = at0 + size;
+    }
+    if (!ctx.strx && p < n) {
+        if (i < ctx.count) rows.push({ name: "more", type: "uint8[" + (n - p) + "]", offset: p, size: n - p, role: NONE,
+            value: (ctx.count - i) + " more symbols", comment: "not listed" });
+        else rows.push({ name: "padding", type: "uint8[" + (n - p) + "]", offset: p, size: n - p, role: RESERVED, value: (n - p) + " bytes" });
+    }
+    return rows.length ? rows : undefined;
+}
+
+// specHandle of LONG_NAMES: one row per name; the row name is the reference a header uses.
+function arLongNameRows(ds) {
+    var o = ds.offset, n = ds.totalSize, text, rows = [], p = 0, end, c, name, limit;
+    if (n <= 0 || !File.valid(o, n)) return undefined;
+    text = File.bytes(o, Math.min(n, AR_MAX_TEXT));
+    limit = text.length;
+    while (p < limit && rows.length < AR_MAX_ROWS) {
+        end = p;
+        while (end < limit && (c = text.charCodeAt(end)) !== 0x0A && c !== 0) end++;
+        if (end === p) { p++; continue; }
+        name = text.substring(p, end);
+        if (end < limit && text.charCodeAt(end) === 0x0A && name.charAt(name.length - 1) === "/") name = name.substring(0, name.length - 1);
+        rows.push({ name: "/" + p, type: "char[" + (Math.min(end + 1, limit) - p) + "]", offset: p, size: Math.min(end + 1, limit) - p,
+            role: STRING, value: arPlain(name) ? name : arEscape(name) });
+        p = end + 1;
+    }
+    if (!rows.length) return undefined;
+    if (p < n) {
+        while (p < limit && ((c = text.charCodeAt(p)) === 0x0A || c === 0)) p++;
+        if (p < n) rows.push({ name: "more", type: "uint8[" + (n - p) + "]", offset: p, size: n - p, role: NONE,
+            value: (n - p) + " bytes", comment: "not listed" });
+    }
+    return rows;
+}
+
+// ------------------------------------------------------------------- import objects
+
+function arIsImport(offset, size) {
+    return size >= 20 && File.valid(offset, 20) && File.u16(offset) === 0 && File.u16(offset + 2) === 0xFFFF && File.u16(offset + 4) === 0;
+}
+
+function arImportHeaderFields() {
+    var sig1 = u16("Sig1", SIGNATURE), sig2 = u16("Sig2", SIGNATURE), version = u16("Version", NONE), machine = u16("Machine", ID),
+        stamp = u32("TimeDateStamp", TIMESTAMP), size = u32("SizeOfData", SIZE), hint = u16("OrdinalOrHint", NONE),
+        type = at(18, u16("Type", ID)), nameType = at(18, u16("NameType", ID)), reserved = at(18, u16("Reserved", RESERVED));
+    sig1.comment = function (value) { return value === 0 ? "IMAGE_FILE_MACHINE_UNKNOWN" : undefined; };
+    sig2.comment = function (value) { return value === 0xFFFF ? "IMPORT_OBJECT_HDR_SIG2" : undefined; };
+    version.comment = function (value) { return value === 0 ? "short import header" : undefined; };
+    machine.comment = function (value) { return AR_MACHINES[value]; };
+    stamp.comment = function (value) {
+        var date;
+        if (value === 0xFFFFFFFF) return "not set";
+        date = value ? Util.utc(value) : undefined;
+        return date ? date + " UTC" + (value >= 0x80000000 ? " (may be a reproducible-build hash)" : "") : undefined;
+    };
+    size.comment = function (value) { return value + " bytes of names after the header"; };
+    hint.display = function (value) { return String(value); };
+    hint.comment = function (value, ds) {
+        return ((File.u16(ds.offset + 18) >>> 2) & 7) === 0 ? "ordinal" : "hint (index into the DLL's export name table)";
+    };
+    type.logical = function (value) { return value & 3; };
+    type.comment = function (value) { return AR_IMPORT_TYPES[value] || "unknown import type"; };
+    nameType.logical = function (value) { return (value >>> 2) & 7; };
+    nameType.comment = function (value) { return AR_IMPORT_NAME_TYPES[value] || "unknown name type"; };
+    reserved.logical = function (value) { return value >>> 5; };
+    return [sig1, sig2, version, machine, stamp, size, hint, type, nameType, reserved];
+}
+
+// The name the loader looks up for an import, from the symbol name and the name type.
+function arImportName(symbol, nameType) {
+    var c = symbol.charAt(0), cut;
+    if (nameType === 1) return symbol;
+    if (nameType !== 2 && nameType !== 3) return undefined;
+    if (c === "?" || c === "@" || c === "_") symbol = symbol.substring(1);
+    if (nameType === 3) {
+        cut = symbol.indexOf("@");
+        if (cut >= 0) symbol = symbol.substring(0, cut);
+    }
+    return symbol;
+}
+
+function arImportNameFields(ds) {
+    var o = ds.offset, n = ds.totalSize, fields = [], names = ["symbol_name", "dll_name", "export_name"], p = 0, i, size, f, header;
+    if (n <= 0 || !File.valid(o, n)) return undefined;
+    header = o >= 20 && arIsImport(o - 20, 20) ? o - 20 : -1;
+    for (i = 0; i < 3 && p < n; i++) {
+        size = File.cstrSize(o + p, n - p);
+        if (size < 0) size = n - p;
+        f = at(p, chars(names[i], size, STRING));
+        f.display = arImportDisplay(p, size);
+        fields.push(f);
+        p += size;
+    }
+    if (header >= 0 && fields.length) fields[0].comment = function (value, d) {
+        var word = File.u16(d.offset - 2), nameType = (word >>> 2) & 7, symbol = File.cstr(d.offset, Math.min(d.totalSize, 4096)), name;
+        if (nameType === 0) return "imported by ordinal " + File.u16(d.offset - 4);
+        if (nameType === 4) return "imported under the export name (third string)";
+        name = arImportName(symbol, nameType);
+        return name === undefined ? undefined : "imported as " + arEscape(name);
+    };
+    if (p < n) fields.push(at(p, bytes("padding", n - p, RESERVED)));
+    return fields;
+}
+
+function arImportDisplay(offset, size) {
+    return function (value, d) { return File.cstr(d.offset + offset, size); };
+}
+
+// ------------------------------------------------------------------- scan
+
+// The decoded parts of a special member's data at [data, data + size); false when it does not parse.
+function arScanSpecial(kind, data, size) {
+    var count, members, names, bsd, wide, w;
+    if (kind === "symtab") {
+        if (size < 4) return false;
+        count = File.u32(data, true);
+        if (4 + 4 * count > size) return false;
+        Structs.add("SYMBOL_TABLE", data, 4);
+        if (count) Structs.table("SYMBOL_OFFSET", data + 4, 4, count, ENTRY);
+        names = data + 4 + 4 * count;
+    } else if (kind === "sym64") {
+        if (size < 8) return false;
+        count = File.u64(data, true);
+        if (8 + 8 * count > size) return false;
+        Structs.add("SYMBOL_TABLE_64", data, 8);
+        if (count) Structs.table("SYMBOL_OFFSET_64", data + 8, 8, count, ENTRY);
+        names = data + 8 + 8 * count;
+    } else if (kind === "second") {
+        if (size < 8) return false;
+        members = File.u32(data);
+        if (8 + 4 * members > size) return false;
+        count = File.u32(data + 4 + 4 * members);
+        if (8 + 4 * members + 2 * count > size) return false;
+        Structs.add("MEMBER_COUNT", data, 4);
+        if (members) Structs.table("MEMBER_OFFSET", data + 4, 4, members, ENTRY);
+        Structs.add("SYMBOL_COUNT", data + 4 + 4 * members, 4);
+        if (count) Structs.table("SYMBOL_INDEX", data + 8 + 4 * members, 2, count, ENTRY);
+        names = data + 8 + 4 * members + 2 * count;
+    } else if (kind === "ec") {
+        if (size < 4) return false;
+        count = File.u32(data);
+        if (4 + 2 * count > size) return false;
+        Structs.add("SYMBOL_COUNT", data, 4);
+        if (count) Structs.table("SYMBOL_INDEX", data + 4, 2, count, ENTRY);
+        names = data + 4 + 2 * count;
+    } else if (kind === "bsd" || kind === "bsd64") {
+        wide = kind === "bsd64";
+        bsd = arBsdTable({ data: data, size: size }, wide);
+        if (!bsd) return false;
+        w = bsd.width;
+        Structs.add(wide ? "RANLIB_SIZE_64" : "RANLIB_SIZE", data, w);
+        if (bsd.count) Structs.table(wide ? "RANLIB_64" : "RANLIB", bsd.ranlibs, 2 * w, bsd.count, ENTRY);
+        Structs.add(wide ? "RANLIB_STRING_SIZE_64" : "RANLIB_STRING_SIZE", bsd.stringSize, w);
+        if (bsd.stringBytes) Structs.add("SYMBOL_NAMES", bsd.strings, bsd.stringBytes, SPEC);
+        if (bsd.end < data + size) Structs.raw(bsd.end, data + size - bsd.end);
+        return true;
+    } else if (kind === "longnames") {
+        if (size <= 0) return false;
+        Structs.add("LONG_NAMES", data, size, SPEC);
+        return true;
+    } else return false;
+    if (names < data + size) {
+        if (count) Structs.add("SYMBOL_NAMES", names, data + size - names, SPEC);
+        else Structs.raw(names, data + size - names);
+    }
+    return true;
+}
+
+function scan() {
+    var total = File.size(), offset = 8, count = 0, members = [], m, data, size, i, thin, kind, hadFirst = false, names, rest, special;
+    if (total < 8) return false;
+    thin = arIsThin();
+    if (!thin && File.bytes(0, 8) !== "!<arch>\n") return false;
+    while (offset < total && count < AR_MAX_MEMBERS) {
+        m = arMember(offset, total, thin);
+        if (!m) {
+            if (count === 0) return false;
+            break;
+        }
+        members.push(m);
+        count++;
+        offset = m.next;
+    }
+    Structs.add("GLOBAL_HEADER", 0, 8);
+    for (i = 0; i < members.length; i++) {
+        m = members[i];
+        if (Structs.count() > AR_MAX_OCCURRENCES) {
+            Structs.raw(m.header, offset - m.header);
+            break;
+        }
+        data = m.header + 60;
+        Structs.add("MEMBER_HEADER", m.header, 60);
+        if (m.nameSize) Structs.add("BSD_EXTENDED_NAME", data, m.nameSize, RAW);
+        data += m.nameSize;
+        size = m.stored - m.nameSize;
+        if (size > 0) {
+            kind = i < AR_SPECIAL_WALK ? arKind(m, i, hadFirst) : "file";
+            if (kind === "symtab") hadFirst = true;
+            special = kind !== "file" && kind !== "special" && arScanSpecial(kind, data, size);
+            if (!special) {
+                if (arIsImport(data, size)) {
+                    Structs.add("IMPORT_OBJECT_HEADER", data, 20);
+                    names = Math.min(File.u32(data + 12), size - 20);
+                    if (names > 0) Structs.add("IMPORT_OBJECT_NAMES", data + 20, names);
+                    rest = size - 20 - names;
+                    if (rest > 0) Structs.add("DATA", data + 20 + names, rest, RAW);
+                } else Structs.add("DATA", data, size, RAW);
+            }
+        }
+        if (m.stored % 2 === 1 && m.header + 60 + m.stored < total) Structs.add("PADDING", m.header + 60 + m.stored, 1, RAW);
+    }
+    if (i === members.length && offset < total) Structs.raw(offset, total - offset);
+}

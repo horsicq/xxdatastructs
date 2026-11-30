@@ -1,0 +1,426 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// XZ: streams of a header, blocks (header, compressed data, padding, check),
+// an index and a footer, optionally followed by stream padding. Where the
+// streams and blocks are comes from the reader's index walk:
+//
+//   Format.table("streams") - one row per stream, offsets from the format start
+//     header                 stream header (12 bytes)
+//     index, indexSize       the index
+//     footer                 stream footer (12 bytes)
+//     padding, paddingSize   stream padding after the footer
+//     firstBlock, blockCount the stream's rows in the blocks table
+//
+//   Format.table("blocks") - one row per block of all streams
+//     header, headerSize     block header
+//     data, dataSize         compressed data
+//     padding, paddingSize   block padding
+//     check, checkSize       the block check
+//
+// The reader accepted the file only after checking the CRC32 of every block
+// header and index, so the records are decoded here without checking them
+// again.
+//
+// Sizes and filter ids are "multibyte integers": 1..9 bytes, 7 bits each, least significant
+// group first, bit 7 set on every byte but the last. They are shown with the type "vli".
+// The compressed data of a block is the output of its last filter, which in a .xz file is
+// always LZMA2: a chain of chunks, each with a control byte and 16-bit sizes, ended by a
+// zero byte. The first chunk header is decoded; the chain is walked for the chunk count.
+
+include("_uint64");
+
+function fileTypes() { return ["XZ"]; }
+
+var FILTER_NAMES = {
+    3: "LZMA_FILTER_DELTA", 4: "LZMA_FILTER_X86", 5: "LZMA_FILTER_POWERPC", 6: "LZMA_FILTER_IA64",
+    7: "LZMA_FILTER_ARM", 8: "LZMA_FILTER_ARMTHUMB", 9: "LZMA_FILTER_SPARC", 10: "LZMA_FILTER_ARM64",
+    11: "LZMA_FILTER_RISCV", 33: "LZMA_FILTER_LZMA2" };
+var CHECK_NAMES = { 0: "LZMA_CHECK_NONE", 1: "LZMA_CHECK_CRC32", 4: "LZMA_CHECK_CRC64", 10: "LZMA_CHECK_SHA256" };
+// What a block check holds, by check id.
+var CHECK_TEXT = { 1: "CRC32 of the uncompressed data", 4: "CRC64 (ECMA-182) of the uncompressed data",
+    10: "SHA-256 of the uncompressed data" };
+var XZ_MAX_CHUNKS = 65536;
+var XZ_MAX_INDEX_RECORDS = 2048;    // 4096 decoded record fields; the rest is summarized in one field
+
+function structs() {
+    return [
+        { id: 1, name: "STREAM_HEADER", description: "Start of an XZ stream: magic bytes, the stream flags (type of the block check) and their CRC32.", fields: [
+            field("magic", "uint8[6]", 6, ID, magicComment), u16("stream_flags", FLAGS, streamFlagsComment),
+            u32("header_crc32", CHECKSUM, function (value, ds) { return crcComment(value, ds.offset + 6, 2, "stream flags"); }) ] },
+        { id: 2, name: "BLOCK_HEADER", description: "Header of a block: its size, the optional compressed and uncompressed sizes and the filter chain (1 to 4 filters, the last one is LZMA2).", fields: blockHeaderFields },
+        { id: 3, name: "BLOCK_DATA", description: "Compressed data of a block: a chain of LZMA2 chunks ended by a zero byte.", fields: blockDataFields },
+        { id: 4, name: "BLOCK_PADDING", description: "0 to 3 zero bytes that make the compressed data a multiple of four bytes." },
+        { id: 5, name: "BLOCK_CHECK", description: "Check of the uncompressed data of the block; its type is set by the stream flags.", fields: checkFields },
+        { id: 6, name: "INDEX", description: "One record per block of the stream: the size of the block without its padding and its uncompressed size.", fields: indexFields },
+        { id: 7, name: "STREAM_FOOTER", description: "End of an XZ stream: CRC32, the size of the index (backward size), the stream flags again and the magic \"YZ\".", fields: [
+            u32("footer_crc32", CHECKSUM, function (value, ds) { return crcComment(value, ds.offset + 4, 6, "backward size and stream flags"); }),
+            u32("backward_size", SIZE, function (value) { return "Index size: " + bytesText((value + 1) * 4); }),
+            u16("stream_flags", FLAGS, footerFlagsComment), u16("magic", ID, { 0x5A59: "\"YZ\"" }) ] },
+        { id: 8, name: "STREAM_PADDING", description: "Zero bytes after a stream, a multiple of four." }
+    ];
+}
+
+function magicComment(value, ds) {
+    return File.valid(ds.offset, 6) && File.u32(ds.offset) === 0x587A37FD && File.u16(ds.offset + 4) === 0x005A ? "0xFD \"7zXZ\" 0x00" : undefined;
+}
+
+// Size in bytes of the check field for a check id (0..15).
+function checkSize(id) {
+    return id === 0 ? 0 : 4 << Math.floor((id - 1) / 3);
+}
+
+// The two stream flag bytes read as a little-endian word: the first byte is zero, the low four
+// bits of the second are the check id, everything else is reserved.
+function streamFlagsComment(value) {
+    var id = (value >> 8) & 15, text = CHECK_NAMES[id];
+    if (text === undefined) text = "reserved check id " + id;
+    text += id ? " (" + checkSize(id) + "-byte check after every block)" : " (blocks have no check)";
+    if (value & 0xF0FF) text += "|reserved bits set";
+    return text;
+}
+
+// The row of a reader table whose `key` column is `offset`, or null.
+function rowOf(table, key, offset) {
+    var rows = Format.table(table), i;
+    for (i = 0; i < rows.length; i++) if (rows[i][key] === offset) return rows[i];
+    return null;
+}
+
+function footerFlagsComment(value, ds) {
+    var text = streamFlagsComment(value), stream = rowOf("streams", "footer", ds.offset);
+    if (stream && File.valid(stream.header, 12) && File.u16(stream.header + 6) !== value) text += "|differs from the stream header";
+    return text;
+}
+
+// A stored CRC32 against the CRC32 of `size` bytes at `offset`.
+function crcComment(value, offset, size, what) {
+    var crc;
+    if (!File.valid(offset, size)) return undefined;
+    crc = File.crc32(offset, size);
+    return crc === value ? "Valid (CRC32 of the " + what + ")" : "Mismatch: computed " + Util.hex(crc, 8);
+}
+
+// A byte count as xx_str_bytes_count_to_string (base 1024) writes it.
+function bytesText(value) {
+    var divisor = 1024, unit = "KiB";
+    if (value < 1024) return value + " Bytes";
+    if (value >= 1048576) { divisor = 1048576; unit = "MiB"; }
+    if (value >= 1073741824) { divisor = 1073741824; unit = "GiB"; }
+    if (value >= 1099511627776) { divisor = 1099511627776; unit = "TiB"; }
+    return (value > 9007199254740991 ? "about " : "") + (value / divisor).toFixed(2) + " " + unit;
+}
+
+// XZ variable-length integer at `position`, read below `limit`:
+// { value, width, exact } or null (at most 9 bytes, no trailing zero byte).
+function xzVli(position, limit, out) {
+    var value = 0, scale = 1, i, b;
+    for (i = 0; i < 9; i++) {
+        if (position + i >= limit || !File.valid(position + i, 1)) return null;
+        b = File.u8(position + i);
+        value += (b & 0x7F) * scale;
+        if ((b & 0x80) === 0) {
+            if (i !== 0 && b === 0) return null;
+            if (!out) out = {};
+            out.value = value;
+            out.width = i + 1;
+            out.exact = value <= 9007199254740991;
+            out.text = out.exact ? "" + value : uint64EncodedText(File.bytes(position, i + 1), 7);
+            return out;
+        }
+        scale *= 128;
+    }
+    return null;
+}
+
+// A block header and an index end with the CRC-32 of everything before it.
+function crcMatches(offset, size) {
+    return File.valid(offset, size + 4) && File.crc32(offset, size) === File.u32(offset + size);
+}
+
+// A vli record: raw bytes as stored, the decoded value displayed (hex for an
+// id), a byte-count comment for a size, the filter name for a filter id.
+function vliField(name, offset, v, role) {
+    var f = { name: name, type: "vli", offset: offset, size: v.width, role: role, endian: BE }, value = v.value;
+    f.logical = function () { return value; };   // the record value is the decoded integer (uint64)
+    if (!v.exact) {
+        f.display = v.text;
+        f.comment = null;
+        return f;
+    }
+    f.display = function () { return role & ID ? Util.hex(value) : "" + value; };
+    if (role & SIZE) f.comment = function () { return bytesText(value); };
+    else if (role & ID) f.comment = function () { return FILTER_NAMES[value] === undefined ? "unknown filter" : FILTER_NAMES[value]; };
+    return f;
+}
+
+// LZMA2 dictionary size from its property byte: bits 0-5 select 4 KiB .. 4 GiB - 1 in steps of
+// a power of two and one and a half times it; -1 for an invalid byte.
+function lzma2DictSize(b) {
+    if (b > 40) return -1;
+    if (b === 40) return 4294967295;
+    return (2 + (b & 1)) * Math.pow(2, (b >> 1) + 11);
+}
+
+// The properties of filter `id` (`size` bytes at file offset `position`) as a field at `offset`.
+function filterPropertiesField(name, id, offset, size, position) {
+    var f, b;
+    if (id >= 4 && id <= 11 && size === 4) {
+        // BCJ filters: an optional start offset, the address the filtered code is assumed to begin at
+        f = at(offset, u32(name, NONE, function (value) { return "start offset " + Util.hex(value, 8); }));
+        f.description = "start offset of the branch converter (absent when zero)";
+        return f;
+    }
+    f = at(offset, field(name, "uint8[]", size, NONE));
+    if (id === 33 && size === 1) {
+        b = File.u8(position);
+        f.comment = function () {
+            var n = lzma2DictSize(b);
+            if (n < 0) return "invalid dictionary size byte";
+            return "dictionary size " + (b === 40 ? "4 GiB - 1" : bytesText(n)) + " (" + n + " Bytes)";
+        };
+        f.description = "LZMA2 dictionary size: 2^(n/2 + 12) for an even n, 3 * 2^((n - 1)/2 + 11) for an odd n, 40 = 4 GiB - 1";
+    } else if (id === 3 && size === 1) {
+        b = File.u8(position);
+        f.comment = function () { return "distance " + (b + 1) + " Byte(s)"; };
+        f.description = "Delta filter: distance minus one between the bytes that are subtracted";
+    }
+    return f;
+}
+
+function blockHeaderFields(ds) {
+    var total = ds.totalSize, base = ds.offset, limit, flags, cursor, fields, v, i, properties, id;
+    if (total < 8 || total > 1024 || total % 4 !== 0) return undefined;
+    if (!crcMatches(base, total - 4)) return undefined;
+    flags = File.u8(base + 1);
+    if (File.u8(base) === 0 || (File.u8(base) + 1) * 4 !== total || (flags & 0x3C)) return undefined;
+    limit = total - 4;
+    fields = [
+        u8("header_size", SIZE, function (value) { return "Header size: " + bytesText((value + 1) * 4); }),
+        u8("block_flags", FLAGS, function (value) {
+            return "FilterCount=" + ((value & 3) + 1) + (value & 0x40 ? "|CompressedSizePresent" : "") + (value & 0x80 ? "|UncompressedSizePresent" : "");
+        }) ];
+    fields = layout(fields);
+    cursor = 2;
+    if (flags & 0x40) {
+        if (!(v = xzVli(base + cursor, base + limit))) return undefined;
+        fields.push(vliField("compressed_size", cursor, v, SIZE));
+        cursor += v.width;
+    }
+    if (flags & 0x80) {
+        if (!(v = xzVli(base + cursor, base + limit))) return undefined;
+        fields.push(vliField("uncompressed_size", cursor, v, SIZE));
+        cursor += v.width;
+    }
+    for (i = 0; i <= (flags & 3); i++) {
+        if (!(v = xzVli(base + cursor, base + limit))) return undefined;
+        fields.push(vliField("filters[" + i + "].id", cursor, v, ID));
+        cursor += v.width;
+        id = v.value;
+        if (!(v = xzVli(base + cursor, base + limit))) return undefined;
+        fields.push(vliField("filters[" + i + "].properties_size", cursor, v, SIZE));
+        cursor += v.width;
+        properties = v.value;
+        if (properties > 1024 || properties > limit - cursor) return undefined;
+        if (properties) {
+            fields.push(filterPropertiesField("filters[" + i + "].properties", id, cursor, properties, base + cursor));
+            cursor += properties;
+        }
+    }
+    if (cursor < limit) fields.push(at(cursor, field("header_padding", "uint8[]", limit - cursor, RESERVED)));
+    for (; cursor < limit; cursor++) if (File.u8(base + cursor) !== 0) return undefined;
+    fields.push(at(limit, u32("header_crc32", CHECKSUM, function () { return "Valid (CRC32 of the block header)"; })));
+    return fields;
+}
+
+// ------------------------------------------------------------- LZMA2 chunks
+
+// Walks the chunk chain of `size` bytes at `offset`: { chunks, unpacked } when it ends with the
+// end marker exactly at the end of the data, else null.
+function lzma2Walk(offset, size) {
+    var p = 0, chunks = 0, unpacked = 0, control;
+    if (!File.valid(offset, size)) return null;
+    while (p < size && chunks < XZ_MAX_CHUNKS) {
+        control = File.u8(offset + p);
+        if (control === 0) return p + 1 === size ? { chunks: chunks, unpacked: unpacked } : null;
+        if (control >= 0x80) {
+            if (p + 5 > size) return null;
+            unpacked += (control & 0x1F) * 65536 + File.u16(offset + p + 1, true) + 1;
+            p += 5 + (control >= 0xC0 ? 1 : 0) + File.u16(offset + p + 3, true) + 1;
+        } else if (control <= 2) {
+            if (p + 3 > size) return null;
+            unpacked += File.u16(offset + p + 1, true) + 1;
+            p += 3 + File.u16(offset + p + 1, true) + 1;
+        } else {
+            return null;
+        }
+        chunks++;
+    }
+    return null;
+}
+
+function lzma2ControlComment(value, ds) {
+    var text, walk;
+    if (value === 0) return "end of the LZMA2 data (no chunks)";
+    if (value === 1) text = "uncompressed chunk, dictionary reset";
+    else if (value === 2) text = "uncompressed chunk";
+    else if (value < 0x80) return "invalid control byte";
+    else if (value < 0xA0) text = "LZMA chunk";
+    else if (value < 0xC0) text = "LZMA chunk, state reset";
+    else if (value < 0xE0) text = "LZMA chunk, state reset, new properties";
+    else text = "LZMA chunk, state reset, new properties, dictionary reset";
+    walk = lzma2Walk(ds.offset, ds.totalSize);
+    if (walk) text += "; first of " + walk.chunks + " chunk(s), " + walk.unpacked + " Bytes uncompressed in all";
+    return text;
+}
+
+function beField(f, description) {
+    f.endian = BE;
+    if (description !== undefined) f.description = description;
+    return f;
+}
+
+// The first chunk of the block. It must reset the dictionary (control 0x01 or 0xE0..0xFF), or be
+// the end marker of an empty block; anything else is not LZMA2 data and gets no fields.
+function blockDataFields(ds) {
+    var control, fields;
+    if (ds.totalSize < 1 || !File.valid(ds.offset, ds.totalSize)) return undefined;
+    control = File.u8(ds.offset);
+    if (control !== 0 && control !== 1 && control < 0xE0) return undefined;
+    fields = [ u8("chunk_control", FLAGS, lzma2ControlComment) ];
+    if (control === 1 && ds.totalSize >= 3) {
+        fields.push(beField(u16("chunk_size", SIZE, function (value) { return (value + 1) + " Bytes stored (value + 1)"; }), "size of the uncompressed chunk minus one"));
+    } else if (control >= 0xE0 && ds.totalSize >= 6) {
+        fields.push(beField(u16("chunk_uncompressed_size", SIZE, function (value, d) {
+            return ((File.u8(d.offset) & 0x1F) * 65536 + value + 1) + " Bytes (control bits 0-4 are the high bits; value + 1)";
+        }), "low 16 bits of the uncompressed size of the chunk minus one"));
+        fields.push(beField(u16("chunk_compressed_size", SIZE, function (value) { return (value + 1) + " Bytes (value + 1)"; }), "compressed size of the chunk minus one"));
+        fields.push(u8("lzma_properties", NONE, function (value) {
+            var lc = value % 9, lp = Math.floor(value / 9) % 5, pb = Math.floor(value / 45);
+            return value > 224 || lc + lp > 4 ? "invalid" : "lc=" + lc + " lp=" + lp + " pb=" + pb;
+        }));
+        fields[3].description = "(pb * 5 + lp) * 9 + lc: literal context bits, literal position bits, position bits";
+    }
+    return layout(fields);
+}
+
+// ------------------------------------------------------------- check, index
+
+// The check id (0..15) of the stream a block check at `offset` belongs to, or -1.
+function checkIdOf(offset) {
+    var blocks = Format.table("blocks"), streams = Format.table("streams"), b, s;
+    for (b = 0; b < blocks.length; b++) if (blocks[b].check === offset) break;
+    if (b === blocks.length) return -1;
+    for (s = 0; s < streams.length; s++) {
+        if (b >= streams[s].firstBlock && b < streams[s].firstBlock + streams[s].blockCount) {
+            return File.valid(streams[s].header, 12) ? File.u8(streams[s].header + 7) & 15 : -1;
+        }
+    }
+    return -1;
+}
+
+// The check is shown as stored; CRC values are little-endian and repeated as numbers in the comment.
+function checkComment(value, ds) {
+    var id = checkIdOf(ds.offset), text;
+    if (id < 0) id = ds.totalSize === 4 ? 1 : ds.totalSize === 8 ? 4 : ds.totalSize === 32 ? 10 : -1;
+    text = CHECK_TEXT[id];
+    if (text === undefined) return id < 0 ? undefined : "reserved check id " + id;
+    if (id === 1 && ds.totalSize === 4) text += ": " + Util.hex(File.u32(ds.offset), 8);
+    if (id === 4 && ds.totalSize === 8) text += ": " + Util.hex(File.u32(ds.offset + 4), 8) + Util.hex(File.u32(ds.offset), 8).substring(2);
+    return text;
+}
+
+function checkFields(ds) {
+    var f;
+    if (ds.totalSize < 1 || !File.valid(ds.offset, ds.totalSize)) return undefined;
+    f = at(0, field("check", "uint8[]", ds.totalSize, CHECKSUM));
+    f.comment = checkComment;
+    return [ f ];
+}
+
+function indexFields(ds) {
+    var total = ds.totalSize, base = ds.offset, limit, count, cursor, fields, v, i, padding, stream, block, unpacked = 0, f,
+        moreOffset = -1, moreUnpacked = 0, tmp = { value: 0, width: 0 };
+    if (total < 8 || total > 64 * 1024 * 1024 || total % 4 !== 0) return undefined;
+    if (!crcMatches(base, total - 4)) return undefined;
+    limit = total - 4;
+    if (File.u8(base) !== 0) return undefined;
+    if (!(count = xzVli(base + 1, base + limit)) || count.value > 1000000 || count.value * 2 > limit - 1 - count.width) return undefined;
+    fields = [ at(0, u8("indicator", ID, { 0: "Index indicator (a block header never starts with zero)" })), vliField("record_count", 1, count, COUNT) ];
+    cursor = 1 + count.width;
+    // Blocks follow the stream header one after another, each padded to four bytes.
+    stream = rowOf("streams", "index", base);
+    block = stream ? stream.header + 12 : -1;
+    for (i = 0; i < count.value; i++) {
+        if (i < XZ_MAX_INDEX_RECORDS) {
+            if (!(v = xzVli(base + cursor, base + limit)) || v.value === 0) return undefined;
+            f = vliField("records[" + i + "].unpadded_size", cursor, v, SIZE);
+            if (!v.exact || block + v.value > 9007199254740991) block = -1;
+            if (block >= 0) {
+                f.comment = (function (size, start) {
+                    return function () { return bytesText(size) + ": block header, data and check at " + Util.hex(start); };
+                })(v.value, block);
+                block += Math.ceil(v.value / 4) * 4;
+            }
+            fields.push(f);
+            cursor += v.width;
+            if (!(v = xzVli(base + cursor, base + limit))) return undefined;
+            fields.push(vliField("records[" + i + "].uncompressed_size", cursor, v, SIZE));
+            unpacked += v.value;
+            cursor += v.width;
+        } else {
+            if (moreOffset < 0) moreOffset = cursor;
+            if (!xzVli(base + cursor, base + limit, tmp) || tmp.value === 0) return undefined;
+            cursor += tmp.width;
+            if (!xzVli(base + cursor, base + limit, tmp)) return undefined;
+            unpacked += tmp.value;
+            moreUnpacked += tmp.value;
+            cursor += tmp.width;
+        }
+    }
+    if (moreOffset >= 0) {
+        f = at(moreOffset, field("records[" + XZ_MAX_INDEX_RECORDS + ".." + (count.value - 1) + "]", "uint8[]", cursor - moreOffset, NONE,
+            (count.value - XZ_MAX_INDEX_RECORDS) + " more record(s) (" + bytesText(moreUnpacked) + " uncompressed) not listed"));
+        f.display = (function (rem) { return function () { return rem + " more record(s)"; }; })(count.value - XZ_MAX_INDEX_RECORDS);
+        fields.push(f);
+    }
+    fields[1].comment = (function (n, size) {
+        return function () { return n + " block(s), " + bytesText(size) + " uncompressed in all"; };
+    })(count.value, unpacked);
+    padding = (4 - (cursor % 4)) % 4;
+    if (cursor + padding !== limit) return undefined;
+    for (i = cursor; i < limit; i++) if (File.u8(base + i) !== 0) return undefined;
+    if (padding) fields.push(at(cursor, field("index_padding", "uint8[]", padding, RESERVED)));
+    fields.push(at(limit, u32("index_crc32", CHECKSUM, function () { return "Valid (CRC32 of the index)"; })));
+    return fields;
+}
+
+function xzAdd(name, offset, size, kind) {
+    if (size > 0 && File.valid(offset, size)) Structs.add(name, offset, size, kind);
+}
+
+function scan() {
+    var streams = Format.table("streams"), blocks = Format.table("blocks"), s, b, stream, block, total = File.size();
+    for (s = 0; s < streams.length; s++) {
+        stream = streams[s];
+        if (Structs.count() >= 262144 - 4096) {
+            if (stream.header >= 0 && stream.header < total) Structs.raw(stream.header, total - stream.header);
+            return;
+        }
+        xzAdd("STREAM_HEADER", stream.header, 12);
+        for (b = 0; b < stream.blockCount && stream.firstBlock + b < blocks.length; b++) {
+            block = blocks[stream.firstBlock + b];
+            if (Structs.count() >= 262144 - 4096) {
+                if (block.header >= 0 && block.header < total) Structs.raw(block.header, total - block.header);
+                return;
+            }
+            xzAdd("BLOCK_HEADER", block.header, block.headerSize);
+            if (block.dataSize) xzAdd("BLOCK_DATA", block.data, block.dataSize, RAW);
+            if (block.paddingSize) xzAdd("BLOCK_PADDING", block.padding, block.paddingSize, RAW);
+            if (block.checkSize) xzAdd("BLOCK_CHECK", block.check, block.checkSize);
+        }
+        xzAdd("INDEX", stream.index, stream.indexSize);
+        xzAdd("STREAM_FOOTER", stream.footer, 12, FOOTER);
+        if (stream.paddingSize) xzAdd("STREAM_PADDING", stream.padding, stream.paddingSize, RAW);
+    }
+}

@@ -1,0 +1,30 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+
+// Exact decimal text from unsigned halves, divided as four 16-bit limbs.
+function uint64Decimal(hi, lo) {
+    var limbs = [Math.floor(hi / 65536), hi % 65536, Math.floor(lo / 65536), lo % 65536],
+        text = "", digit, current, i, n;
+    for (n = 0; n < 20; n++) {
+        digit = 0;
+        for (i = 0; i < 4; i++) {
+            current = digit * 65536 + limbs[i];
+            limbs[i] = Math.floor(current / 10);
+            digit = current % 10;
+        }
+        text = digit + text;
+        if (limbs[0] === 0 && limbs[1] === 0 && limbs[2] === 0 && limbs[3] === 0) break;
+    }
+    return text;
+}
+
+// Low groups first: eight bits for 7z NUMBER payloads, seven for XZ/RAR.
+function uint64EncodedText(bytes, bits) {
+    var hi = 0, lo = 0, radix = Math.pow(2, bits), mask = radix - 1, i, current;
+    for (i = bytes.length - 1; i >= 0 && i < 10; i--) {
+        current = lo * radix + (bytes.charCodeAt(i) & mask);
+        hi = hi * radix + Math.floor(current / 4294967296);
+        lo = current % 4294967296;
+    }
+    return uint64Decimal(hi, lo);
+}

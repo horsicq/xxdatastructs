@@ -1,0 +1,718 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// NE (16-bit OS/2 and Windows new executable). The header sits at the offset
+// stored at 0x3C of the MZ stub; table offsets in it are relative to that
+// header, except ne_nrestab which is relative to the file start. The table
+// extents are re-derived here the way the reader clips them; the overlay is
+// everything after Format.size().
+//
+// Listed: the MZ header and stub, the NE header, the segment table, the
+// resource table, the resident name table, the module reference table, the
+// imported name table, the entry table, the non-resident name table, then
+// the data of every segment with its relocation records and the resource
+// payloads. The tables made of length-prefixed strings or bundles (resource,
+// entry, name tables) are special (SPEC) structures decoded to rows.
+// Layouts follow the Microsoft "Executable-File Header Format" (Windows 3.1
+// SDK), newexe.h and the OS/2 1.x linker documentation.
+
+function fileTypes() { return ["NE"]; }
+
+var NE_MAX_ROWS = 6000;        // rows of one SPEC structure
+var NE_MAX_NAMES = 8192;       // entries walked in a name table
+var NE_MAX_OCCURRENCES = 65536;
+
+// ------------------------------------------------------------------ names
+
+var NE_FLAGS = [[0x0001, "NESOLO (single shared DGROUP)"], [0x0002, "NEINST (instanced DGROUP)"],
+    [0x0004, "NEPPLI (per-process library initialization)"], [0x0008, "NEPROT (protected mode only)"],
+    [0x0010, "NEI086 (8086 instructions)"], [0x0020, "NEI286 (80286 instructions)"], [0x0040, "NEI386 (80386 instructions)"],
+    [0x0080, "NEFLTP (floating-point instructions)"], [0x0300, "NEWINAPI (uses the windowing API)"],
+    [0x0100, "NENOTWINCOMPAT (full screen, not windowing compatible)"], [0x0200, "NEWINCOMPAT (windowing compatible)"],
+    [0x0800, "NEBOUND (family application / self-loading)"], [0x2000, "NEIERR (errors in image)"],
+    [0x4000, "NEPRIVLIB (private library)"], [0x8000, "NENOTP (library module)"]];
+
+var NE_TARGET_OS = { 0: "NE_UNKNOWN", 1: "NE_OS2 (OS/2)", 2: "NE_WINDOWS (Windows)", 3: "NE_DOS4 (European MS-DOS 4.x)",
+    4: "NE_DEV386 (Windows 386)", 5: "NE_BOSS (Borland Operating System Services)",
+    0x81: "Phar Lap 286|DOS-Extender, OS/2", 0x82: "Phar Lap 286|DOS-Extender, Windows" };
+
+var NE_OTHER_FLAGS = [[0x01, "NELONGNAMES (long file names)"], [0x02, "NEWINPROT (Windows 2.x application, protected mode)"],
+    [0x04, "NEWINPFONT (Windows 2.x application, proportional fonts)"], [0x08, "NEGANGLOAD (fast-load area)"]];
+
+var NE_SEGMENT_FLAGS = [[0x0001, "DATA"], [0x0002, "ALLOCATED"], [0x0004, "LOADED"], [0x0008, "ITERATED"], [0x0010, "MOVEABLE"],
+    [0x0020, "SHAREABLE"], [0x0040, "PRELOAD"], [0x0080, "EXECUTEONLY/READONLY"], [0x0100, "RELOCINFO"], [0x0200, "CONFORMING/DEBUGINFO"],
+    [0x1000, "DISCARDABLE"], [0x2000, "32BIT"], [0x4000, "HUGE"], [0x8000, "GDT"]];
+
+var NE_RESOURCE_FLAGS = [[0x0010, "MOVEABLE"], [0x0020, "PURE"], [0x0040, "PRELOAD"], [0x1000, "DISCARDABLE"]];
+
+// Windows 3.x resource types (the 0x8000 bit of rtTypeID removed).
+var NE_RESOURCE_TYPES = { 1: "RT_CURSOR", 2: "RT_BITMAP", 3: "RT_ICON", 4: "RT_MENU", 5: "RT_DIALOG", 6: "RT_STRING",
+    7: "RT_FONTDIR", 8: "RT_FONT", 9: "RT_ACCELERATOR", 10: "RT_RCDATA", 11: "RT_MESSAGETABLE", 12: "RT_GROUP_CURSOR",
+    14: "RT_GROUP_ICON", 15: "RT_NAMETABLE", 16: "RT_VERSION", 17: "RT_DLGINCLUDE", 0xCC: "RT_TRUETYPE" };
+
+// OS/2 1.x resource types.
+var NE_OS2_RESOURCE_TYPES = { 1: "RT_POINTER", 2: "RT_BITMAP", 3: "RT_MENU", 4: "RT_DIALOG", 5: "RT_STRING", 6: "RT_FONTDIR",
+    7: "RT_FONT", 8: "RT_ACCELTABLE", 9: "RT_RCDATA", 10: "RT_MESSAGE", 11: "RT_DLGINCLUDE", 12: "RT_VKEYTBL", 13: "RT_KEYTBL",
+    14: "RT_CHARTBL", 15: "RT_DISPLAYINFO", 16: "RT_FKASHORT", 17: "RT_FKALONG", 18: "RT_HELPTABLE", 19: "RT_HELPSUBTABLE",
+    20: "RT_FDDIR", 21: "RT_FD" };
+
+var NE_RELOC_ADDRESS = { 0: "NE_RADDR_LOWBYTE (low byte)", 2: "NE_RADDR_SELECTOR (16-bit selector)",
+    3: "NE_RADDR_POINTER32 (16:16 far pointer)", 5: "NE_RADDR_OFFSET16 (16-bit offset)",
+    11: "NE_RADDR_POINTER48 (16:32 far pointer)", 13: "NE_RADDR_OFFSET32 (32-bit offset)" };
+
+var NE_RELOC_TARGET = ["INTERNALREF", "IMPORTORDINAL", "IMPORTNAME", "OSFIXUP"];
+
+var NE_OS_FIXUPS = { 1: "FIARQQ, FJARQQ (floating-point fixup)", 2: "FISRQQ, FJSRQQ", 3: "FICRQQ, FJCRQQ", 4: "FIERQQ",
+    5: "FIDRQQ", 6: "FIWRQQ" };
+
+// ---------------------------------------------------------------- catalog
+
+function structs() {
+    return [
+        { id: 1, name: "IMAGE_DOS_HEADER",
+            description: "The MS-DOS (MZ) header of the stub program. e_lfanew points to the NE header.", fields: [
+            u16("e_magic", SIGNATURE, "IMAGE_DOS_SIGNATURE (MZ)"), u16("e_cblp", NONE, "Bytes in final 512-byte page; 0 means 512"),
+            u16("e_cp", COUNT, "512-byte pages"), u16("e_crlc", COUNT),
+            u16("e_cparhdr", COUNT, "16-byte paragraphs"), u16("e_minalloc", COUNT, "16-byte paragraphs"),
+            u16("e_maxalloc", COUNT, "16-byte paragraphs"), u16("e_ss", VA), u16("e_sp", VA), u16("e_csum", CHECKSUM),
+            u16("e_ip", VA), u16("e_cs", VA), u16("e_lfarlc", OFFSET, neStubRelocComment), u16("e_ovno", ID),
+            field("e_res", "uint16[4]", 8, RESERVED), u16("e_oemid", ID), u16("e_oeminfo"),
+            field("e_res2", "uint16[10]", 20, RESERVED), u32("e_lfanew", OFFSET, "File offset of the NE header") ] },
+        { id: 2, name: "IMAGE_OS2_HEADER",
+            description: "The new executable (NE) header: module flags, entry point, stack and the offsets of every table.", fields: [
+            u16("ne_magic", ID, "IMAGE_OS2_SIGNATURE (NE)"), u8("ne_ver", NONE, neLinkerComment), u8("ne_rev"),
+            u16("ne_enttab", OFFSET, neRelComment), u16("ne_cbenttab", SIZE),
+            u32("ne_crc", CHECKSUM, "CRC-32 of the whole file, this field taken as zero"), u16("ne_flags", FLAGS, neFlagsComment),
+            u16("ne_autodata", ID, neAutoDataComment), u16("ne_heap", SIZE, "Initial local heap size"),
+            u16("ne_stack", SIZE, "Initial stack size"), u32("ne_csip", VA, neCsIpComment), u32("ne_sssp", VA, neSsSpComment),
+            u16("ne_cseg", COUNT, "Segment table entries"), u16("ne_cmod", COUNT, "Module reference table entries"),
+            u16("ne_cbnrestab", SIZE), u16("ne_segtab", OFFSET, neRelComment), u16("ne_rsrctab", OFFSET, neRelComment),
+            u16("ne_restab", OFFSET, neRelComment), u16("ne_modtab", OFFSET, neRelComment), u16("ne_imptab", OFFSET, neRelComment),
+            u32("ne_nrestab", OFFSET, "Non-resident name table, from the file start"),
+            u16("ne_cmovent", COUNT, "Movable entry points"), u16("ne_align", NONE, neAlignComment),
+            u16("ne_cres", COUNT, "Resource segments (OS/2) / reserved"), u8("ne_exetyp", ID, NE_TARGET_OS),
+            u8("ne_flagsothers", FLAGS, neOtherFlagsComment), u16("ne_pretthunks", OFFSET, neGangStartComment),
+            u16("ne_psegrefbytes", OFFSET, neGangLengthComment),
+            u16("ne_swaparea", NONE, "Minimum code swap area size"), u16("ne_expver", NONE, neExpectedVersionComment) ] },
+        { id: 3, name: "NE_SEGMENT_TABLE",
+            description: "One entry per segment: where its data lies in the file, its size and its attributes.", fields: [
+            u16("FileOffset", OFFSET, neSectorComment), u16("FileSize", SIZE, encodedAsZero),
+            u16("Flags", FLAGS, neSegmentFlagsComment), u16("MinimumAllocation", SIZE, encodedAsZero) ] },
+        { id: 4, name: "NE_RESOURCE_TABLE", specHandle: neResourceRows,
+            description: "The resource table. Windows: an alignment shift, then TYPEINFO blocks with their NAMEINFO entries and the type and resource name strings. OS/2: one type/name pair per resource segment." },
+        { id: 5, name: "NE_ENTRY_TABLE", specHandle: neEntryRows,
+            description: "The entry table: bundles of entry points. Every entry gets the next ordinal number; a bundle is unused, in one fixed segment, or movable (entered through INT 3Fh)." },
+        { id: 6, name: "NE_NONRESIDENT_NAME_TABLE", specHandle: neNameRows,
+            description: "Length-prefixed names with their entry ordinals, loaded on demand. The first entry is the module description." },
+        { id: 7, name: "NE_RESIDENT_NAME_TABLE", specHandle: neNameRows,
+            description: "Length-prefixed names with their entry ordinals, kept in memory. The first entry is the module name." },
+        { id: 8, name: "NE_MODULE_REFERENCE_TABLE",
+            description: "One word per imported module: the offset of its name in the imported name table.", fields: [
+            u16("NameOffset", OFFSET, neModuleNameComment) ] },
+        { id: 9, name: "NE_IMPORTED_NAME_TABLE", specHandle: neImportedNameRows,
+            description: "Length-prefixed names of the imported modules and of the procedures imported by name." },
+        { id: 10, name: "NE_SEGMENT_RELOCATIONS",
+            description: "The word after the data of a segment with relocation information: the number of relocation records that follow.", fields: [
+            u16("NumberOfRelocations", COUNT) ] },
+        { id: 11, name: "NE_RELOCATION", fields: neRelocationFields,
+            description: "One relocation record of a segment: what to patch, where the chain of patch sites starts and what it refers to." },
+        { id: 12, name: "NE_SEGMENT_DATA", description: "The file data of one segment." },
+        { id: 13, name: "NE_RESOURCE_DATA", description: "The data of one resource (Windows resource table)." },
+        { id: 14, name: "DOS_STUB", description: "The MS-DOS stub program between the MZ header and the NE header." }
+    ];
+}
+
+// ---------------------------------------------------------------- helpers
+
+function encodedAsZero(value) { return value === 0 ? "65536 Bytes (encoded as 0)" : undefined; }
+
+function neFlagsText(value, names, digits) {
+    var remaining = value, out = "", i, mask;
+    if (value === 0) return "0";
+    for (i = 0; i < names.length; i++) {
+        mask = names[i][0];
+        if ((remaining & mask) === mask) {
+            out += (out ? "|" : "") + names[i][1];
+            remaining &= ~mask;
+        }
+    }
+    if (remaining !== 0) out += (out ? "|" : "") + Util.hex(remaining, digits);
+    return out;
+}
+
+// Printable ASCII of n bytes, '.' for anything else.
+function neText(offset, n) {
+    var text, out = "", i, code;
+    if (n <= 0 || !File.valid(offset, n)) return "";
+    text = File.bytes(offset, n);
+    for (i = 0; i < text.length; i++) {
+        code = text.charCodeAt(i) & 0xFF;
+        out += code >= 0x20 && code < 0x7F ? String.fromCharCode(code) : ".";
+    }
+    return out;
+}
+
+// n bytes as hexadecimal text.
+function neHexText(offset, n) {
+    var text = File.bytes(offset, n), out = "", i, code, digits = "0123456789ABCDEF";
+    for (i = 0; i < text.length; i++) {
+        code = text.charCodeAt(i) & 0xFF;
+        out += (i ? " " : "") + digits.charAt(code >> 4) + digits.charAt(code & 15);
+    }
+    return out;
+}
+
+// A complete NE header (64 bytes, "NE") at a format-relative offset.
+function neHeaderAt(offset) {
+    return File.valid(offset, 64) && File.u16(offset) === 0x454E;
+}
+
+// Prefer the full 0x3C pointer, then its low word. The NE header can overlap
+// the DOS header; its signature and all 64 bytes must fit at that offset.
+function neOffset() {
+    var candidate, legacy;
+    if (!File.valid(0, 64) || File.u16(0) !== 0x5A4D) return -1;
+    candidate = File.u32(0x3C);
+    if (neHeaderAt(candidate)) return candidate;
+    legacy = candidate & 0xFFFF;
+    if (legacy !== candidate && neHeaderAt(legacy)) return legacy;
+    return -1;
+}
+
+// The header facts the scanner and the hooks need; null when there is no NE header.
+function neInfo() {
+    var ne = neOffset(), n;
+    if (ne < 0) return null;
+    n = { ne: ne, size: File.size() };
+    n.enttab = ne + File.u16(ne + 0x04);
+    n.cbenttab = File.u16(ne + 0x06);
+    n.cseg = File.u16(ne + 0x1C);
+    n.cmod = File.u16(ne + 0x1E);
+    n.cbnrestab = File.u16(ne + 0x20);
+    n.segtab = ne + File.u16(ne + 0x22);
+    n.rsrc = File.u16(ne + 0x24);
+    n.res = File.u16(ne + 0x26);
+    n.rsrctab = ne + n.rsrc;
+    n.restab = ne + n.res;
+    n.modtab = ne + File.u16(ne + 0x28);
+    n.imptab = ne + File.u16(ne + 0x2A);
+    n.nrestab = File.u32(ne + 0x2C);
+    n.shift = File.u16(ne + 0x32);
+    n.cres = File.u16(ne + 0x34);
+    n.exetyp = File.u8(ne + 0x36);
+    // A zero shift count means 9 (512-byte sectors); the reader bounds it by 15.
+    if (n.shift === 0) n.shift = 9;
+    if (n.shift > 15) n.shift = 15;
+    return n;
+}
+
+// The header an occurrence of IMAGE_OS2_HEADER describes: its own bytes when it is one, else the file's.
+function neHeaderOf(ds) {
+    if (ds && ds.offset >= 0 && File.valid(ds.offset, 64) && File.u16(ds.offset) === 0x454E) return ds.offset;
+    return neOffset();
+}
+
+// Bytes of the name table at [start, limit) up to and including its zero terminator; the complete entries only
+// when the table is cut short.
+function neNameTableSize(start, limit) {
+    var pos = start, len, i;
+    for (i = 0; i < NE_MAX_NAMES && pos < limit; i++) {
+        len = File.u8(pos);
+        if (len === 0) return pos + 1 - start;
+        if (pos + 3 + len > limit) break;
+        pos += 3 + len;
+    }
+    return pos - start;
+}
+
+// ordinal -> name, from the resident and the non-resident name tables (their first entries name the module).
+function neOrdinalNames(n) {
+    var map = {}, tables = [], t, pos, limit, len, ordinal, i;
+    if (n.res >= 64 && n.restab < n.size) tables.push([n.restab, n.size]);
+    if (n.nrestab !== 0 && n.nrestab < n.size) tables.push([n.nrestab, Math.min(n.size, n.nrestab + n.cbnrestab)]);
+    for (t = 0; t < tables.length; t++) {
+        pos = tables[t][0];
+        limit = tables[t][1];
+        for (i = 0; i < NE_MAX_NAMES && pos < limit; i++) {
+            len = File.u8(pos);
+            if (len === 0 || pos + 3 + len > limit) break;
+            ordinal = File.u16(pos + 1 + len);
+            if (i !== 0 && map[ordinal] === undefined) map[ordinal] = neText(pos + 1, len);
+            pos += 3 + len;
+        }
+    }
+    return map;
+}
+
+// The length-prefixed string at an offset of the imported name table, undefined when it does not fit.
+function neImportedName(n, offset) {
+    var o = n.imptab + offset, len;
+    if (n.imptab < n.ne + 64 || !File.valid(o, 1)) return undefined;
+    len = File.u8(o);
+    if (len === 0 || !File.valid(o + 1, len)) return undefined;
+    return neText(o + 1, len);
+}
+
+// The name of the 1-based module reference, undefined when it does not resolve.
+function neModuleName(n, index) {
+    var o;
+    if (index < 1 || index > n.cmod) return undefined;
+    o = n.modtab + (index - 1) * 2;
+    if (!File.valid(o, 2)) return undefined;
+    return neImportedName(n, File.u16(o));
+}
+
+// ---------------------------------------------------------- header hooks
+
+function neStubRelocComment(value) {
+    return value >= 0x40 ? "0x40 or more: a new-format header may follow the stub" : undefined;
+}
+
+function neLinkerComment(value, ds) {
+    return File.valid(ds.offset, 4) ? "Linker version " + value + "." + File.u8(ds.offset + 3) : undefined;
+}
+
+function neRelComment(value, ds) {
+    var header = neHeaderOf(ds);
+    if (header < 0) return undefined;
+    return "From the NE header: file offset " + Util.hex(header + value, 8);
+}
+
+function neFlagsComment(value) { return neFlagsText(value, NE_FLAGS, 4); }
+
+function neOtherFlagsComment(value) { return neFlagsText(value, NE_OTHER_FLAGS, 2); }
+
+function neAutoDataComment(value) { return value === 0 ? "No automatic data segment" : "Automatic data segment (DGROUP): segment " + value; }
+
+function neCsIpComment(value) {
+    var segment = Math.floor(value / 65536), ip = value % 65536;
+    if (value === 0) return "No entry point";
+    return "CS:IP = segment " + segment + " : " + Util.hex(ip, 4);
+}
+
+function neSsSpComment(value) {
+    var segment = Math.floor(value / 65536), sp = value % 65536;
+    if (value === 0) return "No stack";
+    return "SS:SP = segment " + segment + " : " + Util.hex(sp, 4) +
+        (sp === 0 ? " (SP 0: the stack is placed after the automatic data)" : "");
+}
+
+function neAlignComment(value) {
+    if (value === 0) return "Shift count 0 means 9: 512-byte logical sectors";
+    if (value > 15) return "Logical-sector alignment shift count (out of range)";
+    return "Logical-sector alignment shift count: " + Math.pow(2, value) + "-byte sectors";
+}
+
+function neGangStartComment(value, ds) {
+    var header = neHeaderOf(ds), n;
+    if (value === 0 || header < 0) return undefined;
+    if (File.u8(header + 0x37) & 0x08) {
+        n = neInfo();
+        return "Fast-load area start, logical sectors" + (n ? ": file offset " + Util.hex(value * Math.pow(2, n.shift), 8) : "");
+    }
+    return "Offset of the return thunks (OS/2) or of the fast-load area in sectors (Windows)";
+}
+
+function neGangLengthComment(value, ds) {
+    var header = neHeaderOf(ds), n;
+    if (value === 0 || header < 0) return undefined;
+    if (File.u8(header + 0x37) & 0x08) {
+        n = neInfo();
+        return "Fast-load area length, logical sectors" + (n ? ": " + (value * Math.pow(2, n.shift)) + " Bytes" : "");
+    }
+    return "Offset of the segment reference thunks (OS/2) or length of the fast-load area in sectors (Windows)";
+}
+
+function neExpectedVersionComment(value) {
+    return value === 0 ? "No expected Windows version" : "Expected Windows version " + (value >> 8) + "." + (value & 0xFF);
+}
+
+// --------------------------------------------------------- segment hooks
+
+function neSectorComment(value) {
+    var n = neInfo();
+    if (value === 0) return "No file data";
+    if (!n) return "Logical sectors; scale by 2^ne_align";
+    return "Logical sectors: file offset " + Util.hex(value * Math.pow(2, n.shift), 8);
+}
+
+function neSegmentFlagsComment(value) {
+    var out = (value & 0x0001) ? "" : "CODE", flags = neFlagsText(value & ~0x0C00, NE_SEGMENT_FLAGS, 4);
+    if (flags !== "0") out += (out ? "|" : "") + flags;
+    if (value & 0x0C00) out += "|DPL=" + ((value >> 10) & 3);
+    return out;
+}
+
+function neModuleNameComment(value) {
+    var n = neInfo(), name;
+    if (!n) return undefined;
+    name = neImportedName(n, value);
+    return name === undefined ? undefined : "\"" + name + "\"";
+}
+
+// ------------------------------------------------------ relocation records
+
+// A record is 8 bytes: address type, relocation type, offset of the first patch site in the segment (the sites
+// are chained through the patched words, 0xFFFF ends the chain; an ADDITIVE record has one site) and a target
+// whose two words depend on the low two bits of the relocation type.
+function neRelocationFields(ds) {
+    var kind, movable, n = neInfo(), first, second;
+    if (ds.offset < 0 || !File.valid(ds.offset, 8)) return undefined;
+    kind = File.u8(ds.offset + 1) & 3;
+    movable = File.u8(ds.offset + 4) === 0xFF;
+    if (kind === 0) {
+        first = [u8("Segment", ID, function (v) { return v === 0xFF ? "Movable: the target is an entry table ordinal" : "Segment " + v; }),
+            u8("Reserved", RESERVED)];
+        second = movable ? u16("EntryOrdinal", ID, function (v) { return neOrdinalComment(v); })
+                         : u16("TargetOffset", OFFSET, "Offset in the target segment");
+    } else if (kind === 3) {
+        first = [u16("FixupType", ID, NE_OS_FIXUPS)];
+        second = u16("Reserved", RESERVED);
+    } else {
+        first = [u16("ModuleIndex", ID, function (v) {
+            var name = n ? neModuleName(n, v) : undefined;
+            return name === undefined ? "Module reference " + v : "Module reference " + v + ": \"" + name + "\"";
+        })];
+        second = kind === 1 ? u16("Ordinal", NONE, function (v, d) {
+                                  var name = n && File.valid(d.offset, 8) ? neModuleName(n, File.u16(d.offset + 4)) : undefined;
+                                  return name === undefined ? "Imported by ordinal" : "Imported by ordinal: " + name + "." + v;
+                              })
+                            : u16("NameOffset", OFFSET, function (v) {
+                                  var name = n ? neImportedName(n, v) : undefined;
+                                  return name === undefined ? "Offset in the imported name table" : "\"" + name + "\"";
+                              });
+    }
+    return layout([ u8("AddressType", ID, NE_RELOC_ADDRESS), u8("RelocationType", FLAGS, neRelocationTypeComment),
+        u16("Offset", OFFSET, "Offset of the first patch site in the segment") ].concat(first, [second]));
+}
+
+function neRelocationTypeComment(value) {
+    var out = NE_RELOC_TARGET[value & 3];
+    if (value & 4) out += "|ADDITIVE";
+    if (value & 0xF8) out += "|" + Util.hex(value & 0xF8, 2);
+    return out;
+}
+
+function neOrdinalComment(ordinal) {
+    var n = neInfo(), name;
+    if (!n) return undefined;
+    name = neOrdinalNames(n)[ordinal];
+    return name === undefined ? "Entry table ordinal" : "Entry table ordinal: \"" + name + "\"";
+}
+
+// ------------------------------------------------------------- SPEC rows
+
+function neRow(rows, name, type, offset, size, role, value, comment) {
+    var row = { name: name, type: type, offset: offset, size: size, role: role, value: value };
+    if (comment !== undefined) row.comment = comment;
+    rows.push(row);
+}
+
+// NE_RESIDENT_NAME_TABLE and NE_NONRESIDENT_NAME_TABLE: { length, name, ordinal } until a zero length.
+function neNameRows(ds) {
+    var o = ds.offset, total = ds.totalSize, pos = 0, rows = [], i = 0, len, ordinal, resident = ds.name === "NE_RESIDENT_NAME_TABLE";
+    if (o < 0 || total <= 0 || !File.valid(o, total)) return undefined;
+    while (pos < total && rows.length < NE_MAX_ROWS) {
+        len = File.u8(o + pos);
+        if (len === 0) {
+            neRow(rows, "Terminator", "uint8", pos, 1, NONE, 0, "End of the table");
+            break;
+        }
+        if (pos + 3 + len > total) break;
+        ordinal = File.u16(o + pos + 1 + len);
+        neRow(rows, "[" + i + "] Length", "uint8", pos, 1, SIZE, len);
+        neRow(rows, "[" + i + "] Name", "char[" + len + "]", pos + 1, len, STRING, neText(o + pos + 1, len),
+            i === 0 ? (resident ? "Module name" : "Module description") : undefined);
+        neRow(rows, "[" + i + "] Ordinal", "uint16", pos + 1 + len, 2, ID, ordinal,
+            i === 0 ? undefined : "Entry table ordinal");
+        pos += 3 + len;
+        i++;
+    }
+    return rows.length ? rows : undefined;
+}
+
+// NE_IMPORTED_NAME_TABLE: length-prefixed strings; the row names carry the offset the references use.
+function neImportedNameRows(ds) {
+    var o = ds.offset, total = ds.totalSize, pos = 0, rows = [], len, n = neInfo(), modules = {}, i, word, label;
+    if (o < 0 || total <= 0 || !File.valid(o, total)) return undefined;
+    if (n && n.imptab === o && File.valid(n.modtab, n.cmod * 2)) {
+        for (i = 0; i < n.cmod; i++) {
+            word = File.u16(n.modtab + i * 2);
+            if (modules[word] === undefined) modules[word] = i + 1;
+        }
+    }
+    while (pos < total && rows.length < NE_MAX_ROWS) {
+        len = File.u8(o + pos);
+        if (pos + 1 + len > total) break;
+        label = "[" + Util.hex(pos, 4) + "] ";
+        if (len === 0) {
+            neRow(rows, label + "Length", "uint8", pos, 1, SIZE, 0, pos === 0 ? "Empty first name" : "Empty name");
+        } else {
+            neRow(rows, label + "Length", "uint8", pos, 1, SIZE, len);
+            neRow(rows, label + "Name", "char[" + len + "]", pos + 1, len, STRING, neText(o + pos + 1, len),
+                modules[pos] !== undefined ? "Module reference " + modules[pos] : "Imported procedure name");
+        }
+        pos += 1 + len;
+    }
+    return rows.length ? rows : undefined;
+}
+
+// NE_ENTRY_TABLE: bundles { count, segment indicator } followed by count entries of 3 bytes (fixed segment)
+// or 6 bytes (movable, indicator 0xFF); indicator 0 skips count ordinals; a zero count ends the table.
+function neEntryRows(ds) {
+    var o = ds.offset, total = ds.totalSize, pos = 0, rows = [], bundle = 0, ordinal = 1, count, indicator, i, n = neInfo(),
+        names = n ? neOrdinalNames(n) : {}, flags, label, text, size;
+    if (o < 0 || total <= 0 || !File.valid(o, total)) return undefined;
+    while (pos < total && rows.length < NE_MAX_ROWS) {
+        count = File.u8(o + pos);
+        if (count === 0) {
+            neRow(rows, "Terminator", "uint8", pos, 1, NONE, 0, "End of the table");
+            if (pos + 1 < total && total - pos - 1 <= 64) neRow(rows, "Padding", "uint8[" + (total - pos - 1) + "]", pos + 1, total - pos - 1,
+                RESERVED, neHexText(o + pos + 1, total - pos - 1), "Bytes after the terminator, inside ne_cbenttab");
+            break;
+        }
+        if (pos + 2 > total) break;
+        indicator = File.u8(o + pos + 1);
+        size = indicator === 0 ? 0 : (indicator === 0xFF ? 6 : 3);
+        neRow(rows, "Bundle[" + bundle + "] Count", "uint8", pos, 1, COUNT, count,
+            "Ordinals " + ordinal + (count > 1 ? ".." + (ordinal + count - 1) : ""));
+        neRow(rows, "Bundle[" + bundle + "] Segment", "uint8", pos + 1, 1, ID, indicator,
+            indicator === 0 ? "Unused ordinals" : (indicator === 0xFF ? "Movable segments (6-byte entries)"
+                : (indicator === 0xFE ? "Constants, not addresses (3-byte entries)" : "Fixed segment " + indicator + " (3-byte entries)")));
+        pos += 2;
+        if (pos + count * size > total) break;
+        for (i = 0; i < count && size !== 0 && rows.length < NE_MAX_ROWS; i++) {
+            label = "#" + (ordinal + i) + " ";
+            flags = File.u8(o + pos);
+            text = (flags & 1) ? "EXPORTED" : "not exported";
+            if (flags & 2) text += "|SHAREDDATA";
+            if (flags & 0xF8) text += "|ring transition words=" + (flags >> 3);
+            if (flags & 4) text += "|0x04";
+            if (names[ordinal + i] !== undefined) text += ", \"" + names[ordinal + i] + "\"";
+            neRow(rows, label + "Flags", "uint8", pos, 1, FLAGS, Util.hex(flags, 2), text);
+            if (size === 6) {
+                neRow(rows, label + "Int3F", "uint16", pos + 1, 2, ID, Util.hex(File.u16(o + pos + 1), 4),
+                    File.u16(o + pos + 1) === 0x3FCD ? "INT 3Fh instruction" : undefined);
+                neRow(rows, label + "Segment", "uint8", pos + 3, 1, ID, File.u8(o + pos + 3));
+                neRow(rows, label + "Offset", "uint16", pos + 4, 2, OFFSET, Util.hex(File.u16(o + pos + 4), 4));
+            } else {
+                neRow(rows, label + "Offset", "uint16", pos + 1, 2, OFFSET, Util.hex(File.u16(o + pos + 1), 4));
+            }
+            pos += size;
+        }
+        if (i < count && size !== 0) break;
+        ordinal += count;
+        bundle++;
+    }
+    return rows.length ? rows : undefined;
+}
+
+// The type or resource id word of the Windows resource table: an integer when bit 15 is set, else the offset
+// of a length-prefixed string from the start of the table.
+function neResourceIdComment(o, total, word, types) {
+    var id = word & 0x7FFF, len;
+    if (word & 0x8000) return types ? (types[id] !== undefined ? types[id] : "Type " + id) : "Id " + id;
+    if (word >= total) return "Name offset outside the table";
+    len = File.u8(o + word);
+    if (word + 1 + len > total) return "Name outside the table";
+    return "\"" + neText(o + word + 1, len) + "\"";
+}
+
+function neResourceRows(ds) {
+    var o = ds.offset, total = ds.totalSize, rows = [], n = neInfo(), pos, shift, type, count, t = 0, i, word, label, len, scale;
+    if (o < 0 || total <= 0 || !File.valid(o, total)) return undefined;
+    if (n && n.exetyp === 1 && n.rsrctab === o) {
+        // OS/2: ne_cres { type, name } pairs; the resources are the last ne_cres segments, in this order.
+        for (i = 0; i < n.cres && i * 4 + 4 <= total && rows.length < NE_MAX_ROWS; i++) {
+            word = File.u16(o + i * 4);
+            neRow(rows, "[" + i + "] etype", "uint16", i * 4, 2, ID, word, NE_OS2_RESOURCE_TYPES[word]);
+            neRow(rows, "[" + i + "] ename", "uint16", i * 4 + 2, 2, ID, File.u16(o + i * 4 + 2),
+                n.cseg >= n.cres && i < n.cres ? "Segment " + (n.cseg - n.cres + i + 1) : undefined);
+        }
+        return rows.length ? rows : undefined;
+    }
+    if (total < 2) return undefined;
+    shift = File.u16(o);
+    scale = shift <= 15 ? Math.pow(2, shift) : 0;
+    neRow(rows, "rscAlignShift", "uint16", 0, 2, NONE, shift,
+        scale ? "Resource offsets and lengths are in " + scale + "-byte units" : "Out of range");
+    pos = 2;
+    while (pos + 2 <= total && rows.length < NE_MAX_ROWS) {
+        type = File.u16(o + pos);
+        if (type === 0) {
+            neRow(rows, "rscEndTypes", "uint16", pos, 2, NONE, 0, "End of the type list");
+            pos += 2;
+            break;
+        }
+        if (pos + 8 > total) return rows;
+        count = File.u16(o + pos + 2);
+        label = "Type[" + t + "] ";
+        neRow(rows, label + "rtTypeID", "uint16", pos, 2, ID, Util.hex(type, 4), neResourceIdComment(o, total, type, NE_RESOURCE_TYPES));
+        neRow(rows, label + "rtResourceCount", "uint16", pos + 2, 2, COUNT, count);
+        neRow(rows, label + "rtReserved", "uint32", pos + 4, 4, RESERVED, File.u32(o + pos + 4));
+        pos += 8;
+        for (i = 0; i < count && rows.length < NE_MAX_ROWS; i++) {
+            if (pos + 12 > total) return rows;
+            label = "Type[" + t + "][" + i + "] ";
+            word = File.u16(o + pos);
+            neRow(rows, label + "rnOffset", "uint16", pos, 2, OFFSET, Util.hex(word, 4),
+                scale ? "File offset " + Util.hex(word * scale, 8) : undefined);
+            word = File.u16(o + pos + 2);
+            neRow(rows, label + "rnLength", "uint16", pos + 2, 2, SIZE, word, scale ? (word * scale) + " Bytes" : undefined);
+            word = File.u16(o + pos + 4);
+            neRow(rows, label + "rnFlags", "uint16", pos + 4, 2, FLAGS, Util.hex(word, 4), neFlagsText(word, NE_RESOURCE_FLAGS, 4));
+            word = File.u16(o + pos + 6);
+            neRow(rows, label + "rnID", "uint16", pos + 6, 2, ID, Util.hex(word, 4), neResourceIdComment(o, total, word, null));
+            neRow(rows, label + "rnHandle", "uint16", pos + 8, 2, RESERVED, File.u16(o + pos + 8));
+            neRow(rows, label + "rnUsage", "uint16", pos + 10, 2, RESERVED, File.u16(o + pos + 10));
+            pos += 12;
+        }
+        t++;
+    }
+    // The type and resource name strings, to a zero length.
+    while (pos < total && rows.length < NE_MAX_ROWS) {
+        len = File.u8(o + pos);
+        label = "Name[" + Util.hex(pos, 4) + "] ";
+        if (len === 0) {
+            neRow(rows, "rscEndNames", "uint8", pos, 1, NONE, 0, "End of the name strings");
+            break;
+        }
+        if (pos + 1 + len > total) break;
+        neRow(rows, label + "Length", "uint8", pos, 1, SIZE, len);
+        neRow(rows, label + "Text", "char[" + len + "]", pos + 1, len, STRING, neText(o + pos + 1, len));
+        pos += 1 + len;
+    }
+    return rows;
+}
+
+// ---------------------------------------------------------------- scanning
+
+// An occurrence that does not fit inside the file is skipped.
+function neAdd(name, offset, size, kind) {
+    var available = File.size();
+    if (offset < 0 || offset > available || size <= 0 || size > available - offset) return false;
+    if (Structs.count() >= NE_MAX_OCCURRENCES) return false;
+    Structs.add(name, offset, size, kind);
+    return true;
+}
+
+function neTable(name, offset, entrySize, count) {
+    var available = File.size();
+    if (count <= 0 || offset < 0 || offset > available || count * entrySize > available - offset) return false;
+    if (Structs.count() >= NE_MAX_OCCURRENCES) return false;
+    Structs.table(name, offset, entrySize, count, ENTRY);
+    return true;
+}
+
+// The data of every segment and, for a segment with relocation information, the record count and the records
+// that follow the data.
+function neSegments(n, count) {
+    var i, entry, sector, size, flags, offset, seen = {}, relocations, records;
+    for (i = 0; i < count; i++) {
+        entry = n.segtab + i * 8;
+        sector = File.u16(entry);
+        if (sector === 0) continue;
+        size = File.u16(entry + 2);
+        flags = File.u16(entry + 4);
+        if (size === 0) size = 0x10000;
+        offset = sector * Math.pow(2, n.shift);
+        if (seen[offset] || offset >= n.size) continue;
+        seen[offset] = true;
+        if (size > n.size - offset) size = n.size - offset;
+        if (!neAdd("NE_SEGMENT_DATA", offset, size, RAW)) continue;
+        if (!(flags & 0x0100)) continue;
+        relocations = offset + size;
+        if (!File.valid(relocations, 2)) continue;
+        records = File.u16(relocations);
+        if (records === 0 || !File.valid(relocations + 2, records * 8)) continue;
+        neAdd("NE_SEGMENT_RELOCATIONS", relocations, 2, STRUCT);
+        neTable("NE_RELOCATION", relocations + 2, 8, records);
+    }
+}
+
+// The payloads the Windows resource table points to.
+function neResourceData(n, table, total) {
+    var shift, scale, pos = 2, type, count, i, offset, size, seen = {}, budget = NE_MAX_NAMES;
+    if (n.exetyp === 1 || total < 4) return;
+    shift = File.u16(table);
+    if (shift > 15) return;
+    scale = Math.pow(2, shift);
+    while (pos + 8 <= total && budget > 0) {
+        type = File.u16(table + pos);
+        if (type === 0) break;
+        count = File.u16(table + pos + 2);
+        pos += 8;
+        for (i = 0; i < count && pos + 12 <= total && budget > 0; i++, budget--) {
+            offset = File.u16(table + pos) * scale;
+            size = File.u16(table + pos + 2) * scale;
+            pos += 12;
+            if (offset === 0 || size === 0 || seen[offset]) continue;
+            seen[offset] = true;
+            neAdd("NE_RESOURCE_DATA", offset, size, RAW);
+        }
+        if (i < count) break;
+    }
+}
+
+function scan() {
+    var available = File.size(), n = neInfo(), ne, rel, size, count, limit, resourceTable = -1, resourceSize = 0, formatSize;
+    if (!n) return false;
+    ne = n.ne;
+    neAdd("IMAGE_DOS_HEADER", 0, 64, STRUCT);
+    if (ne > 64) neAdd("DOS_STUB", 64, ne - 64, RAW);
+    neAdd("IMAGE_OS2_HEADER", ne, 64, STRUCT);
+
+    rel = n.segtab;
+    size = n.cseg * 8;
+    if (rel < ne + 64 || rel > available) size = 0;
+    else if (size > available - rel) size = available - rel;
+    count = Math.floor(size / 8);
+    if (count !== 0) Structs.table("NE_SEGMENT_TABLE", rel, 8, count, ENTRY);
+
+    rel = n.rsrctab;
+    if (n.rsrc >= 64 && rel < available) {
+        size = n.exetyp === 1 ? n.cres * 4 : (n.res > n.rsrc ? n.res - n.rsrc : 0);
+        if (n.exetyp === 1 && n.res > n.rsrc && size > n.res - n.rsrc) size = n.res - n.rsrc;
+        if (size > available - rel) size = available - rel;
+        if (size > 0 && neAdd("NE_RESOURCE_TABLE", rel, size, SPEC)) {
+            resourceTable = rel;
+            resourceSize = size;
+        }
+    }
+
+    // The resident names run to their zero terminator, at most to the module reference table.
+    rel = n.restab;
+    if (n.res >= 64 && rel < available) {
+        limit = n.modtab > rel ? Math.min(n.modtab, available) : available;
+        size = neNameTableSize(rel, limit);
+        if (size > 0) neAdd("NE_RESIDENT_NAME_TABLE", rel, size, SPEC);
+    }
+
+    if (n.cmod !== 0 && n.modtab >= ne + 64) neTable("NE_MODULE_REFERENCE_TABLE", n.modtab, 2, n.cmod);
+
+    // The imported names have no stored size: they end where the entry table starts.
+    rel = n.imptab;
+    if (rel >= ne + 64 && n.enttab > rel && rel < available) {
+        size = Math.min(n.enttab, available) - rel;
+        if (size > 0) neAdd("NE_IMPORTED_NAME_TABLE", rel, size, SPEC);
+    }
+
+    rel = n.enttab;
+    if (rel >= ne + 64 && rel <= available) {
+        size = n.cbenttab;
+        if (size > available - rel) size = available - rel;
+        if (size !== 0) neAdd("NE_ENTRY_TABLE", rel, size, SPEC);
+    }
+
+    if (n.nrestab !== 0 && n.nrestab < available) {
+        size = n.cbnrestab;
+        if (size > available - n.nrestab) size = available - n.nrestab;
+        if (size !== 0) neAdd("NE_NONRESIDENT_NAME_TABLE", n.nrestab, size, SPEC);
+    }
+
+    neSegments(n, count);
+    if (resourceTable >= 0) neResourceData(n, resourceTable, resourceSize);
+
+    formatSize = Format.size();
+    if (formatSize > 0 && formatSize < available) Structs.raw(formatSize, available - formatSize);
+}

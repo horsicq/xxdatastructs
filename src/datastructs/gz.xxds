@@ -1,0 +1,231 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// GZIP (RFC 1952). The end of a member's deflate stream is only known after
+// decoding, so the member layout comes from the reader:
+//
+//   Format.table("members") - one row per member, offsets from the format start
+//     header                 member header (10 bytes)
+//     extra, extraSize       FEXTRA field including its 2-byte XLEN, extra = -1 when absent
+//     name, nameSize         FNAME including the NUL, name = -1 when absent
+//     comment, commentSize   FCOMMENT including the NUL, comment = -1 when absent
+//     headerCrc              FHCRC (2 bytes), -1 when absent
+//     data, dataSize         the deflate stream
+//     trailer                CRC32 + ISIZE (8 bytes)
+//
+// A file is one or more members, each a complete gzip stream (gzip -c a b, BGZF, pigz -i); the
+// uncompressed data is their concatenation. Bytes after the last member (zero padding of a tape
+// block) are ignored by gzip; what the reader still counts to the format (Format.size()) is reported
+// as TRAILING_DATA.
+
+function fileTypes() { return ["GZ"]; }
+
+// FLG bits (RFC 1952 2.3.1); bits 5-7 are reserved and must be zero.
+var GZ_FLAGS = [[0x01, "FTEXT"], [0x02, "FHCRC"], [0x04, "FEXTRA"], [0x08, "FNAME"], [0x10, "FCOMMENT"]];
+
+// OS: the file system the member was written on (RFC 1952). zlib also writes 10 on Windows and 19 on macOS.
+var GZ_OS = {
+    0: "FAT filesystem (MS-DOS, OS/2, NT/Win32)", 1: "Amiga", 2: "VMS (or OpenVMS)", 3: "Unix", 4: "VM/CMS",
+    5: "Atari TOS", 6: "HPFS filesystem (OS/2, NT)", 7: "Macintosh", 8: "Z-System", 9: "CP/M",
+    10: "TOPS-20 (zlib on Windows)", 11: "NTFS filesystem (NT)", 12: "QDOS", 13: "Acorn RISCOS",
+    19: "Darwin (zlib on macOS)", 255: "unknown" };
+
+// Registered extra subfield ids (SI1 SI2): RFC 1952 2.3.1.1 and the list kept by the gzip maintainers.
+var GZ_SUBFIELDS = {
+    "AP": "Apollo file type information", "Ap": "Apollo file type information",
+    "Ac": "Acorn RISC OS/BBC MOS file type information", "BC": "BGZF block size (blocked gzip: SAM/BAM, tabix)",
+    "cp": "file compressor pack utility", "GS": "GeoSoft", "KN": "KeyNote assertion (RFC 2704)",
+    "Mc": "Macintosh info (type and creator)", "RA": "dictzip random access table",
+    "RO": "Acorn RISC OS file type information" };
+
+function structs() {
+    return [
+        { id: 1, name: "MEMBER_HEADER", description: "Fixed 10-byte header of a gzip member (RFC 1952). The optional parts selected by the flags follow it.", fields: [
+            u8("id1", ID, { 0x1F: "ID1" }), u8("id2", ID, { 0x8B: "ID2" }),
+            u8("compression_method", NONE, methodComment), u8("flags", FLAGS, flagsComment),
+            u32("modification_time", TIMESTAMP, timeComment), u8("extra_flags", FLAGS, extraFlagsComment),
+            u8("operating_system", NONE, osComment) ] },
+        { id: 2, name: "EXTRA_FIELD", description: "FEXTRA: the 2-byte length (XLEN), followed by separate subfield occurrences.", fields: extraFields },
+        { id: 3, name: "ORIGINAL_NAME", description: "FNAME: the original file name without directories, ISO 8859-1, NUL-terminated.", fields: textFields },
+        { id: 4, name: "COMMENT", description: "FCOMMENT: a comment for human readers, ISO 8859-1, NUL-terminated.", fields: textFields },
+        { id: 5, name: "HEADER_CRC16", description: "FHCRC: the low 16 bits of the CRC-32 of all header bytes before it.", fields: [
+            u16("header_crc16", CHECKSUM, headerCrcComment) ] },
+        { id: 6, name: "COMPRESSED_DATA", description: "The raw deflate stream (RFC 1951) of the member.", fields: dataFields },
+        { id: 7, name: "TRAILER", description: "Member trailer: checksum and size of the uncompressed data.", fields: [
+            describe(u32("crc32", CHECKSUM), "CRC-32 (IEEE 802.3) of the uncompressed data of this member"),
+            describe(u32("input_size", SIZE), "ISIZE: size of the uncompressed data of this member modulo 2^32") ] },
+        { id: 8, name: "EXTRA_SUBFIELD", description: "One subfield of the extra field: a two-character id (SI1 SI2), a length and the data.", fields: extraFields },
+        { id: 9, name: "TRAILING_DATA", description: "Bytes after the last member that still belong to the file (zero padding). gzip ignores them." }
+    ];
+}
+
+function describe(f, text) { f.description = text; return f; }
+
+function methodComment(value) {
+    if (value === 8) return "deflate";
+    return value < 8 ? "reserved" : "unknown";
+}
+
+function flagsComment(value) {
+    var out = [], i;
+    for (i = 0; i < GZ_FLAGS.length; i++) if (value & GZ_FLAGS[i][0]) out.push(GZ_FLAGS[i][1]);
+    if (value & 0xE0) out.push("reserved bits " + Util.hex(value & 0xE0, 2));
+    return out.length ? out.join("|") : "no optional parts";
+}
+
+// MTIME: Unix time (UTC) of the original file or of the compression; 0 means not available.
+function timeComment(value) {
+    var text;
+    if (value === 0) return "no time stamp";
+    text = Util.utc(value);
+    return text === undefined ? undefined : text + " UTC";
+}
+
+// XFL depends on the compression method; only deflate defines values.
+function extraFlagsComment(value, ds) {
+    if (!File.valid(ds.offset, 10) || File.u8(ds.offset + 2) !== 8) return undefined;
+    if (value === 0) return "no compression hint";
+    if (value === 2) return "maximum compression, slowest algorithm";
+    if (value === 4) return "fastest algorithm";
+    return "unknown";
+}
+
+function osComment(value) {
+    return GZ_OS[value] === undefined ? "unknown value" : GZ_OS[value];
+}
+
+// The member a part belongs to: the row whose `key` column is `offset`, or null.
+function memberOf(key, offset) {
+    var members = Format.table("members"), i;
+    for (i = 0; i < members.length; i++) if (members[i][key] === offset) return members[i];
+    return null;
+}
+
+function headerCrcComment(value, ds) {
+    var m = memberOf("headerCrc", ds.offset), crc;
+    if (!m || m.header < 0 || m.header >= ds.offset || !File.valid(m.header, ds.offset - m.header)) return undefined;
+    crc = File.crc32(m.header, ds.offset - m.header) & 0xFFFF;
+    return crc === value ? "Valid (CRC-32 of the " + (ds.offset - m.header) + " header bytes, low 16 bits)"
+        : "Mismatch: computed " + Util.hex(crc, 4);
+}
+
+function printable(code) {
+    return code >= 0x20 && code < 0x7F ? "'" + String.fromCharCode(code) + "'" : undefined;
+}
+
+function subfieldComment(value, ds) {
+    var a, b, id;
+    if (!File.valid(ds.offset, 2)) return undefined;
+    a = File.u8(ds.offset);
+    b = File.u8(ds.offset + 1);
+    id = String.fromCharCode(a, b);
+    if (GZ_SUBFIELDS[id] !== undefined) return "\"" + id + "\": " + GZ_SUBFIELDS[id];
+    if (b === 0) return "reserved for future use (SI2 = 0)";
+    return printable(a) && printable(b) ? "\"" + id + "\": unknown subfield" : "unknown subfield";
+}
+
+// EXTRA_FIELD is XLEN (also accepts XLEN + data); EXTRA_SUBFIELD is SI1 SI2 LEN + data. The data of the known
+// subfields is decoded: BGZF "BC" (BSIZE) and dictzip "RA" (version, chunk length, chunk sizes).
+function extraFields(ds) {
+    var sub = ds.name === "EXTRA_SUBFIELD", head = sub ? 4 : 2, fields = [], size, id, count;
+    if (ds.totalSize < head || !File.valid(ds.offset, ds.totalSize)) return undefined;
+    size = File.u16(ds.offset + head - 2);
+    if (size !== ds.totalSize - head && (sub || ds.totalSize !== 2)) return undefined;
+    if (sub) {
+        fields.push(u8("si1", ID, function (value) { return printable(value); }), u8("si2", ID, subfieldComment));
+        id = String.fromCharCode(File.u8(ds.offset), File.u8(ds.offset + 1));
+    }
+    fields.push(u16(sub ? "len" : "xlen", SIZE));
+    if (id === "BC" && size === 2) {
+        fields.push(u16("bsize", SIZE, function (value) { return "BGZF block (this member) is " + (value + 1) + " Bytes (BSIZE + 1)"; }));
+    } else if (id === "RA" && size >= 6) {
+        count = File.u16(ds.offset + 8);
+        fields.push(u16("version", NONE, { 1: "dictzip version 1" }),
+            describe(u16("chunk_length", SIZE), "CHLEN: uncompressed size of every chunk but the last"),
+            describe(u16("chunk_count", COUNT), "CHCNT: number of chunks"));
+        if (count && size === 6 + count * 2) {
+            fields.push(describe(field("chunk_sizes", "uint16[" + count + "]", count * 2, SIZE), "compressed size of each chunk"));
+        } else if (size > 6) {
+            fields.push(blob("data", size - 6));
+        }
+    } else if (size && ds.totalSize > head) {
+        fields.push(blob("data", size));
+    }
+    return layout(fields);
+}
+
+// A NUL-terminated string; anything else has no decodable field.
+function textFields(ds) {
+    if (!ds.totalSize || !File.valid(ds.offset, ds.totalSize) || File.u8(ds.offset + ds.totalSize - 1) !== 0) return undefined;
+    return [ at(0, field(ds.name === "ORIGINAL_NAME" ? "original_name" : "comment", "char[]", ds.totalSize, STRING)) ];
+}
+
+var DEFLATE_TYPES = ["stored", "fixed Huffman codes", "dynamic Huffman codes", "reserved (error)"];
+
+// The first deflate block header (RFC 1951 3.2.3): BFINAL (bit 0), BTYPE (bits 1-2), then for a
+// dynamic block HLIT (5 bits), HDIST (5 bits) and HCLEN (4 bits). The later blocks are not byte
+// aligned and only found by decoding.
+function deflateComment(value, ds) {
+    var type = (value >> 1) & 3, text = "BFINAL=" + (value & 1) + "|BTYPE=" + type + " (" + DEFLATE_TYPES[type] + ")", b1, b2;
+    if (type === 2 && ds.totalSize >= 3 && File.valid(ds.offset, 3)) {
+        b1 = File.u8(ds.offset + 1);
+        b2 = File.u8(ds.offset + 2);
+        text += "|HLIT=" + ((value >> 3) + 257) + "|HDIST=" + ((b1 & 0x1F) + 1) + "|HCLEN=" + (((b1 >> 5) | ((b2 & 1) << 3)) + 4);
+    }
+    return text;
+}
+
+// Only the head of the stream is decoded: the first block header, and LEN/NLEN of a stored block.
+function dataFields(ds) {
+    var fields;
+    if (ds.totalSize < 1 || !File.valid(ds.offset, ds.totalSize)) return undefined;
+    fields = [ describe(u8("first_block_header", FLAGS, deflateComment), "the first byte of the deflate stream: header bits of the first block") ];
+    if (((File.u8(ds.offset) >> 1) & 3) === 0 && ds.totalSize >= 5) {
+        fields.push(describe(u16("len", SIZE), "LEN: number of stored bytes in the first block"),
+            u16("nlen", NONE, function (value, d) {
+                return File.valid(d.offset, 5) && ((File.u16(d.offset + 1) ^ value) === 0xFFFF) ? "one's complement of LEN" : "not the complement of LEN";
+            }));
+    }
+    return layout(fields);
+}
+
+function gzAdd(name, offset, size, kind) {
+    if (size > 0 && File.valid(offset, size)) Structs.add(name, offset, size, kind);
+}
+
+function scan() {
+    var members = Format.table("members"), i, m, cursor, end, size, total = Format.size(), last = 0;
+    for (i = 0; i < members.length; i++) {
+        m = members[i];
+        if (Structs.count() >= 262144 - 4096) {
+            if (m.header >= 0 && m.header < File.size()) Structs.raw(m.header, File.size() - m.header);
+            return;
+        }
+        gzAdd("MEMBER_HEADER", m.header, 10);
+        if (m.extra >= 0 && m.extraSize >= 2 && File.valid(m.extra, m.extraSize)) {
+            gzAdd("EXTRA_FIELD", m.extra, 2);
+            cursor = m.extra + 2;
+            end = m.extra + m.extraSize;
+            while (cursor < end) {
+                if (Structs.count() >= 262144 - 4096) {
+                    Structs.raw(cursor, File.size() - cursor);
+                    return;
+                }
+                size = end - cursor >= 4 ? 4 + File.u16(cursor + 2) : 0;
+                if (size < 4 || size > end - cursor) {
+                    Structs.raw(cursor, end - cursor);
+                    break;
+                }
+                Structs.add("EXTRA_SUBFIELD", cursor, size);
+                cursor += size;
+            }
+        }
+        if (m.name >= 0) gzAdd("ORIGINAL_NAME", m.name, m.nameSize);
+        if (m.comment >= 0) gzAdd("COMMENT", m.comment, m.commentSize);
+        if (m.headerCrc >= 0) gzAdd("HEADER_CRC16", m.headerCrc, 2);
+        gzAdd("COMPRESSED_DATA", m.data, m.dataSize, RAW);
+        gzAdd("TRAILER", m.trailer, 8, FOOTER);
+        last = m.trailer + 8;
+    }
+    if (members.length && last < total && File.valid(last, total - last)) Structs.add("TRAILING_DATA", last, total - last, RAW);
+}

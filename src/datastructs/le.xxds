@@ -1,0 +1,750 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// LE / LX (linear executable). The header is at offset 0 when the file starts
+// with its signature, else at the offset stored at 0x3C of the MZ stub. Table
+// offsets in it are relative to that header, except e32_datapage, e32_nrestab
+// and e32_debuginfo which are relative to the file start. The reader rejects
+// files with a non-zero byte or word order and verifies that the object
+// table, the page map, the resource table, the non-resident names and the
+// debug data lie inside the file; everything else is range-checked here. The
+// overlay is everything after Format.size().
+//
+// Listed: the MZ header and stub, the linear header, the loader section
+// (object table, object page map, resource table, resident names, entry
+// table, module directives), the fixup section (fixup page table, the fixup
+// records of every page, imported module and procedure names), the data
+// pages, the non-resident names and the debug data. Name tables, the entry
+// table and the fixup records are variable-length and are reported as
+// special (SPEC) structures decoded to rows.
+// Layouts follow IBM's "LX - Linear eXecutable Module Format Description"
+// (1992/2001), exe386.h and the Windows 3.x VxD header (IMAGE_VXD_HEADER).
+
+function fileTypes() { return ["LE", "LX"]; }
+
+var LE_MAX_ROWS = 6000;         // rows of one SPEC structure
+var LE_MAX_NAMES = 16384;       // entries walked in a name table
+var LE_MAX_PAGES = 65536;       // pages walked for fixups and data
+var LE_MAX_OCCURRENCES = 100000;
+
+// ------------------------------------------------------------------ names
+
+var LE_CPU = { 1: "E32CPU286 (Intel 80286)", 2: "E32CPU386 (Intel 80386)", 3: "E32CPU486 (Intel 80486)", 4: "Intel Pentium",
+    0x20: "Intel i860 N10", 0x21: "Intel i860 N11", 0x40: "MIPS R2000", 0x41: "MIPS R6000", 0x42: "MIPS R4000" };
+
+var LE_OS = { 0: "Unknown", 1: "OS/2", 2: "Windows", 3: "DOS 4.x", 4: "Windows 386" };
+
+var LE_MODULE_TYPES = { 0x00000000: "program module (EXE)", 0x00008000: "library module (DLL)",
+    0x00018000: "protected memory library module", 0x00020000: "physical device driver", 0x00028000: "virtual device driver" };
+
+var LE_MODULE_FLAGS = [[0x00000004, "per-process library initialization"], [0x00000010, "internal fixups applied"],
+    [0x00000020, "external fixups applied"], [0x00000300, "uses the PM windowing API"],
+    [0x00000100, "incompatible with PM windowing"], [0x00000200, "compatible with PM windowing"],
+    [0x00002000, "module not loadable (link errors)"], [0x00080000, "multiple-processor unsafe"],
+    [0x40000000, "per-process library termination"]];
+
+var LE_OBJECT_FLAGS = [[0x0001, "READABLE"], [0x0002, "WRITABLE"], [0x0004, "EXECUTABLE"], [0x0008, "RESOURCE"],
+    [0x0010, "DISCARDABLE"], [0x0020, "SHARED"], [0x0040, "PRELOAD"], [0x0080, "INVALID"],
+    [0x0300, "RESIDENT_CONTIGUOUS"], [0x0100, "ZEROFILL"], [0x0200, "RESIDENT"], [0x0400, "RESIDENT_LONG_LOCKABLE"],
+    [0x1000, "16:16_ALIAS"], [0x2000, "BIG (32-bit default)"], [0x4000, "CONFORMING"], [0x8000, "IOPL"]];
+
+var LE_PAGE_FLAGS = { 0: "Legal physical page", 1: "Iterated data page", 2: "Invalid page", 3: "Zero-filled page",
+    4: "Range of pages", 5: "Compressed page (EXEPACK2)" };
+
+// OS/2 resource types.
+var LE_RESOURCE_TYPES = { 1: "RT_POINTER", 2: "RT_BITMAP", 3: "RT_MENU", 4: "RT_DIALOG", 5: "RT_STRING", 6: "RT_FONTDIR",
+    7: "RT_FONT", 8: "RT_ACCELTABLE", 9: "RT_RCDATA", 10: "RT_MESSAGE", 11: "RT_DLGINCLUDE", 12: "RT_VKEYTBL", 13: "RT_KEYTBL",
+    14: "RT_CHARTBL", 15: "RT_DISPLAYINFO", 16: "RT_FKASHORT", 17: "RT_FKALONG", 18: "RT_HELPTABLE", 19: "RT_HELPSUBTABLE",
+    20: "RT_FDDIR", 21: "RT_FD" };
+
+var LE_BUNDLE_TYPES = { 0: "Unused entries", 1: "16-bit entries", 2: "286 call gate entries", 3: "32-bit entries",
+    4: "Forwarder entries" };
+
+var LE_FIXUP_SOURCES = { 0: "byte", 2: "16-bit selector", 3: "16:16 pointer", 5: "16-bit offset", 6: "16:32 pointer",
+    7: "32-bit offset", 8: "32-bit self-relative offset" };
+
+var LE_FIXUP_TARGETS = ["internal reference", "import by ordinal", "import by name", "internal reference via the entry table"];
+
+var LE_DIRECTIVES = { 0x8001: "Verify record", 0x0002: "Language information", 0x0003: "Co-processor required",
+    0x0004: "Thread state initialization", 0x0005: "C Set++ browse information" };
+
+// ---------------------------------------------------------------- catalog
+
+function structs() {
+    return [
+        { id: 1, name: "IMAGE_DOS_HEADER",
+            description: "The MS-DOS (MZ) header of the stub program. e_lfanew points to the linear executable header.", fields: [
+            u16("e_magic", SIGNATURE, "IMAGE_DOS_SIGNATURE (MZ)"), u16("e_cblp", NONE, "Bytes in final 512-byte page; 0 means 512"),
+            u16("e_cp", COUNT, "512-byte pages"), u16("e_crlc", COUNT),
+            u16("e_cparhdr", COUNT, "16-byte paragraphs"), u16("e_minalloc", COUNT, "16-byte paragraphs"),
+            u16("e_maxalloc", COUNT, "16-byte paragraphs"), u16("e_ss", VA), u16("e_sp", VA), u16("e_csum", CHECKSUM),
+            u16("e_ip", VA), u16("e_cs", VA), u16("e_lfarlc", OFFSET), u16("e_ovno", ID),
+            field("e_res", "uint16[4]", 8, RESERVED), u16("e_oemid", ID), u16("e_oeminfo"),
+            field("e_res2", "uint16[10]", 20, RESERVED), u32("e_lfanew", OFFSET, "File offset of the LE/LX header") ] },
+        { id: 2, name: "LINEAR_EXECUTABLE_HEADER", fields: headerFields,
+            description: "The LE/LX header: CPU and system, module flags, entry point and stack, page geometry and the offsets and sizes of the loader, fixup and data sections." },
+        { id: 3, name: "LINEAR_OBJECT_TABLE",
+            description: "One entry per object (segment): its virtual size and base address, its attributes and its run of entries in the object page map.", fields: [
+            u32("o32_size", SIZE, "Virtual size of the object"), u32("o32_base", VA, "Relocation base address"),
+            u32("o32_flags", FLAGS, leObjectFlagsComment), u32("o32_pagemap", ID, "First entry in the object page map (1-based)"),
+            u32("o32_mapsize", COUNT, "Entries in the object page map"), u32("o32_reserved", RESERVED) ] },
+        { id: 4, name: "LINEAR_PAGE_MAP", fields: pageMapFields,
+            description: "One entry per logical page. LE: a 24-bit big-endian physical page number and flags. LX: the shifted offset of the page data from e32_datapage, its size and flags." },
+        { id: 5, name: "LINEAR_RESOURCE_TABLE",
+            description: "One entry per resource: its type and name ids, its size and its place (object and offset).", fields: [
+            u16("type", ID, LE_RESOURCE_TYPES), u16("name", ID), u32("size", SIZE), u16("object", ID, "Object number (1-based)"),
+            u32("offset", OFFSET, "Offset inside the object") ] },
+        { id: 6, name: "NONRESIDENT_NAME_TABLE", specHandle: leNameRows,
+            description: "Length-prefixed names with their entry ordinals, loaded on demand. The first entry is the module description." },
+        { id: 7, name: "DEBUG_DATA", description: "The debug information e32_debuginfo points to." },
+        { id: 8, name: "RESIDENT_NAME_TABLE", specHandle: leNameRows,
+            description: "Length-prefixed names with their entry ordinals, kept in memory. The first entry is the module name." },
+        { id: 9, name: "LINEAR_ENTRY_TABLE", specHandle: leEntryRows,
+            description: "The entry table: bundles of entry points of one type (unused, 16-bit, 286 call gate, 32-bit, forwarder). Every entry gets the next ordinal number." },
+        { id: 10, name: "LINEAR_FIXUP_PAGE_TABLE",
+            description: "One offset per logical page, plus one: where the fixup records of the page start in the fixup record table. The difference to the next entry is their size.", fields: [
+            u32("offset", OFFSET, leFixupPageComment) ] },
+        { id: 11, name: "LINEAR_FIXUP_RECORDS", specHandle: leFixupRows,
+            description: "The fixup records of one logical page: source type and offset(s), target flags and the target (an object and offset, an import by ordinal or name, or an entry table ordinal)." },
+        { id: 12, name: "LINEAR_IMPORT_MODULE_TABLE", specHandle: leImportRows,
+            description: "Length-prefixed names of the imported modules; fixups refer to them by 1-based ordinal." },
+        { id: 13, name: "LINEAR_IMPORT_PROCEDURE_TABLE", specHandle: leImportRows,
+            description: "Length-prefixed names of the procedures imported by name; fixups refer to them by offset." },
+        { id: 14, name: "LINEAR_DATA_PAGES", description: "The page data of the objects, from e32_datapage." },
+        { id: 15, name: "DOS_STUB", description: "The MS-DOS stub program (or DOS extender) between the MZ header and the linear header." },
+        { id: 16, name: "LINEAR_MODULE_DIRECTIVE",
+            description: "One module format directive: its number, the length of its data and where the data is.", fields: [
+            u16("directive", ID, leDirectiveComment), u16("length", SIZE), u32("offset", OFFSET) ] }
+    ];
+}
+
+// ---------------------------------------------------------------- helpers
+
+function isLx() { return Format.type() === "LX"; }
+
+function leFlagsText(value, names, digits) {
+    var remaining = value, out = "", i, mask;
+    for (i = 0; i < names.length; i++) {
+        mask = names[i][0];
+        if (((remaining & mask) >>> 0) === mask) {
+            out += (out ? "|" : "") + names[i][1];
+            remaining = (remaining & ~mask) >>> 0;
+        }
+    }
+    if (remaining !== 0) out += (out ? "|" : "") + Util.hex(remaining, digits);
+    return out === "" ? "0" : out;
+}
+
+// Printable ASCII of n bytes, '.' for anything else.
+function leText(offset, n) {
+    var text, out = "", i, code;
+    if (n <= 0 || !File.valid(offset, n)) return "";
+    text = File.bytes(offset, n);
+    for (i = 0; i < text.length; i++) {
+        code = text.charCodeAt(i) & 0xFF;
+        out += code >= 0x20 && code < 0x7F ? String.fromCharCode(code) : ".";
+    }
+    return out;
+}
+
+// The header offset the reader settled on: 0 when the file starts with the
+// LE/LX signature itself, else e_lfanew.
+function linearOffset() {
+    var signature = isLx() ? 0x584C : 0x454C, h;
+    if (!File.valid(0, 2)) return -1;
+    if (File.u16(0) === signature) return 0;
+    if (!File.valid(0, 64) || File.u16(0) !== 0x5A4D) return -1;
+    h = File.u32(0x3C);
+    return h >= 64 && File.valid(h, 2) && File.u16(h) === signature ? h : -1;
+}
+
+// The header facts the scanner and the hooks need; null when the header does not fit.
+function leInfo() {
+    var h = linearOffset(), x;
+    if (h < 0 || !File.valid(h, 0xAC)) return null;
+    x = { h: h, lx: isLx(), size: File.size() };
+    x.mpages = File.u32(h + 0x14);
+    x.pagesize = File.u32(h + 0x28);
+    x.pageshift = File.u32(h + 0x2C);          // LX: shift count; LE: bytes on the last page
+    x.fixupsize = File.u32(h + 0x30);
+    x.objtab = h + File.u32(h + 0x40);
+    x.objcnt = File.u32(h + 0x44);
+    x.objmap = h + File.u32(h + 0x48);
+    x.rsrctab = h + File.u32(h + 0x50);
+    x.rsrccnt = File.u32(h + 0x54);
+    x.restabRel = File.u32(h + 0x58);
+    x.restab = h + x.restabRel;
+    x.enttabRel = File.u32(h + 0x5C);
+    x.enttab = h + x.enttabRel;
+    x.dirtabRel = File.u32(h + 0x60);
+    x.dircnt = File.u32(h + 0x64);
+    x.fpagetabRel = File.u32(h + 0x68);
+    x.fpagetab = h + x.fpagetabRel;
+    x.frectabRel = File.u32(h + 0x6C);
+    x.frectab = h + x.frectabRel;
+    x.impmodRel = File.u32(h + 0x70);
+    x.impmod = h + x.impmodRel;
+    x.impmodcnt = File.u32(h + 0x74);
+    x.impprocRel = File.u32(h + 0x78);
+    x.impproc = h + x.impprocRel;
+    x.datapage = File.u32(h + 0x80);
+    x.nrestab = File.u32(h + 0x88);
+    x.cbnrestab = File.u32(h + 0x8C);
+    x.debuginfo = File.u32(h + 0x98);
+    x.debuglen = File.u32(h + 0x9C);
+    // The end of the fixup section: the fixup page table, the fixup records and the two import name tables.
+    x.headerSize = leHeaderSize(x);
+    x.fixupEnd = x.fpagetabRel >= x.headerSize ? Math.min(x.size, x.fpagetab + x.fixupsize) : 0;
+    return x;
+}
+
+// The bytes of the header: the fixed part up to e32_stacksize and the reserved tail, as far as the first
+// table allows (0xAC at least, as the reader checks; 0xC4 for a complete header).
+function leHeaderSize(x) {
+    var limit = 0xC4, fields = [0x40, 0x48, 0x50, 0x58, 0x5C, 0x60, 0x68, 0x6C, 0x70, 0x78], i, v;
+    for (i = 0; i < fields.length; i++) {
+        v = File.u32(x.h + fields[i]);
+        if (v >= 0xAC && v < limit) limit = v;
+    }
+    if (limit < 0xB0) limit = 0xAC;
+    if (!File.valid(x.h, limit)) limit = 0xAC;
+    return limit;
+}
+
+// Bytes of a { length, name, ordinal } table at [start, limit) up to and including its zero terminator.
+function leNameTableSize(start, limit) {
+    var pos = start, len, i;
+    for (i = 0; i < LE_MAX_NAMES && pos < limit; i++) {
+        len = File.u8(pos);
+        if (len === 0) return pos + 1 - start;
+        if (pos + 3 + len > limit) break;
+        pos += 3 + len;
+    }
+    return pos - start;
+}
+
+// ordinal -> name from the resident and the non-resident name tables (their first entries name the module).
+function leOrdinalNames(x) {
+    var map = {}, tables = [], t, pos, limit, len, ordinal, i;
+    if (x.restabRel >= x.headerSize && x.restab < x.size) tables.push([x.restab, x.size]);
+    if (x.nrestab !== 0 && x.nrestab < x.size) tables.push([x.nrestab, Math.min(x.size, x.nrestab + x.cbnrestab)]);
+    for (t = 0; t < tables.length; t++) {
+        pos = tables[t][0];
+        limit = tables[t][1];
+        for (i = 0; i < LE_MAX_NAMES && pos < limit; i++) {
+            len = File.u8(pos);
+            if (len === 0 || pos + 3 + len > limit) break;
+            ordinal = File.u16(pos + 1 + len);
+            if (i !== 0 && map[ordinal] === undefined) map[ordinal] = leText(pos + 1, len);
+            pos += 3 + len;
+        }
+    }
+    return map;
+}
+
+// The names of the import module table, 1-based (index 0 unused).
+function leModuleNames(x) {
+    var names = [""], pos = x.impmod, i, len, limit = x.fixupEnd > x.impmod ? x.fixupEnd : x.size;
+    if (x.impmodRel < x.headerSize) return names;
+    for (i = 0; i < x.impmodcnt && i < LE_MAX_NAMES && pos < limit; i++) {
+        len = File.u8(pos);
+        if (pos + 1 + len > limit) break;
+        names.push(leText(pos + 1, len));
+        pos += 1 + len;
+    }
+    return names;
+}
+
+// The bytes of the import module table: e32_impmodcnt length-prefixed names.
+function leModuleTableSize(x, limit) {
+    var pos = x.impmod, i, len;
+    for (i = 0; i < x.impmodcnt && i < LE_MAX_NAMES && pos < limit; i++) {
+        len = File.u8(pos);
+        if (pos + 1 + len > limit) break;
+        pos += 1 + len;
+    }
+    return pos - x.impmod;
+}
+
+function leProcedureName(x, offset) {
+    var o = x.impproc + offset, len;
+    if (x.impprocRel < x.headerSize || !File.valid(o, 1)) return undefined;
+    len = File.u8(o);
+    if (len === 0 || !File.valid(o + 1, len)) return undefined;
+    return leText(o + 1, len);
+}
+
+// ------------------------------------------------------------ header
+
+function leRelComment(what) {
+    return function (value, ds) {
+        if (value === 0) return what + ": none";
+        return what + ", from the header: file offset " + Util.hex(ds.offset + value, 8);
+    };
+}
+
+function leFileComment(what) {
+    return function (value) { return value === 0 ? what + ": none" : what + ", from the file start"; };
+}
+
+function leOrderComment(value) { return value === 0 ? "Little-endian" : (value === 1 ? "Big-endian" : undefined); }
+
+function leModuleFlagsComment(value) {
+    var type = (value & 0x00038000) >>> 0, out = LE_MODULE_TYPES[type], rest = leFlagsText((value & ~0x00038000) >>> 0, LE_MODULE_FLAGS, 8);
+    if (out === undefined) out = "module type " + Util.hex(type, 8);
+    return rest === "0" ? out : out + "|" + rest;
+}
+
+function leObjectFlagsComment(value) { return leFlagsText(value, LE_OBJECT_FLAGS, 8); }
+
+function leEntryPointComment(what, objectField) {
+    return function (value, ds) {
+        var object = File.valid(ds.offset, 0xAC) ? File.u32(ds.offset + objectField) : 0;
+        return object === 0 ? what + ": none" : what + ": object " + object + " + " + Util.hex(value, 8);
+    };
+}
+
+function zeroMeansHeaderPageSize(value) { return value === 0 ? "0 means the header page size" : undefined; }
+
+function headerFields(ds) {
+    var lx = isLx(), total = ds.totalSize, fields;
+    fields = [
+        u16("e32_magic", ID, lx ? "E32MAGIC (LX)" : "E32MAGIC (LE)"), u8("e32_border", NONE, leOrderComment),
+        u8("e32_worder", NONE, leOrderComment), u32("e32_level", NONE, "Linear executable format level"),
+        u16("e32_cpu", ID, LE_CPU), u16("e32_os", ID, LE_OS), u32("e32_ver", NONE, "Module version"),
+        u32("e32_mflags", FLAGS, leModuleFlagsComment), u32("e32_mpages", COUNT, "Logical pages in the module"),
+        u32("e32_startobj", ID, "Object of the entry point (1-based); 0 = none"),
+        u32("e32_eip", VA, leEntryPointComment("Entry point", 0x18)),
+        u32("e32_stackobj", ID, "Object of the stack (1-based); 0 = none"), u32("e32_esp", VA, leEntryPointComment("Stack pointer", 0x20)),
+        u32("e32_pagesize", SIZE),
+        lx ? u32("e32_pageshift", NONE, "Left-shift count for page data offsets")
+           : u32("e32_lastpagesize", SIZE, zeroMeansHeaderPageSize),
+        u32("e32_fixupsize", SIZE, "Fixup section: fixup page table, fixup records and import name tables"),
+        u32("e32_fixupsum", CHECKSUM, "Checksum of the fixup section"),
+        u32("e32_ldrsize", SIZE, "Loader section: object table to the end of the entry table"),
+        u32("e32_ldrsum", CHECKSUM, "Checksum of the loader section"),
+        u32("e32_objtab", OFFSET, leRelComment("Object table")), u32("e32_objcnt", COUNT),
+        u32("e32_objmap", OFFSET, leRelComment("Object page map")), u32("e32_itermap", OFFSET, leFileComment("Iterated data map")),
+        u32("e32_rsrctab", OFFSET, leRelComment("Resource table")), u32("e32_rsrccnt", COUNT),
+        u32("e32_restab", OFFSET, leRelComment("Resident name table")), u32("e32_enttab", OFFSET, leRelComment("Entry table")),
+        u32("e32_dirtab", OFFSET, leRelComment("Module directive table")), u32("e32_dircnt", COUNT),
+        u32("e32_fpagetab", OFFSET, leRelComment("Fixup page table")), u32("e32_frectab", OFFSET, leRelComment("Fixup record table")),
+        u32("e32_impmod", OFFSET, leRelComment("Import module name table")), u32("e32_impmodcnt", COUNT),
+        u32("e32_impproc", OFFSET, leRelComment("Import procedure name table")),
+        u32("e32_pagesum", OFFSET, leRelComment("Per-page checksum table")),
+        u32("e32_datapage", OFFSET, leFileComment("Data pages")), u32("e32_preload", COUNT, "Preload pages"),
+        u32("e32_nrestab", OFFSET, leFileComment("Non-resident name table")), u32("e32_cbnrestab", SIZE),
+        u32("e32_nressum", CHECKSUM, "Checksum of the non-resident name table"),
+        u32("e32_autodata", ID, "Automatic data object (1-based); 0 = none"),
+        u32("e32_debuginfo", OFFSET, leFileComment("Debug information")), u32("e32_debuglen", SIZE),
+        u32("e32_instpreload", COUNT, "Instance pages in the preload section"),
+        u32("e32_instdemand", COUNT, "Instance pages in the demand-load section"), u32("e32_heapsize", SIZE, "Heap size (16-bit modules)") ];
+    if (total >= 0xB0) fields.push(u32("e32_stacksize", SIZE, "Stack size"));
+    if (total >= 0xC4) {
+        if (lx) {
+            fields.push(bytes("e32_res3", 20, RESERVED));
+        } else {
+            // IMAGE_VXD_HEADER: the Windows resources and the device of a VxD.
+            fields.push(bytes("e32_res3", 8, RESERVED));
+            fields.push(u32("e32_winresoff", OFFSET, leFileComment("Windows VxD version resource")));
+            fields.push(u32("e32_winreslen", SIZE));
+            fields.push(u16("e32_devid", ID, "VxD device id"));
+            fields.push(u16("e32_ddkver", NONE, function (v) { return v ? "DDK version " + (v >> 8) + "." + (v & 0xFF) : undefined; }));
+        }
+    } else if (total > 0xB0) {
+        fields.push(bytes("e32_res3", total - 0xB0, RESERVED));
+    }
+    return layout(fields);
+}
+
+// ------------------------------------------------------------- page map
+
+function lePageFlagsComment(value) { return LE_PAGE_FLAGS[value]; }
+
+function leLxPageComment(value, ds) {
+    var x = leInfo(), flags;
+    if (!x || !File.valid(ds.offset, 8)) return undefined;
+    flags = File.u16(ds.offset + 6);
+    if (flags === 2 || flags === 3) return "No page data";
+    if (x.pageshift > 31) return undefined;
+    return "File offset " + Util.hex(x.datapage + value * Math.pow(2, x.pageshift), 8);
+}
+
+function leLePageComment(value, ds) {
+    var x = leInfo(), page;
+    if (!x || !File.valid(ds.offset, 4)) return undefined;
+    page = File.u8(ds.offset) * 65536 + File.u8(ds.offset + 1) * 256 + File.u8(ds.offset + 2);
+    if (page === 0) return "Physical page 0: no page data";
+    return "Physical page " + page + " (24-bit, big-endian): file offset " + Util.hex(x.datapage + (page - 1) * x.pagesize, 8);
+}
+
+function pageMapFields() {
+    if (isLx()) {
+        return layout([ u32("o32_pagedataoffset", OFFSET, leLxPageComment), u16("o32_pagesize", SIZE),
+                        u16("o32_pageflags", FLAGS, lePageFlagsComment) ]);
+    }
+    return layout([ u8("o16_pagenum_hi", OFFSET, leLePageComment), u8("o16_pagenum_mid", OFFSET), u8("o16_pagenum_lo", OFFSET),
+                    u8("o16_pageflags", FLAGS, lePageFlagsComment) ]);
+}
+
+function leFixupPageComment(value, ds) {
+    var x = leInfo(), index, next;
+    if (!x || x.fpagetabRel === 0 || ds.offset < x.fpagetab) return undefined;
+    index = Math.floor((ds.offset - x.fpagetab) / 4);
+    if (index > x.mpages) return undefined;
+    if (index === x.mpages) return "End of the fixup records: file offset " + Util.hex(x.frectab + value, 8);
+    next = File.valid(ds.offset + 4, 4) ? File.u32(ds.offset + 4) : value;
+    return "Page " + (index + 1) + ": " + (next > value ? (next - value) + " Bytes of fixup records at file offset " +
+        Util.hex(x.frectab + value, 8) : "no fixups");
+}
+
+function leDirectiveComment(value) {
+    var name = LE_DIRECTIVES[value];
+    return (name === undefined ? "Directive" : name) + ((value & 0x8000) ? " (resident: the offset is from the directive table)"
+        : " (non-resident: the offset is from the file start)");
+}
+
+// ------------------------------------------------------------- SPEC rows
+
+function leRow(rows, name, type, offset, size, role, value, comment) {
+    var row = { name: name, type: type, offset: offset, size: size, role: role, value: value };
+    if (comment !== undefined) row.comment = comment;
+    rows.push(row);
+}
+
+// RESIDENT_NAME_TABLE and NONRESIDENT_NAME_TABLE: { length, name, ordinal } until a zero length.
+function leNameRows(ds) {
+    var o = ds.offset, total = ds.totalSize, pos = 0, rows = [], i = 0, len, resident = ds.name === "RESIDENT_NAME_TABLE";
+    if (o < 0 || total <= 0 || !File.valid(o, total)) return undefined;
+    while (pos < total && rows.length < LE_MAX_ROWS) {
+        len = File.u8(o + pos);
+        if (len === 0) {
+            leRow(rows, "Terminator", "uint8", pos, 1, NONE, 0, "End of the table");
+            break;
+        }
+        if (pos + 3 + len > total) break;
+        leRow(rows, "[" + i + "] Length", "uint8", pos, 1, SIZE, len);
+        leRow(rows, "[" + i + "] Name", "char[" + len + "]", pos + 1, len, STRING, leText(o + pos + 1, len),
+            i === 0 ? (resident ? "Module name" : "Module description") : undefined);
+        leRow(rows, "[" + i + "] Ordinal", "uint16", pos + 1 + len, 2, ID, File.u16(o + pos + 1 + len),
+            i === 0 ? undefined : "Entry table ordinal");
+        pos += 3 + len;
+        i++;
+    }
+    return rows.length ? rows : undefined;
+}
+
+// LINEAR_IMPORT_MODULE_TABLE (names numbered from 1) and LINEAR_IMPORT_PROCEDURE_TABLE (names addressed by offset).
+function leImportRows(ds) {
+    var o = ds.offset, total = ds.totalSize, pos = 0, rows = [], len, i = 1, label, modules = ds.name === "LINEAR_IMPORT_MODULE_TABLE";
+    if (o < 0 || total <= 0 || !File.valid(o, total)) return undefined;
+    while (pos < total && rows.length < LE_MAX_ROWS) {
+        len = File.u8(o + pos);
+        if (pos + 1 + len > total) break;
+        label = modules ? "[" + i + "] " : "[" + Util.hex(pos, 4) + "] ";
+        leRow(rows, label + "Length", "uint8", pos, 1, SIZE, len,
+            len === 0 ? (pos === 0 && !modules ? "Empty first name" : "Empty name") : undefined);
+        if (len !== 0) leRow(rows, label + "Name", "char[" + len + "]", pos + 1, len, STRING, leText(o + pos + 1, len),
+            modules ? "Module ordinal " + i : undefined);
+        pos += 1 + len;
+        i++;
+    }
+    return rows.length ? rows : undefined;
+}
+
+// The bytes one entry of a bundle takes, by bundle type (the 0x80 bit marks parameter typing information).
+function leEntrySize(type) {
+    switch (type & 0x7F) {
+        case 1: return 3;
+        case 2: return 5;
+        case 3: return 5;
+        case 4: return 7;
+        default: return -1;
+    }
+}
+
+// The bytes of the entry table at [start, limit) up to and including its zero terminator; -1 when it does not parse.
+function leEntryTableSize(start, limit) {
+    var pos = start, count, type, size, i;
+    for (i = 0; i < LE_MAX_NAMES && pos < limit; i++) {
+        count = File.u8(pos);
+        if (count === 0) return pos + 1 - start;
+        if (pos + 2 > limit) return -1;
+        type = File.u8(pos + 1);
+        if ((type & 0x7F) === 0) { pos += 2; continue; }
+        size = leEntrySize(type);
+        if (size < 0 || pos + 4 + count * size > limit) return -1;
+        pos += 4 + count * size;
+    }
+    return -1;
+}
+
+// LINEAR_ENTRY_TABLE: bundles { count, type [, object] } and count entries; a zero count ends the table.
+function leEntryRows(ds) {
+    var o = ds.offset, total = ds.totalSize, pos = 0, rows = [], bundle = 0, ordinal = 1, count, type, kind, size, i, flags, label, text,
+        x = leInfo(), names = x ? leOrdinalNames(x) : {}, modules = x ? leModuleNames(x) : [""], word, name;
+    if (o < 0 || total <= 0 || !File.valid(o, total)) return undefined;
+    while (pos < total && rows.length < LE_MAX_ROWS) {
+        count = File.u8(o + pos);
+        if (count === 0) {
+            leRow(rows, "Terminator", "uint8", pos, 1, NONE, 0, "End of the table");
+            break;
+        }
+        if (pos + 2 > total) break;
+        type = File.u8(o + pos + 1);
+        kind = type & 0x7F;
+        label = "Bundle[" + bundle + "] ";
+        leRow(rows, label + "Count", "uint8", pos, 1, COUNT, count, "Ordinals " + ordinal + (count > 1 ? ".." + (ordinal + count - 1) : ""));
+        leRow(rows, label + "Type", "uint8", pos + 1, 1, ID, Util.hex(type, 2),
+            (LE_BUNDLE_TYPES[kind] !== undefined ? LE_BUNDLE_TYPES[kind] : "Unknown bundle type") +
+            ((type & 0x80) ? ", parameter typing information present" : ""));
+        pos += 2;
+        if (kind === 0) {
+            ordinal += count;
+            bundle++;
+            continue;
+        }
+        size = leEntrySize(type);
+        if (size < 0 || pos + 2 + count * size > total) break;
+        leRow(rows, label + "Object", "uint16", pos, 2, kind === 4 ? RESERVED : ID, File.u16(o + pos),
+            kind === 4 ? "Reserved" : "Object number (1-based)");
+        pos += 2;
+        for (i = 0; i < count && rows.length < LE_MAX_ROWS; i++) {
+            label = "#" + (ordinal + i) + " ";
+            flags = File.u8(o + pos);
+            name = names[ordinal + i] !== undefined ? ", \"" + names[ordinal + i] + "\"" : "";
+            if (kind === 4) {
+                leRow(rows, label + "Flags", "uint8", pos, 1, FLAGS, Util.hex(flags, 2),
+                    ((flags & 1) ? "Import by ordinal" : "Import by name") + name);
+                word = File.u16(o + pos + 1);
+                leRow(rows, label + "ModuleOrdinal", "uint16", pos + 1, 2, ID, word,
+                    modules[word] !== undefined && word !== 0 ? "\"" + modules[word] + "\"" : undefined);
+                word = File.u32(o + pos + 3);
+                text = (flags & 1) || !x ? undefined : leProcedureName(x, word);
+                leRow(rows, label + ((flags & 1) ? "ImportOrdinal" : "ProcedureNameOffset"), "uint32", pos + 3, 4, (flags & 1) ? ID : OFFSET,
+                    word, text === undefined ? undefined : "\"" + text + "\"");
+            } else {
+                text = (flags & 1) ? "EXPORTED" : "not exported";
+                if (flags & 2) text += "|SHAREDDATA";
+                if (flags & 0xF8) text += "|parameter words=" + (flags >> 3);
+                leRow(rows, label + "Flags", "uint8", pos, 1, FLAGS, Util.hex(flags, 2), text + name);
+                if (kind === 3) {
+                    leRow(rows, label + "Offset", "uint32", pos + 1, 4, OFFSET, Util.hex(File.u32(o + pos + 1), 8), "Offset in the object");
+                } else {
+                    leRow(rows, label + "Offset", "uint16", pos + 1, 2, OFFSET, Util.hex(File.u16(o + pos + 1), 4), "Offset in the object");
+                    if (kind === 2) leRow(rows, label + "CallGate", "uint16", pos + 3, 2, ID, Util.hex(File.u16(o + pos + 3), 4),
+                        "Call gate selector, filled by the loader");
+                }
+            }
+            pos += size;
+        }
+        ordinal += count;
+        bundle++;
+    }
+    return rows.length ? rows : undefined;
+}
+
+function leFixupSourceComment(source) {
+    var type = source & 0x0F, out = LE_FIXUP_SOURCES[type];
+    if (out === undefined) out = "source type " + type;
+    if (source & 0x10) out += "|16:16 alias";
+    if (source & 0x20) out += "|source list";
+    if (source & 0xC0) out += "|" + Util.hex(source & 0xC0, 2);
+    return out;
+}
+
+function leFixupFlagsComment(flags) {
+    var out = LE_FIXUP_TARGETS[flags & 3];
+    if (flags & 0x04) out += "|additive";
+    if (flags & 0x08) out += "|chained";
+    if (flags & 0x10) out += "|32-bit target offset";
+    if (flags & 0x20) out += "|32-bit additive";
+    if (flags & 0x40) out += "|16-bit object/module ordinal";
+    if (flags & 0x80) out += "|8-bit ordinal";
+    return out;
+}
+
+// LINEAR_FIXUP_RECORDS: the records of one page. Each is { source, flags, source offset or count, target,
+// [additive], [source offset list] }; the widths of the target fields follow the flag bits.
+function leFixupRows(ds) {
+    var o = ds.offset, total = ds.totalSize, pos = 0, rows = [], record = 0, source, flags, list, count, kind, label, width, value, i,
+        x = leInfo(), modules = x ? leModuleNames(x) : [""], name, start;
+    if (o < 0 || total <= 0 || !File.valid(o, total)) return undefined;
+    function take(fieldName, size, role, comment, hex) {
+        if (pos + size > total) return -1;
+        value = size === 1 ? File.u8(o + pos) : (size === 2 ? File.u16(o + pos) : File.u32(o + pos));
+        leRow(rows, label + fieldName, "uint" + (size * 8), pos, size, role, hex ? Util.hex(value, size * 2) : value, comment);
+        pos += size;
+        return value;
+    }
+    while (pos + 2 <= total && rows.length < LE_MAX_ROWS) {
+        start = pos;
+        label = "[" + record + "] ";
+        source = File.u8(o + pos);
+        flags = File.u8(o + pos + 1);
+        leRow(rows, label + "Source", "uint8", pos, 1, FLAGS, Util.hex(source, 2), leFixupSourceComment(source));
+        leRow(rows, label + "Flags", "uint8", pos + 1, 1, FLAGS, Util.hex(flags, 2), leFixupFlagsComment(flags));
+        pos += 2;
+        list = (source & 0x20) !== 0;
+        count = 0;
+        if (list) {
+            count = take("SourceCount", 1, COUNT, "Source offsets follow the target");
+        } else if (pos + 2 <= total) {
+            value = File.i16(o + pos);
+            leRow(rows, label + "SourceOffset", "int16", pos, 2, OFFSET, value,
+                value < 0 ? "Offset in the page; negative: the fixup started on the previous page" : "Offset in the page");
+            pos += 2;
+        } else {
+            count = -1;
+        }
+        if (count < 0) break;
+        kind = flags & 3;
+        width = (flags & 0x40) ? 2 : 1;
+        if (kind === 0) {
+            if (take("TargetObject", width, ID, "Object number (1-based)") < 0) break;
+            if ((source & 0x0F) !== 2 && take("TargetOffset", (flags & 0x10) ? 4 : 2, OFFSET, "Offset in the target object", true) < 0) break;
+        } else if (kind === 1) {
+            i = take("ModuleOrdinal", width, ID, undefined);
+            if (i < 0) break;
+            name = modules[i] !== undefined && i !== 0 ? modules[i] : undefined;
+            if (name !== undefined) rows[rows.length - 1].comment = "\"" + name + "\"";
+            i = take("ImportOrdinal", (flags & 0x80) ? 1 : ((flags & 0x10) ? 4 : 2), NONE, undefined);
+            if (i < 0) break;
+            if (name !== undefined) rows[rows.length - 1].comment = name + "." + i;
+        } else if (kind === 2) {
+            i = take("ModuleOrdinal", width, ID, undefined);
+            if (i < 0) break;
+            name = modules[i] !== undefined && i !== 0 ? modules[i] : undefined;
+            if (name !== undefined) rows[rows.length - 1].comment = "\"" + name + "\"";
+            i = take("ProcedureNameOffset", (flags & 0x10) ? 4 : 2, OFFSET, "Offset in the import procedure name table", true);
+            if (i < 0) break;
+            i = x ? leProcedureName(x, i) : undefined;
+            if (i !== undefined) rows[rows.length - 1].comment = (name !== undefined ? name + "." : "") + i;
+        } else {
+            if (take("EntryOrdinal", width, ID, "Entry table ordinal") < 0) break;
+        }
+        if (kind !== 0 && (flags & 0x04)) {
+            if (take("Additive", (flags & 0x20) ? 4 : 2, NONE, "Added to the target address", true) < 0) break;
+        }
+        if (list) {
+            for (i = 0; i < count && rows.length < LE_MAX_ROWS; i++) {
+                if (pos + 2 > total) break;
+                leRow(rows, label + "SourceOffset[" + i + "]", "int16", pos, 2, OFFSET, File.i16(o + pos), "Offset in the page");
+                pos += 2;
+            }
+            if (i < count) break;
+        }
+        if (pos === start) break;
+        record++;
+    }
+    return rows.length ? rows : undefined;
+}
+
+// ---------------------------------------------------------------- scanning
+
+function leAdd(name, offset, size, kind) {
+    var available = File.size();
+    if (offset < 0 || offset >= available || size <= 0 || size > available - offset) return false;
+    if (Structs.count() >= LE_MAX_OCCURRENCES) return false;
+    Structs.add(name, offset, size, kind);
+    return true;
+}
+
+function leTable(name, offset, entrySize, count) {
+    var available = File.size();
+    if (count <= 0 || offset < 0 || offset >= available || count * entrySize > available - offset) return false;
+    if (Structs.count() >= LE_MAX_OCCURRENCES) return false;
+    Structs.table(name, offset, entrySize, count, ENTRY);
+    return true;
+}
+
+// The fixup section: the page table, the records of every page that has some, and the two import name tables.
+function leFixups(x) {
+    var count = x.mpages, i, from, to, size, limit;
+    if (x.fpagetabRel >= x.headerSize && count !== 0 && count < LE_MAX_PAGES && leTable("LINEAR_FIXUP_PAGE_TABLE", x.fpagetab, 4, count + 1) &&
+        x.frectabRel >= x.headerSize) {
+        from = File.u32(x.fpagetab);
+        for (i = 0; i < count; i++) {
+            to = File.u32(x.fpagetab + (i + 1) * 4);
+            if (to > from && to <= x.fixupEnd - x.frectab) leAdd("LINEAR_FIXUP_RECORDS", x.frectab + from, to - from, SPEC);
+            if (to >= from) from = to;
+        }
+    }
+    limit = x.fixupEnd > x.impmod ? x.fixupEnd : x.size;
+    if (x.impmodRel >= x.headerSize && x.impmodcnt !== 0 && x.impmod < x.size) {
+        if (x.impprocRel > x.impmodRel && x.impproc < limit) limit = x.impproc;
+        size = leModuleTableSize(x, limit);
+        if (size > 0) leAdd("LINEAR_IMPORT_MODULE_TABLE", x.impmod, size, SPEC);
+    }
+    // The procedure names have no stored size: they run to the end of the fixup section.
+    if (x.impprocRel >= x.headerSize && x.fixupEnd > x.impproc) leAdd("LINEAR_IMPORT_PROCEDURE_TABLE", x.impproc, x.fixupEnd - x.impproc, SPEC);
+}
+
+// The page data: from e32_datapage to the end of the last page that has file data, cut at the next structure.
+function leDataPages(x) {
+    var start = x.datapage, end = start, i, o, flags, pageEnd, last, page, maxPage = 0, formatSize;
+    if (start === 0 || start >= x.size || x.mpages === 0 || x.mpages > LE_MAX_PAGES) return;
+    if (x.objmap < x.h + x.headerSize) return;
+    if (x.lx) {
+        if (x.pageshift > 31 || !File.valid(x.objmap, x.mpages * 8)) return;
+        for (i = 0; i < x.mpages; i++) {
+            o = x.objmap + i * 8;
+            flags = File.u16(o + 6);
+            if (flags !== 0 && flags !== 1 && flags !== 5) continue;
+            pageEnd = start + File.u32(o) * Math.pow(2, x.pageshift) + File.u16(o + 4);
+            if (pageEnd > end) end = pageEnd;
+        }
+    } else {
+        if (!File.valid(x.objmap, x.mpages * 4)) return;
+        for (i = 0; i < x.mpages; i++) {
+            o = x.objmap + i * 4;
+            flags = File.u8(o + 3);
+            if (flags === 2 || flags === 3) continue;
+            page = File.u8(o) * 65536 + File.u8(o + 1) * 256 + File.u8(o + 2);
+            if (page > maxPage) maxPage = page;
+        }
+        if (maxPage === 0) return;
+        last = x.pageshift !== 0 && x.pageshift <= x.pagesize ? x.pageshift : x.pagesize;
+        end = start + (maxPage - 1) * x.pagesize + last;
+    }
+    formatSize = Format.size();
+    if (end > x.size) end = x.size;
+    if (formatSize > 0 && end > formatSize) end = formatSize;
+    if (x.nrestab > start && x.nrestab < end) end = x.nrestab;
+    if (x.debuglen !== 0 && x.debuginfo > start && x.debuginfo < end) end = x.debuginfo;
+    if (end > start) leAdd("LINEAR_DATA_PAGES", start, end - start, RAW);
+}
+
+function scan() {
+    var x = leInfo(), header, lx = isLx(), size, limit, formatSize, available = File.size();
+    if (!x) return false;
+    header = x.h;
+    if (header !== 0) leAdd("IMAGE_DOS_HEADER", 0, 64, STRUCT);
+    if (header > 64) leAdd("DOS_STUB", 64, header - 64, RAW);
+    leAdd("LINEAR_EXECUTABLE_HEADER", header, x.headerSize, STRUCT);
+    // The reader checked these three tables; a table that does not fit the file is skipped all the same.
+    if (x.objtab >= header + x.headerSize) leTable("LINEAR_OBJECT_TABLE", x.objtab, 24, x.objcnt);
+    if (x.objmap >= header + x.headerSize) leTable("LINEAR_PAGE_MAP", x.objmap, lx ? 8 : 4, x.mpages);
+    if (x.rsrctab >= header + x.headerSize) leTable("LINEAR_RESOURCE_TABLE", x.rsrctab, 14, x.rsrccnt);
+
+    // The resident names run to their zero terminator, at most to the entry table.
+    if (x.restabRel >= x.headerSize && x.restab < available) {
+        limit = x.enttab > x.restab ? Math.min(x.enttab, available) : available;
+        size = leNameTableSize(x.restab, limit);
+        if (size > 0) leAdd("RESIDENT_NAME_TABLE", x.restab, size, SPEC);
+    }
+    if (x.enttabRel >= x.headerSize && x.enttab < available) {
+        limit = x.fpagetab > x.enttab ? Math.min(x.fpagetab, available) : available;
+        size = leEntryTableSize(x.enttab, limit);
+        if (size > 0) leAdd("LINEAR_ENTRY_TABLE", x.enttab, size, SPEC);
+    }
+    if (x.dirtabRel >= x.headerSize && x.dircnt !== 0 && x.dircnt < 4096) leTable("LINEAR_MODULE_DIRECTIVE", header + x.dirtabRel, 8, x.dircnt);
+
+    leFixups(x);
+    leDataPages(x);
+
+    if (x.nrestab >= header + x.headerSize && x.cbnrestab !== 0) leAdd("NONRESIDENT_NAME_TABLE", x.nrestab, x.cbnrestab, SPEC);
+    if (x.debuginfo >= header + x.headerSize && x.debuglen !== 0) leAdd("DEBUG_DATA", x.debuginfo, x.debuglen, RAW);
+    formatSize = Format.size();
+    if (formatSize > 0 && formatSize < available) Structs.raw(formatSize, available - formatSize);
+}

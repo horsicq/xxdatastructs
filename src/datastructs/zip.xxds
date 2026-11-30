@@ -1,0 +1,927 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// ZIP and the formats built on it (ZIP64, JAR, APK, IPA, APKS, PSC, CRX, and
+// an XORARCHIVE that unmasks to ZIP, read through the reader's unmasking
+// device). Structures are listed in file order: a prefix (SFX stub) or
+// spanning marker, the local headers with their extra fields, encryption
+// headers, payloads and data descriptors, an APK Signing Block, the central
+// directory, a digital signature record, the ZIP64 end records and the end of
+// central directory record, with RAW_DATA for the gaps. Layouts follow PKWARE
+// APPNOTE.TXT 6.3.10, Info-ZIP's extra fields, WinZip AES and the Android APK
+// Signing Block.
+//
+// Where each entry lives is the reader's parse of the central directory
+// (ZIP64 extra values, split-disk offsets, local header resolution):
+//
+//   Format.table("archive") - one row, offsets from the format start, -1 when absent
+//     records         central directory entry count
+//     cd, eocd        central directory and end of central directory record
+//     zip64           1 for a ZIP64 archive
+//     zip64Eocd, zip64EocdSize   ZIP64 end of central directory record
+//     base            format start in its device
+//
+//   Format.table("entries") - one row per central directory entry (the table
+//   fails where an entry does not parse)
+//     cd, cdSize          the central directory entry
+//     header, headerSize  its local header (header -1 without one, headerSize 0 unresolved)
+//     data, dataSize      the stored payload (data -1 unresolved)
+//
+// When the reader has no tables (an archive behind a prefix it does not
+// accept), the script finds the end of central directory record itself and
+// walks the directory, shifting every offset by the prefix length.
+
+function fileTypes() { return ["ZIP", "ZIP64", "JAR", "APK", "IPA", "APKS", "ZIP_PSC", "CRX"]; }
+
+var MAX_OCCURRENCES = 262144 - 64;
+var SENTINEL32 = 0xFFFFFFFF;
+
+// ------------------------------------------------------------- names (APPNOTE 4.4)
+
+var ZIP_HOSTS = ["MS-DOS / OS/2 FAT", "Amiga", "OpenVMS", "UNIX", "VM/CMS", "Atari ST", "OS/2 HPFS", "Macintosh", "Z-System",
+    "CP/M", "Windows NTFS", "MVS", "VSE", "Acorn RISC", "VFAT", "alternate MVS", "BeOS", "Tandem", "OS/400", "OS X (Darwin)"];
+
+var ZIP_METHODS = { 0: "Stored", 1: "Shrunk", 2: "Reduced (factor 1)", 3: "Reduced (factor 2)", 4: "Reduced (factor 3)",
+    5: "Reduced (factor 4)", 6: "Imploded", 7: "Tokenizing", 8: "Deflated", 9: "Deflate64", 10: "PKWARE DCL Imploding",
+    12: "BZIP2", 14: "LZMA", 16: "IBM z/OS CMPSC", 18: "IBM TERSE", 19: "IBM LZ77 z", 20: "Zstandard (deprecated id)",
+    93: "Zstandard", 94: "MP3", 95: "XZ", 96: "JPEG variant", 97: "WavPack", 98: "PPMd version I, rev 1",
+    99: "AE-x (WinZip AES; the method is in extra field 0x9901)" };
+
+var ZIP_VERSIONS_NEEDED = { 10: "default", 11: "volume label", 20: "directory, Deflate, ZipCrypto", 21: "Deflate64",
+    25: "PKWARE DCL Implode", 27: "patch data", 45: "ZIP64", 46: "BZIP2", 50: "DES", 51: "3DES, RC2, RC4, WinZip AES",
+    52: "AES, corrected RC2", 61: "non-OAEP key wrapping", 62: "central directory encryption", 63: "LZMA, PPMd+, Blowfish, Twofish" };
+
+var ZIP_FLAG_NAMES = [[0x0001, "encrypted"], [0x0008, "data descriptor (crc and sizes after the data)"],
+    [0x0010, "enhanced deflating"], [0x0020, "compressed patched data"], [0x0040, "strong encryption"],
+    [0x0800, "UTF-8 file name and comment"], [0x2000, "central directory encrypted, local values masked"]];
+
+var ZIP_EXTRA_IDS = { 0x0001: "ZIP64 extended information", 0x0007: "AV Info", 0x0008: "PFS", 0x0009: "OS/2",
+    0x000A: "NTFS", 0x000C: "OpenVMS", 0x000D: "PKWARE Unix", 0x000E: "file stream and fork descriptors",
+    0x000F: "patch descriptor", 0x0014: "PKCS#7 store", 0x0015: "X.509 file signature",
+    0x0016: "X.509 central directory certificate id", 0x0017: "strong encryption header", 0x0018: "record management controls",
+    0x0019: "PKCS#7 recipient list", 0x0065: "IBM S/390 attributes", 0x0066: "IBM S/390 compressed attributes",
+    0x07C8: "Macintosh", 0x2605: "ZipIt Macintosh", 0x334D: "Info-ZIP Macintosh", 0x4341: "Acorn/SparkFS",
+    0x4453: "Windows NT security descriptor", 0x4690: "POSZIP 4690", 0x4704: "VM/CMS", 0x470F: "MVS", 0x4B46: "FWKCS MD5",
+    0x4C41: "OS/2 access control list", 0x4D49: "Info-ZIP OpenVMS", 0x4F4C: "Xceed original location", 0x5356: "AOS/VS ACL",
+    0x5455: "extended timestamp (UT)", 0x554E: "Xceed Unicode", 0x5855: "Info-ZIP Unix type 1 (UX)",
+    0x6375: "Info-ZIP Unicode comment", 0x6542: "BeOS/BeBox", 0x7075: "Info-ZIP Unicode path", 0x7441: "AtheOS/Syllable",
+    0x756E: "ASi Unix", 0x7855: "Info-ZIP Unix type 2 (Ux)", 0x7875: "Info-ZIP new Unix (ux)", 0x9901: "WinZip AES",
+    0xA11E: "Apache Commons Compress alignment", 0xA220: "Microsoft Open Packaging Growth Hint", 0xCAFE: "Java JAR marker",
+    0xD935: "Android zipalign alignment", 0xFD4A: "SMS/QDOS" };
+
+var ZIP_CIPHERS = { 0x6601: "DES", 0x6602: "RC2 (version needed < 5.2)", 0x6603: "3DES 168", 0x6609: "3DES 112",
+    0x660E: "AES 128", 0x660F: "AES 192", 0x6610: "AES 256", 0x6702: "RC2 (version needed >= 5.2)", 0x6720: "Blowfish",
+    0x6721: "Twofish", 0x6801: "RC4", 0xFFFF: "unknown" };
+
+var ZIP_AES_STRENGTH = { 1: "AES-128 (8-byte salt)", 2: "AES-192 (12-byte salt)", 3: "AES-256 (16-byte salt)" };
+
+var APK_BLOCK_IDS = { 0x7109871A: "APK Signature Scheme v2", 0xF05368C0: "APK Signature Scheme v3",
+    0x1B93AD61: "APK Signature Scheme v3.1", 0x42726577: "verity padding", 0x6DFF800D: "SourceStamp v2",
+    0x2B09189E: "SourceStamp v1", 0x504B4453: "dependency metadata", 0x2146444E: "Google Play frosting",
+    0x71777777: "channel information (Walle)" };
+
+// ----------------------------------------------------------------- catalog
+
+function structs() {
+    return [
+        { id: 1, name: "LOCAL_FILE_HEADER", fields: headerFields, description: "Local file header: the entry's method, times, CRC and sizes, its name and local extra fields, right before its data." },
+        { id: 2, name: "DATA", description: "The stored (compressed, possibly encrypted) data of an entry." },
+        { id: 3, name: "DATA_DESCRIPTOR", fields: descriptorFields, description: "CRC and sizes written after the data when general purpose flag bit 3 is set (streamed archives)." },
+        { id: 4, name: "CENTRAL_DIRECTORY_HEADER", fields: headerFields, description: "Central directory entry: everything the local header has plus the host system, attributes, comment and where the local header is." },
+        { id: 5, name: "END_OF_CENTRAL_DIRECTORY", fields: headerFields, description: "End of central directory record: number of entries, size and offset of the central directory and the archive comment." },
+        { id: 6, name: "ZIP64_END_OF_CENTRAL_DIRECTORY", fields: headerFields, description: "ZIP64 end of central directory record: 64-bit entry counts, central directory size and offset." },
+        { id: 7, name: "ZIP64_END_OF_CENTRAL_DIRECTORY_LOCATOR", fields: headerFields, description: "Points at the ZIP64 end of central directory record." },
+        { id: 8, name: "EXTRA_FIELD", fields: extraFieldFields, description: "An extra field of a local file header." },
+        { id: 9, name: "CENTRAL_EXTRA_FIELD", fields: extraFieldFields, description: "An extra field of a central directory entry." },
+        { id: 10, name: "EXTRA_PADDING", description: "Zero bytes in an extra field area (alignment padding written by some tools)." },
+        { id: 11, name: "ENCRYPTION_HEADER", fields: encryptionFields, description: "The 12-byte traditional PKWARE (ZipCrypto) encryption header that starts encrypted data: 11 random bytes and a check byte, encrypted." },
+        { id: 12, name: "AES_HEADER", fields: encryptionFields, description: "WinZip AES salt and password verifier at the start of the encrypted data." },
+        { id: 13, name: "AES_AUTHENTICATION_CODE", fields: encryptionFields, description: "WinZip AES authentication code (HMAC-SHA1, 80 bits) after the encrypted data." },
+        { id: 14, name: "APK_SIGNING_BLOCK_HEADER", fields: apkFields, description: "Start of the APK Signing Block between the entries and the central directory." },
+        { id: 15, name: "APK_SIGNING_BLOCK_PAIR", fields: apkFields, description: "One ID-value pair of the APK Signing Block, such as an APK Signature Scheme v2 or v3 block." },
+        { id: 16, name: "APK_SIGNING_BLOCK_FOOTER", fields: apkFields, description: "End of the APK Signing Block: its size again and the magic \"APK Sig Block 42\"." },
+        { id: 17, name: "DIGITAL_SIGNATURE", fields: recordFields, description: "Central directory digital signature record." },
+        { id: 18, name: "ARCHIVE_EXTRA_DATA", fields: recordFields, description: "Archive extra data record (central directory encryption)." },
+        { id: 19, name: "SFX_PREFIX", description: "Data before the archive, such as a self-extractor stub; every archive offset is shifted by its length." },
+        { id: 20, name: "SPANNING_MARKER", fields: recordFields, description: "Marker at the start of a split or spanned archive." }
+    ];
+}
+
+// ------------------------------------------------------------- display helpers
+
+function z2(n) { return n < 10 ? "0" + n : "" + n; }
+
+function dosTimeDisplay(v) { return z2(v >>> 11) + ":" + z2((v >>> 5) & 63) + ":" + z2((v & 31) * 2); }
+
+function dosDateDisplay(v) { return (1980 + (v >>> 9)) + "-" + z2((v >>> 5) & 15) + "-" + z2(v & 31); }
+
+function dosDateComment(v) { return ((v >>> 5) & 15) === 0 || (v & 31) === 0 ? "Invalid date" : "MS-DOS date (local time)"; }
+
+function unixTimeDisplay(v) { var t = Util.utc(v); return t === undefined ? "" + v : t; }
+
+// FILETIME: 100 ns units since 1601-01-01 UTC, from the two 32-bit halves.
+function fileTimeDisplay(v, ds, at) {
+    var o = ds.offset + at, hi, lo, seconds = 0, remainder = 0, current, i, t;
+    if (!File.valid(o, 8)) return undefined;
+    hi = File.u32(o + 4);
+    lo = File.u32(o);
+    if (!hi && !lo) return "0";
+    for (i = 3; i >= 0; i--) {
+        current = remainder * 65536 + File.u16(o + i * 2);
+        seconds = seconds * 65536 + Math.floor(current / 10000000);
+        remainder = current % 10000000;
+    }
+    t = Util.utc(seconds - 11644473600);
+    return t === undefined ? Util.hex(hi, 8) + Util.hex(lo, 8).substr(2) : t;
+}
+
+function versionText(v) { return Math.floor(v / 10) + "." + (v % 10); }
+
+function versionMadeByComment(v) {
+    var host = v >>> 8;
+    return (host < ZIP_HOSTS.length ? ZIP_HOSTS[host] : "host " + host) + ", specification " + versionText(v & 0xFF);
+}
+
+function versionNeededComment(v) {
+    var spec = v & 0xFF, what = ZIP_VERSIONS_NEEDED[spec];
+    return versionText(spec) + (what ? " (" + what + ")" : "");
+}
+
+function methodComment(v) { return ZIP_METHODS[v]; }
+
+// General purpose flags; bits 1-2 depend on the method (read from the header).
+function flagsComment(v, ds) {
+    var out = [], i, method = 0, bits = (v >>> 1) & 3;
+    if (File.valid(ds.offset, 12)) method = File.u16(ds.offset + (File.u32(ds.offset) === 0x02014B50 ? 10 : 8));
+    for (i = 0; i < ZIP_FLAG_NAMES.length; i++) if (v & ZIP_FLAG_NAMES[i][0]) out.push(ZIP_FLAG_NAMES[i][1]);
+    if (method === 6) {
+        out.push(bits & 1 ? "8K sliding dictionary" : "4K sliding dictionary");
+        out.push(bits & 2 ? "3 Shannon-Fano trees" : "2 Shannon-Fano trees");
+    } else if (method === 8 || method === 9) {
+        out.push(["normal compression", "maximum compression", "fast compression", "super fast compression"][bits]);
+    } else if (method === 14 && (bits & 1)) {
+        out.push("LZMA end of stream marker");
+    }
+    return out.length ? out.join(", ") : "0";
+}
+
+// A 32-bit size or offset: 0xFFFFFFFF means "in the ZIP64 extra field"; with flag bit 3 the local values are zero.
+function sizeComment(v, ds) {
+    if (v === SENTINEL32) return "In the ZIP64 extra field (0x0001)";
+    if (v === 0 && File.valid(ds.offset, 8) && File.u32(ds.offset) === 0x04034B50 && (File.u16(ds.offset + 6) & 8)) return "In the data descriptor";
+    return undefined;
+}
+
+function crcComment(v, ds) {
+    var method;
+    if (!File.valid(ds.offset, 12)) return undefined;
+    method = File.u16(ds.offset + (File.u32(ds.offset) === 0x02014B50 ? 10 : 8));
+    if (v === 0 && method === 99) return "WinZip AE-2: no CRC, the authentication code protects the data";
+    if (v === 0 && File.u32(ds.offset) === 0x04034B50 && (File.u16(ds.offset + 6) & 8)) return "In the data descriptor";
+    return undefined;
+}
+
+function count16Comment(v) { return v === 0xFFFF ? "In the ZIP64 end of central directory record" : undefined; }
+
+function offsetComment(v) { return v === SENTINEL32 ? "In the ZIP64 extra field or end of central directory record" : undefined; }
+
+function internalAttrsComment(v) {
+    var out = [];
+    if (v & 1) out.push("text file");
+    if (v & 4) out.push("control field records precede logical records");
+    return out.length ? out.join(", ") : "0";
+}
+
+var DOS_ATTRS = [[0x01, "read-only"], [0x02, "hidden"], [0x04, "system"], [0x08, "volume label"], [0x10, "directory"],
+    [0x20, "archive"], [0x80, "normal"], [0x100, "temporary"], [0x400, "reparse point"], [0x800, "compressed"],
+    [0x2000, "not indexed"], [0x4000, "encrypted"]];
+
+function unixMode(mode) {
+    var types = { 0x8000: "-", 0x4000: "d", 0xA000: "l", 0x6000: "b", 0x2000: "c", 0x1000: "p", 0xC000: "s" }, t = types[mode & 0xF000],
+        rwx = "rwxrwxrwx", out = t === undefined ? "?" : t, i;
+    for (i = 0; i < 9; i++) out += (mode & (0x100 >>> i)) ? rwx.charAt(i) : "-";
+    if (mode & 0x800) out += " setuid";
+    if (mode & 0x400) out += " setgid";
+    if (mode & 0x200) out += " sticky";
+    return out;
+}
+
+// External attributes: MS-DOS bits in the low byte; for UNIX and Darwin hosts the high 16 bits are st_mode.
+function externalAttrsComment(v, ds) {
+    var host = File.valid(ds.offset + 4, 2) ? File.u16(ds.offset + 4) >>> 8 : 0, out = [], i, low = v & 0xFFFF;
+    if ((host === 3 || host === 19) && (v >>> 16)) out.push("Unix " + unixMode(v >>> 16));
+    for (i = 0; i < DOS_ATTRS.length; i++) if (low & DOS_ATTRS[i][0]) out.push(DOS_ATTRS[i][1]);
+    return out.length ? out.join(", ") : "0";
+}
+
+var ZIP_HEX = "0123456789ABCDEF";
+
+// UTF-8 names (flag bit 11): up to 256 bytes, cut before an invalid or incomplete sequence.
+function utf8Display(value) {
+    var bytes = "" + value, n = bytes.length < 256 ? bytes.length : 256, i = 0, b, b1, need, k;
+    while (i < n) {
+        b = bytes.charCodeAt(i) & 0xFF;
+        need = b < 0x80 ? 0 : (b >= 0xC2 && b <= 0xDF ? 1 : (b >= 0xE0 && b <= 0xEF ? 2 : (b >= 0xF0 && b <= 0xF4 ? 3 : -1)));
+        if (need < 0 || i + need >= n + (need ? 0 : 1)) break;
+        for (k = 1; k <= need; k++) if ((bytes.charCodeAt(i + k) & 0xC0) !== 0x80) break;
+        if (k <= need) break;
+        b1 = need > 0 ? (bytes.charCodeAt(i + 1) & 0xFF) : 0;
+        if (need === 2 && ((b === 0xE0 && b1 < 0xA0) || (b === 0xED && b1 > 0x9F))) break;
+        if (need === 3 && ((b === 0xF0 && b1 < 0x90) || (b === 0xF4 && b1 > 0x8F))) break;
+        i += need + 1;
+    }
+    return bytes.substr(0, i);
+}
+
+// ------------------------------------------------------------ fixed headers
+
+var LOCAL_FIELDS = [
+    u32("signature", ID), u16("version_needed", NONE, versionNeededComment), u16("flags", FLAGS, flagsComment),
+    u16("compression_method", ID, methodComment), u16("last_mod_time", NONE), u16("last_mod_date", NONE),
+    u32("crc32", CHECKSUM, crcComment), u32("compressed_size", SIZE, sizeComment), u32("uncompressed_size", SIZE, sizeComment),
+    u16("filename_length", SIZE), u16("extra_field_length", SIZE) ];
+var CENTRAL_FIELDS = [
+    u32("signature", ID), u16("version_made_by", NONE, versionMadeByComment), u16("version_needed", NONE, versionNeededComment),
+    u16("flags", FLAGS, flagsComment), u16("compression_method", ID, methodComment), u16("last_mod_time", NONE),
+    u16("last_mod_date", NONE), u32("crc32", CHECKSUM, crcComment), u32("compressed_size", SIZE, sizeComment),
+    u32("uncompressed_size", SIZE, sizeComment), u16("filename_length", SIZE), u16("extra_field_length", SIZE),
+    u16("comment_length", SIZE), u16("disk_number_start", NONE, count16Comment), u16("internal_attrs", FLAGS, internalAttrsComment),
+    u32("external_attrs", FLAGS, externalAttrsComment), u32("relative_offset_local_header", POINTER, offsetComment) ];
+var EOCD_FIELDS = [
+    u32("signature", ID), u16("disk_number", NONE, count16Comment), u16("cd_start_disk", NONE, count16Comment),
+    u16("records_on_disk", COUNT, count16Comment), u16("total_records", COUNT, count16Comment), u32("cd_size", SIZE, function (v) {
+        return v === SENTINEL32 ? "In the ZIP64 end of central directory record" : undefined;
+    }),
+    u32("cd_offset", POINTER, offsetComment), u16("comment_length", SIZE) ];
+var LOCATOR_FIELDS = [
+    u32("signature", ID), u32("disk_with_zip64_eocd"), u64("zip64_eocd_offset", POINTER), u32("total_disks", COUNT) ];
+var ZIP64_EOCD_FIELDS = [
+    u32("signature", ID), u64("record_size", SIZE), u16("version_made_by", NONE, versionMadeByComment),
+    u16("version_needed", NONE, versionNeededComment), u32("disk_number"), u32("cd_start_disk"), u64("records_on_disk", COUNT),
+    u64("total_records", COUNT), u64("cd_size", SIZE), u64("cd_offset", POINTER) ];
+var ZIP64_V2_FIELDS = [
+    u16("compression_method", ID, methodComment), u64("compressed_size", SIZE), u64("original_size", SIZE),
+    u16("alg_id", ID, function (v) { return ZIP_CIPHERS[v]; }), u16("bit_length"), u16("flags", FLAGS), u16("hash_id", ID),
+    u16("hash_length", SIZE) ];
+
+// Copies of a fixed layout (with their hooks), so per-occurrence fields can be appended.
+function fixedFields(fields) {
+    var out = [], i, f, g, key;
+    fields = layout(fields);
+    for (i = 0; i < fields.length; i++) {
+        f = fields[i];
+        g = {};
+        for (key in f) g[key] = f[key];
+        if (f.name === "last_mod_time") g.display = dosTimeDisplay;
+        if (f.name === "last_mod_date") { g.display = dosDateDisplay; g.comment = dosDateComment; }
+        out.push(g);
+    }
+    return out;
+}
+
+function textField(name, offset, size, utf8) {
+    var f = { name: name, type: "char[" + size + "]", offset: offset, size: size, role: STRING };
+    if (utf8) { f.display = utf8Display; f.utf8 = true; }
+    return f;
+}
+
+// A fixed header followed by the variable parts its length fields give
+// (file name, extra field, comment). A part that does not fit is dropped,
+// the fixed fields stay.
+function headerFields(ds) {
+    var table, lengths = [0, 0, 0], names = ["filename", "extra_field", "comment"], fields, fixed, i, last, utf8 = false, extra;
+    switch (ds.name) {
+        case "LOCAL_FILE_HEADER": table = LOCAL_FIELDS; break;
+        case "CENTRAL_DIRECTORY_HEADER": table = CENTRAL_FIELDS; break;
+        case "END_OF_CENTRAL_DIRECTORY": table = EOCD_FIELDS; break;
+        case "ZIP64_END_OF_CENTRAL_DIRECTORY_LOCATOR": table = LOCATOR_FIELDS; break;
+        default: table = ZIP64_EOCD_FIELDS; break;
+    }
+    fields = fixedFields(table);
+    last = fields[fields.length - 1];
+    fixed = last.offset + last.size;
+    if (ds.totalSize < fixed || !File.valid(ds.offset, ds.totalSize)) return undefined;
+    if (ds.name === "LOCAL_FILE_HEADER") {
+        lengths[0] = File.u16(ds.offset + 26);
+        lengths[1] = File.u16(ds.offset + 28);
+        utf8 = (File.u16(ds.offset + 6) & 0x800) !== 0;
+    } else if (ds.name === "CENTRAL_DIRECTORY_HEADER") {
+        lengths[0] = File.u16(ds.offset + 28);
+        lengths[1] = File.u16(ds.offset + 30);
+        lengths[2] = File.u16(ds.offset + 32);
+        utf8 = (File.u16(ds.offset + 8) & 0x800) !== 0;
+    } else if (ds.name === "END_OF_CENTRAL_DIRECTORY") {
+        lengths[2] = File.u16(ds.offset + 20);
+    }
+    for (i = 0; i < 3; i++) {
+        if (!lengths[i]) continue;
+        if (lengths[i] > ds.totalSize - fixed) break;
+        if (i === 1) fields.push({ name: names[i], type: "uint8[" + lengths[i] + "]", offset: fixed, size: lengths[i], role: NONE });
+        else fields.push(textField(names[i], fixed, lengths[i], utf8));
+        fixed += lengths[i];
+    }
+    if (ds.name === "ZIP64_END_OF_CENTRAL_DIRECTORY" && ds.totalSize > fixed) {
+        // Version 2 of the record (central directory encryption) has fixed fields after offset 56.
+        if ((File.u16(ds.offset + 14) & 0xFF) >= 62 && ds.totalSize - fixed >= 28) {
+            extra = fixedFields(ZIP64_V2_FIELDS);
+            for (i = 0; i < extra.length; i++) { extra[i].offset += fixed; fields.push(extra[i]); }
+            fixed += 28;
+            i = File.u16(ds.offset + fixed - 2);
+            if (i && i <= ds.totalSize - fixed) {
+                fields.push({ name: "hash_data", type: "uint8[" + i + "]", offset: fixed, size: i, role: CHECKSUM });
+                fixed += i;
+            }
+        }
+        if (ds.totalSize > fixed) fields.push({ name: "extensible_data_sector", type: "uint8[" + (ds.totalSize - fixed) + "]", offset: fixed, size: ds.totalSize - fixed, role: NONE });
+    }
+    return fields;
+}
+
+// ------------------------------------------------------------- extra fields
+
+// The header an extra field belongs to: the closest local (30-byte) or
+// central (46-byte) header whose extra field area holds the offset.
+function extraParent(offset, central) {
+    var fixed = central ? 46 : 30, signature = central ? 0x02014B50 : 0x04034B50, nameAt = central ? 28 : 26, p, start, name, extra;
+    for (p = offset - fixed; p >= 0 && p >= offset - fixed - 65535 - 65535; p--) {
+        if (!File.valid(p, fixed) || File.u32(p) !== signature) continue;
+        name = File.u16(p + nameAt);
+        extra = File.u16(p + nameAt + 2);
+        start = p + fixed + name;
+        if (offset >= start && offset < start + extra) return p;
+    }
+    return -1;
+}
+
+function u64Field(name, at, role) { return { name: name, type: "uint64", offset: at, size: 8, role: role === undefined ? SIZE : role }; }
+
+// ZIP64 extended information: in a central header only the members whose header value is the sentinel, in a
+// fixed order; in a local header both sizes.
+function zip64ExtraFields(ds, central, out) {
+    var size = ds.totalSize - 4, at = 4, parent = extraParent(ds.offset, central), order, i, present;
+    if (!central || parent < 0) {
+        order = ["uncompressed_size", "compressed_size", "local_header_offset"];
+        for (i = 0; i < order.length && at + 8 <= 4 + size; i++, at += 8) out.push(u64Field(order[i], at, i === 2 ? POINTER : SIZE));
+        if (at + 4 <= 4 + size) out.push({ name: "disk_start", type: "uint32", offset: at, size: 4, role: NONE });
+        return out;
+    }
+    present = [File.u32(parent + 24) === SENTINEL32, File.u32(parent + 20) === SENTINEL32, File.u32(parent + 42) === SENTINEL32,
+        File.u16(parent + 34) === 0xFFFF];
+    order = ["uncompressed_size", "compressed_size", "local_header_offset"];
+    for (i = 0; i < 3; i++) {
+        if (!present[i] || at + 8 > 4 + size) continue;
+        out.push(u64Field(order[i], at, i === 2 ? POINTER : SIZE));
+        at += 8;
+    }
+    if (present[3] && at + 4 <= 4 + size) { out.push({ name: "disk_start", type: "uint32", offset: at, size: 4, role: NONE }); at += 4; }
+    if (at < 4 + size) out.push({ name: "data", type: "uint8[" + (4 + size - at) + "]", offset: at, size: 4 + size - at, role: NONE });
+    return out;
+}
+
+function timeField(name, at, display) {
+    return { name: name, type: "int32", offset: at, size: 4, role: TIMESTAMP, display: display || unixTimeDisplay };
+}
+
+function idField(name, at, size) {
+    var types = { 1: "uint8", 2: "uint16", 4: "uint32", 8: "uint64" };
+    return { name: name, type: types[size] || "uint8[" + size + "]", offset: at, size: size, role: ID };
+}
+
+// header_id, data_size and the data decoded by id (local and central forms differ for some ids).
+function extraFieldFields(ds) {
+    var central = ds.name === "CENTRAL_EXTRA_FIELD", id, size, out, end, at, flags, names, i, n, tag, tagSize;
+    if (ds.totalSize < 4 || !File.valid(ds.offset, ds.totalSize)) return undefined;
+    id = File.u16(ds.offset);
+    size = File.u16(ds.offset + 2);
+    if (size !== ds.totalSize - 4) return undefined;
+    out = [{ name: "header_id", type: "uint16", offset: 0, size: 2, role: ID, comment: ZIP_EXTRA_IDS },
+        { name: "data_size", type: "uint16", offset: 2, size: 2, role: SIZE }];
+    end = ds.totalSize;
+    switch (id) {
+        case 0x0001: return zip64ExtraFields(ds, central, out);
+        case 0x000A:
+            if (size < 4) break;
+            out.push({ name: "reserved", type: "uint32", offset: 4, size: 4, role: RESERVED });
+            for (at = 8; at + 4 <= end;) {
+                tag = File.u16(ds.offset + at);
+                tagSize = File.u16(ds.offset + at + 2);
+                if (tagSize > end - at - 4) break;
+                out.push({ name: "tag", type: "uint16", offset: at, size: 2, role: ID, comment: { 1: "file times" } });
+                out.push({ name: "tag_size", type: "uint16", offset: at + 2, size: 2, role: SIZE });
+                if (tag === 1 && tagSize === 24) {
+                    names = ["mtime", "atime", "ctime"];
+                    for (i = 0; i < 3; i++) {
+                        out.push({ name: names[i], type: "uint64", offset: at + 4 + i * 8, size: 8, role: TIMESTAMP,
+                            display: (function (rel) { return function (v, d) { return fileTimeDisplay(v, d, rel); }; })(at + 4 + i * 8) });
+                    }
+                } else if (tagSize) {
+                    out.push({ name: "tag_data", type: "uint8[" + tagSize + "]", offset: at + 4, size: tagSize, role: NONE });
+                }
+                at += 4 + tagSize;
+            }
+            return out;
+        case 0x5455:
+            if (size < 1) break;
+            flags = File.u8(ds.offset + 4);
+            out.push({ name: "flags", type: "uint8", offset: 4, size: 1, role: FLAGS, comment: function (v) {
+                var o = [];
+                if (v & 1) o.push("mtime");
+                if (v & 2) o.push("atime");
+                if (v & 4) o.push("ctime");
+                return o.length ? o.join(", ") + (central ? " (in the local header; only mtime here)" : "") : "0";
+            } });
+            names = ["mtime", "atime", "ctime"];
+            for (i = 0, at = 5; i < 3 && at + 4 <= end; i++) {
+                if (!(flags & (1 << i))) continue;
+                out.push(timeField(names[i], at));
+                at += 4;
+                if (central) break;
+            }
+            return out;
+        case 0x7875:
+            if (size < 3) break;
+            out.push({ name: "version", type: "uint8", offset: 4, size: 1, role: NONE });
+            n = File.u8(ds.offset + 5);
+            out.push({ name: "uid_size", type: "uint8", offset: 5, size: 1, role: SIZE });
+            if (6 + n + 1 > end) return out;
+            if (n) out.push(idField("uid", 6, n));
+            at = 6 + n;
+            i = File.u8(ds.offset + at);
+            out.push({ name: "gid_size", type: "uint8", offset: at, size: 1, role: SIZE });
+            if (i && at + 1 + i <= end) out.push(idField("gid", at + 1, i));
+            return out;
+        case 0x7855:
+            if (size >= 4) { out.push(idField("uid", 4, 2)); out.push(idField("gid", 6, 2)); }
+            return out;
+        case 0x5855:
+        case 0x000D:
+            if (size < 8) break;
+            out.push(timeField("atime", 4));
+            out.push(timeField("mtime", 8));
+            if (size >= 12) { out.push(idField("uid", 12, 2)); out.push(idField("gid", 14, 2)); }
+            if (id === 0x000D && size > 12) out.push({ name: "data", type: "uint8[" + (size - 12) + "]", offset: 16, size: size - 12, role: NONE });
+            return out;
+        case 0x9901:
+            if (size < 7) break;
+            out.push({ name: "vendor_version", type: "uint16", offset: 4, size: 2, role: ID, comment: { 1: "AE-1 (CRC kept)", 2: "AE-2 (no CRC)" } });
+            out.push({ name: "vendor_id", type: "char[2]", offset: 6, size: 2, role: SIGNATURE });
+            out.push({ name: "strength", type: "uint8", offset: 8, size: 1, role: ID, comment: ZIP_AES_STRENGTH });
+            out.push({ name: "actual_compression_method", type: "uint16", offset: 9, size: 2, role: ID, comment: methodComment });
+            return out;
+        case 0x0017:
+            if (size < 8) break;
+            out.push({ name: "format", type: "uint16", offset: 4, size: 2, role: ID });
+            out.push({ name: "alg_id", type: "uint16", offset: 6, size: 2, role: ID, comment: ZIP_CIPHERS });
+            out.push({ name: "bit_length", type: "uint16", offset: 8, size: 2, role: NONE });
+            out.push({ name: "flags", type: "uint16", offset: 10, size: 2, role: FLAGS, comment: { 1: "password", 2: "certificates", 3: "password or certificates" } });
+            if (size > 8) out.push({ name: "certificate_data", type: "uint8[" + (size - 8) + "]", offset: 12, size: size - 8, role: NONE });
+            return out;
+        case 0xD935:
+        case 0xA11E:
+            if (size < 2) break;
+            out.push({ name: "alignment", type: "uint16", offset: 4, size: 2, role: NONE, comment: id === 0xA11E ? function (v) {
+                return "Alignment " + (v & 0x7FFF) + ((v & 0x8000) ? ", method change allowed" : "");
+            } : undefined });
+            if (size > 2) out.push({ name: "padding", type: "uint8[" + (size - 2) + "]", offset: 6, size: size - 2, role: RESERVED });
+            return out;
+        case 0xA220:
+            if (size < 4) break;
+            out.push({ name: "signature", type: "uint16", offset: 4, size: 2, role: SIGNATURE });
+            out.push({ name: "padding_value", type: "uint16", offset: 6, size: 2, role: NONE });
+            if (size > 4) out.push({ name: "padding", type: "uint8[" + (size - 4) + "]", offset: 8, size: size - 4, role: RESERVED });
+            return out;
+        case 0x7075:
+        case 0x6375:
+            if (size < 5) break;
+            out.push({ name: "version", type: "uint8", offset: 4, size: 1, role: NONE });
+            out.push({ name: id === 0x7075 ? "name_crc32" : "comment_crc32", type: "uint32", offset: 5, size: 4, role: CHECKSUM });
+            if (size > 5) out.push(textField(id === 0x7075 ? "unicode_name" : "unicode_comment", 9, size - 5, true));
+            return out;
+        default: break;
+    }
+    if (size) out.push({ name: "data", type: "bytes", offset: 4, size: size, role: NONE });
+    return out;
+}
+
+// ------------------------------------------------------------- other records
+
+function descriptorFields(ds) {
+    var n = ds.totalSize, at = 0, out = [], wide;
+    if ((n !== 12 && n !== 16 && n !== 20 && n !== 24) || !File.valid(ds.offset, n)) return undefined;
+    if (n === 16 || n === 24) { out.push({ name: "signature", type: "uint32", offset: 0, size: 4, role: ID }); at = 4; }
+    wide = n === 20 || n === 24;
+    out.push({ name: "crc32", type: "uint32", offset: at, size: 4, role: CHECKSUM });
+    out.push({ name: "compressed_size", type: wide ? "uint64" : "uint32", offset: at + 4, size: wide ? 8 : 4, role: SIZE });
+    out.push({ name: "uncompressed_size", type: wide ? "uint64" : "uint32", offset: at + (wide ? 12 : 8), size: wide ? 8 : 4, role: SIZE });
+    return out;
+}
+
+function encryptionFields(ds) {
+    var n = ds.totalSize;
+    if (n <= 0 || !File.valid(ds.offset, n)) return undefined;
+    if (ds.name === "ENCRYPTION_HEADER")
+        return [{ name: "encryption_header", type: "uint8[12]", offset: 0, size: 12, role: NONE, comment: "11 random bytes and a check byte (CRC or time high byte), encrypted" }];
+    if (ds.name === "AES_HEADER")
+        return [{ name: "salt", type: "uint8[" + (n - 2) + "]", offset: 0, size: n - 2, role: NONE },
+            { name: "password_verifier", type: "uint8[2]", offset: n - 2, size: 2, role: CHECKSUM }];
+    return [{ name: "authentication_code", type: "uint8[10]", offset: 0, size: 10, role: CHECKSUM, comment: "HMAC-SHA1 of the encrypted data, first 80 bits" }];
+}
+
+function apkFields(ds) {
+    var n = ds.totalSize;
+    if (n < 8 || !File.valid(ds.offset, n)) return undefined;
+    if (ds.name === "APK_SIGNING_BLOCK_HEADER") return [u64Field("size_of_block", 0)];
+    if (ds.name === "APK_SIGNING_BLOCK_FOOTER")
+        return [u64Field("size_of_block", 0), { name: "magic", type: "char[16]", offset: 8, size: 16, role: SIGNATURE }];
+    if (n < 12) return undefined;
+    return [u64Field("pair_length", 0), { name: "id", type: "uint32", offset: 8, size: 4, role: ID, comment: APK_BLOCK_IDS }]
+        .concat(n > 12 ? [{ name: "value", type: "bytes", offset: 12, size: n - 12, role: NONE }] : []);
+}
+
+function recordFields(ds) {
+    var n = ds.totalSize;
+    if (n < 4 || !File.valid(ds.offset, n)) return undefined;
+    if (ds.name === "SPANNING_MARKER")
+        return [{ name: "signature", type: "uint32", offset: 0, size: 4, role: ID, comment: { 0x08074B50: "split or spanned archive", 0x30304B50: "spanned archive written as one segment (PK00)" } }];
+    if (ds.name === "DIGITAL_SIGNATURE") {
+        if (n < 6) return undefined;
+        return [{ name: "signature", type: "uint32", offset: 0, size: 4, role: ID }, { name: "size_of_data", type: "uint16", offset: 4, size: 2, role: SIZE }]
+            .concat(n > 6 ? [{ name: "signature_data", type: "bytes", offset: 6, size: n - 6, role: NONE }] : []);
+    }
+    if (n < 8) return undefined;
+    return [{ name: "signature", type: "uint32", offset: 0, size: 4, role: ID }, { name: "extra_field_length", type: "uint32", offset: 4, size: 4, role: SIZE }]
+        .concat(n > 8 ? [{ name: "extra_field_data", type: "bytes", offset: 8, size: n - 8, role: NONE }] : []);
+}
+
+// --------------------------------------------------------------- scanning
+
+function room() { return Structs.count() < MAX_OCCURRENCES; }
+
+function raw(offset, size, name) {
+    if (size > 0 && room() && File.valid(offset, size)) Structs.raw(offset, size, name);
+}
+
+// The extra fields of a local (30-byte) or central (46-byte) header; a tail
+// too short for its announced size is RAW_DATA, runs of zero bytes EXTRA_PADDING.
+function zipExtraPaddingEnd(cursor, end) {
+    var zero = cursor;
+    // Zero-length records are four bytes. A following id can itself start with zero.
+    while (zero + 4 <= end && File.u32(zero) === 0) zero += 4;
+    if (end - zero < 4) {
+        while (zero < end && File.u8(zero) === 0) zero++;
+    }
+    return zero;
+}
+
+function scanExtraFields(offset, headerSize, central) {
+    var fixed = central ? 46 : 30, nameSize, extraSize, cursor, end, size, zero;
+    if (offset < 0 || headerSize < fixed || !File.valid(offset, headerSize)) return;
+    nameSize = File.u16(offset + (central ? 28 : 26));
+    extraSize = File.u16(offset + (central ? 30 : 28));
+    if (nameSize > headerSize - fixed || extraSize > headerSize - fixed - nameSize) return;
+    cursor = offset + fixed + nameSize;
+    end = cursor + extraSize;
+    while (cursor < end && room()) {
+        if (end - cursor >= 4 && File.u32(cursor) === 0) {
+            zero = zipExtraPaddingEnd(cursor, end);
+            if (zero - cursor >= 4) {
+                raw(cursor, zero - cursor, "EXTRA_PADDING");
+                cursor = zero;
+                continue;
+            }
+        }
+        size = end - cursor >= 4 ? 4 + File.u16(cursor + 2) : 0;
+        if (size < 4 || size > end - cursor) {
+            raw(cursor, end - cursor);
+            break;
+        }
+        Structs.add(central ? "CENTRAL_EXTRA_FIELD" : "EXTRA_FIELD", cursor, size);
+        cursor += size;
+    }
+}
+
+// The offset of the data of an extra field with this id in a header's extra area, -1 when absent.
+function findExtra(header, central, wanted) {
+    var fixed = central ? 46 : 30, nameSize, extraSize, cursor, end, size, zero;
+    if (header < 0 || !File.valid(header, fixed)) return -1;
+    nameSize = File.u16(header + (central ? 28 : 26));
+    extraSize = File.u16(header + (central ? 30 : 28));
+    cursor = header + fixed + nameSize;
+    end = cursor + extraSize;
+    if (!File.valid(cursor, extraSize)) return -1;
+    while (cursor + 4 <= end) {
+        if (File.u32(cursor) === 0) {
+            zero = zipExtraPaddingEnd(cursor, end);
+            if (zero - cursor >= 4) { cursor = zero; continue; }
+        }
+        size = File.u16(cursor + 2);
+        if (cursor + 4 + size > end) return -1;
+        if (File.u16(cursor) === wanted) return cursor + 4;
+        cursor += 4 + size;
+    }
+    return -1;
+}
+
+// An encrypted payload: the ZipCrypto header or the AES salt/verifier and authentication code, and the rest.
+function addPayload(e) {
+    var flags = File.u16(e.header + 6), method = File.u16(e.header + 8), aes, salt, inner;
+    if ((flags & 1) && !(flags & 0x40)) {
+        if (method === 99 && (aes = findExtra(e.header, false, 0x9901)) >= 0 && File.valid(aes, 7)) {
+            salt = { 1: 8, 2: 12, 3: 16 }[File.u8(aes + 4)];
+            if (salt && e.dataSize >= salt + 2 + 10) {
+                Structs.add("AES_HEADER", e.data, salt + 2);
+                inner = e.dataSize - salt - 2 - 10;
+                if (inner > 0) Structs.add("DATA", e.data + salt + 2, inner, RAW);
+                Structs.add("AES_AUTHENTICATION_CODE", e.data + e.dataSize - 10, 10);
+                return;
+            }
+        } else if (method !== 99 && e.dataSize >= 12) {
+            Structs.add("ENCRYPTION_HEADER", e.data, 12);
+            if (e.dataSize > 12) Structs.add("DATA", e.data + 12, e.dataSize - 12, RAW);
+            return;
+        }
+    }
+    Structs.add("DATA", e.data, e.dataSize, RAW);
+}
+
+// The data descriptor after an entry's data (flag bit 3), bounded by `limit`; its size or 0.
+function descriptorSize(e, at, limit) {
+    var signed, wide, size, crc = File.valid(e.cd + 16, 4) ? File.u32(e.cd + 16) : -1, forms, i;
+    if (!(File.u16(e.header + 6) & 8) || at + 12 > limit || !File.valid(at, 12)) return 0;
+    wide = findExtra(e.header, false, 0x0001) >= 0 || File.u32(e.header + 18) === SENTINEL32 || File.u32(e.header + 22) === SENTINEL32 ||
+        (e.cd >= 0 && File.valid(e.cd, 28) && (File.u32(e.cd + 20) === SENTINEL32 || File.u32(e.cd + 24) === SENTINEL32));
+    signed = File.u32(at) === 0x08074B50;
+    // Prefer the unsigned form when its CRC matches the central directory (a CRC can equal the signature).
+    forms = signed && File.u32(at) !== crc ? [true, false] : [false, true];
+    for (i = 0; i < 2; i++) {
+        size = (forms[i] ? 4 : 0) + (wide ? 20 : 12);
+        if (at + size > limit || !File.valid(at, size)) continue;
+        if (forms[i] && !signed) continue;
+        if (!forms[i] && File.u32(at) !== crc) continue;
+        return size;
+    }
+    return 0;
+}
+
+// Byte ranges of the gap [from, to): an APK Signing Block, an archive extra data record, or raw data.
+function scanGap(from, to, cd) {
+    var size, start, cursor, end, pair;
+    if (to <= from || !File.valid(from, to - from)) return;
+    if (cd === to && to - from >= 32 && File.valid(to - 16, 16) && File.bytes(to - 16, 16) === "APK Sig Block 42" && !File.u32(to - 20)) {
+        size = File.u32(to - 24);
+        start = to - size - 8;
+        if (size >= 24 && start >= from && File.u32(start) === size && !File.u32(start + 4)) {
+            raw(from, start - from);
+            Structs.add("APK_SIGNING_BLOCK_HEADER", start, 8);
+            end = to - 24;
+            for (cursor = start + 8; cursor + 12 <= end && room();) {
+                pair = File.u32(cursor);
+                if (File.u32(cursor + 4) || pair < 4 || pair > end - cursor - 8) break;
+                Structs.add("APK_SIGNING_BLOCK_PAIR", cursor, 8 + pair);
+                cursor += 8 + pair;
+            }
+            raw(cursor, end - cursor);
+            Structs.add("APK_SIGNING_BLOCK_FOOTER", to - 24, 24, FOOTER);
+            return;
+        }
+    }
+    if (cd === to && to - from >= 8 && File.u32(from) === 0x08064B50) {
+        size = File.u32(from + 4);
+        if (size <= to - from - 8) {
+            Structs.add("ARCHIVE_EXTRA_DATA", from, 8 + size);
+            raw(from + 8 + size, to - from - 8 - size);
+            return;
+        }
+    }
+    raw(from, to - from);
+}
+
+// Local entries sorted by header offset (the central directory order need not be the file order).
+function byHeader(entries, cd) {
+    var order = [], i;
+    for (i = 0; i < entries.length; i++) if (entries[i].header >= 0 && entries[i].headerSize >= 30 &&
+        (cd < 0 || entries[i].header + entries[i].headerSize <= cd) && File.valid(entries[i].header, entries[i].headerSize)) order.push(i);
+    Util.heapSort(order, 0, order.length, function (a, b) { return entries[a].header - entries[b].header; });
+    return order;
+}
+
+function emit(archive, entries) {
+    var order = byHeader(entries, archive.cd), cursor = 0, i, e, next, limit, d, cdEnd = -1, end, eocdSize, tail, size, first,
+        loc = archive.eocd - 20, zip64;
+    if (loc < 0 || !File.valid(loc, 20) || File.u32(loc) !== 0x07064B50) loc = -1;
+    first = order.length ? entries[order[0]].header : (archive.cd >= 0 ? archive.cd : 0);
+    if (archive.prefix > 0 && first >= archive.prefix) {
+        raw(0, archive.prefix, "SFX_PREFIX");
+        cursor = archive.prefix;
+    } else if (first >= 4 && (File.u32(0) === 0x08074B50 || File.u32(0) === 0x30304B50)) {
+        Structs.add("SPANNING_MARKER", 0, 4);
+        cursor = 4;
+    }
+    for (i = 0; i < order.length && room(); i++) {
+        e = entries[order[i]];
+        if (e.header < cursor || !File.valid(e.header, e.headerSize)) continue;   // overlapping or invalid local header: skipped
+        if (e.header > cursor) raw(cursor, e.header - cursor);
+        Structs.add("LOCAL_FILE_HEADER", e.header, e.headerSize);
+        scanExtraFields(e.header, e.headerSize, false);
+        cursor = e.header + e.headerSize;
+        next = i + 1 < order.length ? entries[order[i + 1]].header : (archive.cd >= 0 ? archive.cd : File.size());
+        limit = Math.max(cursor, Math.min(next, archive.cd >= 0 ? archive.cd : File.size()));
+        if (e.data >= 0 && e.data >= cursor && e.dataSize > 0 && e.dataSize <= limit - e.data && File.valid(e.data, e.dataSize)) {
+            addPayload(e);
+            cursor = e.data + e.dataSize;
+        }
+        limit = next >= cursor ? next : cursor;
+        if ((d = descriptorSize(e, cursor, limit)) > 0) {
+            Structs.add("DATA_DESCRIPTOR", cursor, d);
+            cursor += d;
+        }
+    }
+    if (archive.cd >= 0 && cursor < archive.cd) scanGap(cursor, archive.cd, archive.cd);
+    for (i = 0; i < entries.length && room(); i++) {
+        e = entries[i];
+        if (e.cd < 0 || e.cdSize < 46 || !File.valid(e.cd, e.cdSize)) continue;
+        Structs.add("CENTRAL_DIRECTORY_HEADER", e.cd, e.cdSize);
+        scanExtraFields(e.cd, e.cdSize, true);
+        if (e.cd + e.cdSize > cdEnd) cdEnd = e.cd + e.cdSize;
+    }
+    if (cdEnd >= 0 && File.valid(cdEnd, 6) && File.u32(cdEnd) === 0x05054B50) {
+        size = 6 + File.u16(cdEnd + 4);
+        if (File.valid(cdEnd, size)) {
+            Structs.add("DIGITAL_SIGNATURE", cdEnd, size);
+            cdEnd += size;
+        }
+    }
+    if (cdEnd < 0 && archive.cd >= 0) cdEnd = archive.cd;
+    zip64 = zip64Record(loc, archive, cdEnd);
+    end = zip64 ? zip64.offset : (loc >= 0 ? loc : archive.eocd);
+    if (cdEnd >= 0 && end > cdEnd && File.valid(cdEnd, end - cdEnd)) raw(cdEnd, end - cdEnd);
+    if (zip64) {
+        Structs.put("ZIP64_END_OF_CENTRAL_DIRECTORY", zip64.offset, 56, zip64.size, 1);
+        tail = zip64.offset + zip64.size;
+        if (loc > tail) raw(tail, loc - tail);
+    }
+    if (loc >= 0) Structs.add("ZIP64_END_OF_CENTRAL_DIRECTORY_LOCATOR", loc, 20, LOCATOR);
+    if (archive.eocd >= 0 && File.valid(archive.eocd, 22)) {
+        eocdSize = 22 + File.u16(archive.eocd + 20);
+        if (archive.eocd + eocdSize > File.size()) eocdSize = File.size() - archive.eocd;
+        Structs.put("END_OF_CENTRAL_DIRECTORY", archive.eocd, 22, eocdSize, 1, FOOTER);
+        raw(archive.eocd + eocdSize, File.size() - archive.eocd - eocdSize);
+    }
+    return Structs.count() > 0;
+}
+
+// ------------------------------------------------------- scan without tables
+
+// Offsets and lengths used for reads must fit the exact integer range of a double.
+function zipSafe64(offset) {
+    if (!File.valid(offset, 8) || File.u64hi(offset) >= 0x200000) return -1;
+    return File.u64lo(offset) + File.u64hi(offset) * 4294967296;
+}
+
+function zip64At(offset, loc) {
+    var size;
+    if (offset < 0 || !File.valid(offset, 56) || File.u32(offset) !== 0x06064B50) return null;
+    size = zipSafe64(offset + 4);
+    // The locator must immediately follow the complete record, including extensible data.
+    if (size < 44 || size !== loc - offset - 12 || !File.valid(offset, size + 12)) return null;
+    return { offset: offset, size: size + 12 };
+}
+
+function zip64Candidate(offset, loc, archive, cdEnd) {
+    var record = zip64At(offset, loc), stored, shift, cdSize, cdOffset, count, end, p, i, size;
+    if (!record) return null;
+    stored = zipSafe64(loc + 8);
+    cdSize = zipSafe64(offset + 40);
+    cdOffset = zipSafe64(offset + 48);
+    count = zipSafe64(offset + 32);
+    shift = offset - stored;
+    if (stored < 0 || shift < 0 || cdSize < 0 || cdOffset < 0 || count < 0 ||
+        cdOffset > stored || cdSize > stored - cdOffset) return null;
+    p = cdOffset + shift;
+    end = p + cdSize;
+    if (!File.valid(p, cdSize)) return null;
+    if (archive) {
+        // Use the same adjustment for the locator and the reader's actual directory.
+        if (p !== archive.cd || cdEnd > offset) return null;
+    } else {
+        // Without reader facts, authenticate the complete directory before this record.
+        if ((count === 0 && end !== offset) || count > Math.floor(cdSize / 46)) return null;
+        for (i = 0; i < count && p + 46 <= end; i++) {
+            if (!File.valid(p, 46) || File.u32(p) !== 0x02014B50) return null;
+            size = 46 + File.u16(p + 28) + File.u16(p + 30) + File.u16(p + 32);
+            if (size > end - p || !File.valid(p, size)) return null;
+            p += size;
+        }
+        if (i !== count) return null;
+        if (p + 6 <= end && File.u32(p) === 0x05054B50) p += 6 + File.u16(p + 4);
+        if (p !== end) return null;
+    }
+    record.shift = shift;
+    return record;
+}
+
+function zip64Record(loc, archive, cdEnd) {
+    var offset, record, p;
+    if (loc < 0 || !File.valid(loc, 20) || File.u32(loc) !== 0x07064B50) return null;
+    offset = zipSafe64(loc + 8);
+    if (offset < 0) return null;
+    // Preserve the reader's validated physical location before considering locator candidates.
+    if (archive && archive.zip64Eocd >= 0) {
+        record = zip64Candidate(archive.zip64Eocd, loc, archive, cdEnd);
+        if (record) return record;
+    }
+    record = zip64Candidate(offset, loc, archive, cdEnd);
+    if (record) return record;
+    // A self-extractor may retain archive-relative offsets. Find the shifted
+    // record, then validate the same shift against its central directory.
+    p = offset + 1;
+    while (p <= loc - 56) {
+        p = File.find(p, loc - p, "PK\x06\x06");
+        if (p < 0 || p > loc - 56) break;
+        record = zip64Candidate(p, loc, archive, cdEnd);
+        if (record) return record;
+        p++;
+    }
+    return null;
+}
+
+function lastEocd() {
+    var size = File.size(), from = size > 22 + 65535 ? size - 22 - 65535 : 0, at = from, found = -1, p;
+    while (at <= size - 22) {
+        p = File.find(at, size - at, "PK\x05\x06");
+        if (p < 0 || p > size - 22) break;
+        if (p + 22 + File.u16(p + 20) <= size) found = p;
+        at = p + 1;
+    }
+    return found;
+}
+
+// ZIP64 sizes/offset of a central header: the members of extra 0x0001 whose header value is the sentinel.
+function centralValues(p) {
+    var v = { usize: File.u32(p + 24), csize: File.u32(p + 20), offset: File.u32(p + 42) }, x = findExtra(p, true, 0x0001), at, end;
+    if (x >= 0) {
+        at = x;
+        end = x + File.u16(x - 2);
+        if (v.usize === SENTINEL32 && at + 8 <= end) { v.usize = zipSafe64(at); at += 8; }
+        if (v.csize === SENTINEL32 && at + 8 <= end) { v.csize = zipSafe64(at); at += 8; }
+        if (v.offset === SENTINEL32 && at + 8 <= end) v.offset = zipSafe64(at);
+    }
+    return v;
+}
+
+function scanWithoutTables() {
+    var eocd = lastEocd(), archive, entries = [], cdSize, cdOffset, count, end, zip64 = -1, loc, shift, p, i, v, local, size, hdrSize, e, record;
+    if (eocd < 0) return false;
+    cdSize = File.u32(eocd + 12);
+    cdOffset = File.u32(eocd + 16);
+    count = File.u16(eocd + 10);
+    end = eocd;
+    loc = eocd - 20;
+    if (loc >= 0 && File.valid(loc, 20) && File.u32(loc) === 0x07064B50) end = loc;
+    record = zip64Record(loc);
+    if (record) {
+        zip64 = record.offset;
+        end = zip64;
+        count = zipSafe64(zip64 + 32);
+        cdSize = zipSafe64(zip64 + 40);
+        cdOffset = zipSafe64(zip64 + 48);
+    }
+    if (count < 0 || cdSize < 0 || cdOffset < 0 || cdSize > end) return false;
+    shift = record ? record.shift : end - cdSize - cdOffset;
+    if (shift < 0) shift = 0;
+    archive = { cd: cdOffset + shift, eocd: eocd, zip64Eocd: zip64, zip64EocdSize: record ? record.size : 0, prefix: shift };
+    for (i = 0, p = archive.cd; i < count && entries.length < 65536; i++) {
+        if (p + 46 > end || !File.valid(p, 46) || File.u32(p) !== 0x02014B50) break;
+        size = 46 + File.u16(p + 28) + File.u16(p + 30) + File.u16(p + 32);
+        if (size > end - p || !File.valid(p, size)) break;
+        v = centralValues(p);
+        local = v.offset + shift;
+        e = { cd: p, cdSize: size, header: -1, headerSize: 0, data: -1, dataSize: 0 };
+        if (v.offset >= 0 && local < archive.cd && File.valid(local, 30) && File.u32(local) === 0x04034B50) {
+            hdrSize = 30 + File.u16(local + 26) + File.u16(local + 28);
+            if (hdrSize <= archive.cd - local && File.valid(local, hdrSize)) {
+                e.header = local;
+                e.headerSize = hdrSize;
+                e.data = local + hdrSize;
+                e.dataSize = v.csize >= 0 && v.csize <= archive.cd - e.data && File.valid(e.data, v.csize) ? v.csize : 0;
+            }
+        }
+        entries.push(e);
+        p += size;
+    }
+    if (!entries.length && eocd < 0) return false;
+    return emit(archive, entries);
+}
+
+function scan() {
+    var archive, entries;
+    try {
+        archive = Format.table("archive")[0];
+        entries = Format.table("entries");
+    } catch (error) {
+        // The reader did not accept the archive (for example behind a prefix): find it from its end record.
+        return scanWithoutTables();
+    }
+    archive.prefix = 0;
+    return emit(archive, entries);
+}

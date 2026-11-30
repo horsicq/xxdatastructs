@@ -1,0 +1,1216 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// RAR 1.5-4.x ("Rar!\x1A\x07\x00") and RAR 5 ("Rar!\x1A\x07\x01\x00"): the
+// signature, then a chain of blocks, each a header and optional data. The
+// chain runs to the end of the format (Format.size()) and stops after the end
+// block, or after the block that starts encrypted headers (the rest is one
+// RAW_DATA). RAR 1.4 has no structures here.
+//
+// Where the signature is (after an SFX stub, inside a PE resource) is the
+// reader's finding:
+//
+//   Format.table("archive") - one row, offsets from the format start
+//     version       4, 5, or 14 for RAR 1.4
+//     signature     signature offset
+//     firstHeader   first block offset
+//
+// The block chain was verified by the reader (header CRCs included) before it
+// accepted the archive, so the walk here only measures the blocks.
+//
+// Layouts follow the RAR technical notes (RAR 2.x/3.x technote.txt, "RAR 5.0
+// archive format") and the UnRAR sources (headers.hpp, arcread.cpp):
+//
+//   RAR 1.5-4.x  every block: HEAD_CRC u16, HEAD_TYPE u8, HEAD_FLAGS u16, HEAD_SIZE u16,
+//                ADD_SIZE u32 when flag 0x8000 is set; the type decides the rest
+//                0x73 main, 0x74 file, 0x75 old comment, 0x76 old authenticity, 0x77 old sub-block,
+//                0x78 old recovery record, 0x79 old signature, 0x7A service (new sub-block), 0x7B end
+//   RAR 5        every block: CRC32 u32, then variable-length integers (vint: 7 bits a byte, low
+//                first, bit 7 = continue): header size, type, flags, [extra area size], [data size],
+//                type fields, extra area (records: size, type, data)
+//                1 main, 2 file, 3 service, 4 archive encryption, 5 end
+//
+// A header is one occurrence: its name, salt, extended time and extra records are fields of it.
+// The data after a header is DATA, or a named structure when its meaning is known without
+// unpacking (stored comment, quick open cache, recovery record, link target).
+
+include("_uint64");
+
+function fileTypes() { return ["RAR"]; }
+
+var RAR4_SIGNATURE_FIELDS = [ u32("magic", ID, "\"Rar!\""), u16("magic_tail", ID), u8("version", ID, "RAR 1.5-4.x format") ];
+var RAR5_SIGNATURE_FIELDS = [ u32("magic", ID, "\"Rar!\""), u16("magic_tail", ID), u8("version", ID, "RAR 5 format"), u8("reserved", RESERVED) ];
+
+var RAR_MAX_EXTRA_RECORDS = 64;
+var RAR_MAX_QO_RECORDS = 4096;
+var RAR_MAX_TEXT = 4096;
+
+// ------------------------------------------------------------- names
+
+var RAR4_TYPES = { 0x72: "MARK_HEAD", 0x73: "MAIN_HEAD", 0x74: "FILE_HEAD", 0x75: "COMM_HEAD (old comment)",
+    0x76: "AV_HEAD (old authenticity information)", 0x77: "SUB_HEAD (old sub-block)", 0x78: "PROTECT_HEAD (old recovery record)",
+    0x79: "SIGN_HEAD (old authenticity information)", 0x7A: "NEWSUB_HEAD (service)", 0x7B: "ENDARC_HEAD" };
+
+var RAR4_COMMON_FLAGS = [[0x4000, "old versions remove this block when the archive is updated"], [0x8000, "ADD_SIZE (data) follows the header"]];
+
+var RAR4_MAIN_FLAGS = [[0x0001, "volume"], [0x0002, "archive comment in the header (RAR 1.5-2.x)"], [0x0004, "locked"],
+    [0x0008, "solid"], [0x0010, "new volume naming (.partN.rar)"], [0x0020, "authenticity information"],
+    [0x0040, "recovery record"], [0x0080, "encrypted headers"], [0x0100, "first volume"], [0x0200, "encryption version field"]];
+
+var RAR4_FILE_FLAGS = [[0x0001, "continued from the previous volume"], [0x0002, "continued in the next volume"],
+    [0x0004, "encrypted"], [0x0008, "file comment in the header (RAR 1.5-2.x)"], [0x0100, "64-bit sizes (HIGH_PACK_SIZE, HIGH_UNP_SIZE)"],
+    [0x0200, "Unicode name"], [0x0400, "salt"], [0x0800, "file version (name;n)"], [0x1000, "extended time"],
+    [0x2000, "extended flags area"]];
+
+var RAR4_END_FLAGS = [[0x0001, "not the last volume"], [0x0002, "archive data CRC"], [0x0004, "7 reserved bytes"], [0x0008, "volume number"]];
+
+var RAR4_DICTIONARIES = ["64 KB", "128 KB", "256 KB", "512 KB", "1 MB", "2 MB", "4 MB"];
+
+var RAR4_HOSTS = { 0: "MS-DOS", 1: "OS/2", 2: "Windows", 3: "Unix", 4: "Mac OS", 5: "BeOS" };
+
+var RAR4_METHODS = { 0x30: "Store", 0x31: "Fastest", 0x32: "Fast", 0x33: "Normal", 0x34: "Good", 0x35: "Best" };
+
+var RAR4_SERVICES = { "CMT": "comment", "ACL": "NTFS access control list", "STM": "NTFS alternate data stream",
+    "UOW": "Unix owner and group", "AV": "authenticity information", "RR": "recovery record", "EA2": "OS/2 extended attributes",
+    "EABE": "BeOS extended attributes" };
+
+var RAR4_SUB_TYPES = { 0x100: "EA_HEAD (OS/2 extended attributes)", 0x101: "UO_HEAD (Unix owner)", 0x102: "MAC_HEAD (Mac OS file info)",
+    0x103: "BEEA_HEAD (BeOS extended attributes)", 0x104: "NTACL_HEAD (NTFS ACL)", 0x105: "STREAM_HEAD (NTFS stream)" };
+
+var RAR5_TYPES = { 1: "Main archive header", 2: "File header", 3: "Service header", 4: "Archive encryption header", 5: "End of archive header" };
+
+var RAR5_HEADER_FLAGS = [[0x0001, "extra area"], [0x0002, "data area"], [0x0004, "skip when the type is unknown"],
+    [0x0008, "data continued from the previous volume"], [0x0010, "data continued in the next volume"],
+    [0x0020, "depends on the preceding file block"], [0x0040, "keep a child block when the host block is modified"]];
+
+var RAR5_ARCHIVE_FLAGS = [[0x0001, "volume"], [0x0002, "volume number field"], [0x0004, "solid"], [0x0008, "recovery record"], [0x0010, "locked"]];
+
+var RAR5_FILE_FLAGS = [[0x0001, "directory"], [0x0002, "Unix mtime field"], [0x0004, "CRC32 field"], [0x0008, "unpacked size unknown"]];
+
+var RAR5_METHODS = ["Store", "Fastest", "Fast", "Normal", "Good", "Best"];
+
+var RAR5_HOSTS = { 0: "Windows", 1: "Unix" };
+
+var RAR5_SERVICES = { "CMT": "archive comment", "QO": "quick open cache", "ACL": "NTFS access control list",
+    "STM": "NTFS alternate data stream", "RR": "recovery record" };
+
+var RAR5_MAIN_EXTRA = { 1: "locator", 2: "metadata" };
+
+var RAR5_FILE_EXTRA = { 1: "file encryption", 2: "file hash", 3: "file time", 4: "file version", 5: "redirection",
+    6: "Unix owner", 7: "service data" };
+
+var RAR5_REDIRECTIONS = { 1: "Unix symbolic link", 2: "Windows symbolic link", 3: "Windows junction", 4: "hard link", 5: "file copy" };
+
+var RAR5_TIME_FLAGS = [[0x01, "Unix time_t (else Windows FILETIME)"], [0x02, "mtime"], [0x04, "ctime"], [0x08, "atime"], [0x10, "Unix nanoseconds"]];
+
+var RAR5_OWNER_FLAGS = [[0x01, "user name"], [0x02, "group name"], [0x04, "numeric user id"], [0x08, "numeric group id"]];
+
+var RAR5_LOCATOR_FLAGS = [[0x01, "quick open offset"], [0x02, "recovery record offset"]];
+
+var RAR5_METADATA_FLAGS = [[0x01, "archive name"], [0x02, "creation time"], [0x04, "Unix time (else Windows FILETIME)"], [0x08, "nanosecond precision"]];
+
+var RAR5_ENCRYPTION_FLAGS = [[0x01, "password check value"], [0x02, "tweaked checksums (keyed CRC32 / BLAKE2sp)"]];
+
+var RAR_WINDOWS_ATTRS = [[0x0001, "read-only"], [0x0002, "hidden"], [0x0004, "system"], [0x0008, "volume label"], [0x0010, "directory"],
+    [0x0020, "archive"], [0x0080, "normal"], [0x0100, "temporary"], [0x0200, "sparse"], [0x0400, "reparse point"],
+    [0x0800, "compressed"], [0x1000, "offline"], [0x2000, "not content indexed"], [0x4000, "encrypted"]];
+
+// ----------------------------------------------------------------- catalog
+
+function structs() {
+    return [
+        { id: 1, name: "SIGNATURE", fields: signatureFields, description: "The archive marker: \"Rar!\\x1A\\x07\\x00\" for RAR 1.5-4.x, \"Rar!\\x1A\\x07\\x01\\x00\" for RAR 5." },
+        { id: 2, name: "MAIN_HEADER", fields: headerFields, description: "Main archive header: archive flags (volume, solid, locked, recovery record, encrypted headers)." },
+        { id: 3, name: "FILE_HEADER", fields: headerFields, description: "File header: sizes, host system, checksum, time, method, attributes and the name of one archived file; its packed data follows." },
+        { id: 4, name: "SERVICE_HEADER", fields: headerFields, description: "Service header (RAR 3+ sub-block): same layout as a file header; the name tells the kind (CMT comment, RR recovery record, QO quick open, ACL, STM)." },
+        { id: 5, name: "ENCRYPTION_HEADER", fields: headerFields, description: "RAR 5 archive encryption header: key derivation parameters; every header after it is encrypted." },
+        { id: 6, name: "END_HEADER", fields: headerFields, description: "End of archive header." },
+        { id: 7, name: "OTHER_HEADER", fields: headerFields, description: "A block of unknown type." },
+        { id: 8, name: "DATA", description: "The data area of a block: packed (possibly encrypted) file or service data." },
+        { id: 9, name: "COMMENT_HEADER", fields: headerFields, description: "RAR 1.5-2.x comment block (0x75); the packed comment is inside the header." },
+        { id: 10, name: "AV_HEADER", fields: headerFields, description: "RAR 1.5-2.x authenticity information block (0x76)." },
+        { id: 11, name: "SUB_HEADER", fields: headerFields, description: "RAR 1.5-2.x sub-block (0x77): extended attributes, Unix owner, Mac info, NTFS ACL or stream of the preceding file." },
+        { id: 12, name: "PROTECT_HEADER", fields: headerFields, description: "RAR 1.5-2.x recovery record block (0x78)." },
+        { id: 13, name: "SIGN_HEADER", fields: headerFields, description: "RAR 2.x authenticity information block (0x79)." },
+        { id: 14, name: "COMMENT_DATA", fields: commentDataFields, description: "A comment stored without compression." },
+        { id: 15, name: "QUICK_OPEN_DATA", specHandle: quickOpenRows, description: "RAR 5 quick open cache: copies of file and service headers, so the file list can be read from one place at the end of the archive." },
+        { id: 16, name: "RECOVERY_RECORD", description: "Recovery record data (error correction codes for the archive)." },
+        { id: 17, name: "LINK_TARGET", fields: linkTargetFields, description: "The target path of a Unix symbolic link, stored as the file data (RAR 3.x-4.x)." }
+    ];
+}
+
+function rarArchive() {
+    return Format.table("archive")[0];
+}
+
+function signatureFields(ds) {
+    return layout(ds.totalSize === 7 ? RAR4_SIGNATURE_FIELDS : RAR5_SIGNATURE_FIELDS);
+}
+
+// ------------------------------------------------------------- display helpers
+
+function z2(n) { return n < 10 ? "0" + n : "" + n; }
+
+function flagText(value, table, zero) {
+    var out = [], i;
+    for (i = 0; i < table.length; i++) if (Math.floor(value / table[i][0]) % 2 === 1) out.push(table[i][1]);
+    return out.length ? out.join(", ") : zero;
+}
+
+// MS-DOS date and time packed in 32 bits (date in the high word).
+function dosDateTimeDisplay(v) {
+    if (v === 0) return "0";
+    return (1980 + (v >>> 25)) + "-" + z2((v >>> 21) & 15) + "-" + z2((v >>> 16) & 31) + " " +
+        z2((v >>> 11) & 31) + ":" + z2((v >>> 5) & 63) + ":" + z2((v & 31) * 2);
+}
+
+function dosDateTimeComment(v) {
+    if (v === 0) return "Not set";
+    return ((v >>> 21) & 15) === 0 || ((v >>> 16) & 31) === 0 ? "Invalid MS-DOS date" : "MS-DOS date and time (local time)";
+}
+
+function unixTimeDisplay(v) { var t = Util.utc(v); return t === undefined ? "" + v : t; }
+
+// FILETIME at an absolute offset: 100 ns units since 1601-01-01 UTC.
+function fileTimeText(o) {
+    var hi, lo, t, i, current, remainder = 0, seconds = 0;
+    if (!File.valid(o, 8)) return undefined;
+    hi = File.u32(o + 4);
+    lo = File.u32(o);
+    if (!hi && !lo) return "0";
+    for (i = 3; i >= 0; i--) {
+        current = remainder * 65536 + File.u16(o + i * 2);
+        seconds = seconds * 65536 + Math.floor(current / 10000000);
+        remainder = current % 10000000;
+    }
+    t = Util.utc(seconds - 11644473600);
+    return t === undefined ? Util.hex(hi, 8) + Util.hex(lo, 8).substr(2) : t;
+}
+
+function unixMode(mode) {
+    var kinds = { 0x1000: "p", 0x2000: "c", 0x4000: "d", 0x6000: "b", 0x8000: "-", 0xA000: "l", 0xC000: "s" },
+        text = kinds[mode & 0xF000] || "?", bits = "rwxrwxrwx", i;
+    for (i = 0; i < 9; i++) text += (mode & (0x100 >> i)) ? bits.charAt(i) : "-";
+    return text + " (0" + (mode & 0xFFF).toString(8) + ")";
+}
+
+function attributesComment(v, unix) {
+    if (unix) return "Unix mode " + unixMode(v);
+    return "Windows: " + flagText(v, RAR_WINDOWS_ATTRS, "no attributes");
+}
+
+function sizeText(n) {
+    if (n >= 1073741824 && n % 1073741824 === 0) return (n / 1073741824) + " GB";
+    if (n >= 1048576 && n % 1048576 === 0) return (n / 1048576) + " MB";
+    if (n >= 1024 && n % 1024 === 0) return (n / 1024) + " KB";
+    return n + " bytes";
+}
+
+function cpUtf8(code) {
+    if (code < 0x80) return String.fromCharCode(code);
+    if (code < 0x800) return String.fromCharCode(0xC0 | (code >> 6), 0x80 | (code & 0x3F));
+    if (code < 0x10000) return String.fromCharCode(0xE0 | (code >> 12), 0x80 | ((code >> 6) & 0x3F), 0x80 | (code & 0x3F));
+    return String.fromCharCode(0xF0 | (code >> 18), 0x80 | ((code >> 12) & 0x3F), 0x80 | ((code >> 6) & 0x3F), 0x80 | (code & 0x3F));
+}
+
+// UTF-16 code units -> UTF-8 byte string (lone surrogates become U+FFFD).
+function unitsUtf8(units) {
+    var out = "", i, c, d;
+    for (i = 0; i < units.length; i++) {
+        c = units[i];
+        if (c >= 0xD800 && c < 0xDC00 && i + 1 < units.length && units[i + 1] >= 0xDC00 && units[i + 1] < 0xE000) {
+            d = units[++i];
+            out += cpUtf8(0x10000 + (c - 0xD800) * 1024 + (d - 0xDC00));
+        } else if (c >= 0xD800 && c < 0xE000) out += cpUtf8(0xFFFD);
+        else if (c !== 0) out += cpUtf8(c);
+    }
+    return out;
+}
+
+// Bytes a[from, from + n) are well-formed UTF-8.
+function utf8Valid(a, from, n) {
+    var i = from, end = from + n, b, need, k;
+    while (i < end) {
+        b = a[i];
+        need = b < 0x80 ? 0 : (b >= 0xC2 && b <= 0xDF ? 1 : (b >= 0xE0 && b <= 0xEF ? 2 : (b >= 0xF0 && b <= 0xF4 ? 3 : -1)));
+        if (need < 0 || i + need >= end + (need ? 0 : 1)) return false;
+        for (k = 1; k <= need; k++) if ((a[i + k] & 0xC0) !== 0x80) return false;
+        if (need === 2 && ((b === 0xE0 && a[i + 1] < 0xA0) || (b === 0xED && a[i + 1] > 0x9F))) return false;
+        if (need === 3 && ((b === 0xF0 && a[i + 1] < 0x90) || (b === 0xF4 && a[i + 1] > 0x8F))) return false;
+        i += need + 1;
+    }
+    return true;
+}
+
+function utf8ValidStr(s) {
+    var a = [], i;
+    for (i = 0; i < s.length; i++) a.push(s.charCodeAt(i) & 0xFF);
+    return utf8Valid(a, 0, a.length);
+}
+
+function bytesText(a, from, n) {
+    var out = "", i;
+    for (i = 0; i < n; i++) out += String.fromCharCode(a[from + i]);
+    return out;
+}
+
+function rawDisplay(value) { return "" + value; }
+
+// A text field of `size` bytes at `at` of the structure at `base`: shown as UTF-8 when it is
+// well-formed UTF-8 with non-ASCII bytes, as plain bytes otherwise.
+function textField(name, base, at, size) {
+    var f = { name: name, type: "char[" + size + "]", offset: at, size: size, role: STRING }, a = [], i, high = false;
+    if (size > 0 && size <= RAR_MAX_TEXT && File.valid(base + at, size)) {
+        File.read(base + at, size, a);
+        for (i = 0; i < size; i++) if (a[i] >= 0x80) { high = true; break; }
+        if (high && utf8Valid(a, 0, size)) { f.display = rawDisplay; f.utf8 = true; }
+    }
+    return f;
+}
+
+// RAR 3.x Unicode name: `name` bytes (the 8-bit name), then the packed UTF-16 form
+// (UnRAR EncodeFileName::Decode). Returns UTF-16 code units.
+function rar4UnicodeName(a, nameSize, encFrom, encEnd) {
+    var out = [], pos = encFrom, flags = 0, flagBits = 0, high, length, correction, limit = 2048;
+    if (pos >= encEnd) return out;
+    high = a[pos++];
+    while (pos < encEnd && out.length < limit) {
+        if (flagBits === 0) {
+            flags = a[pos++];
+            flagBits = 8;
+            if (pos >= encEnd) break;
+        }
+        switch ((flags >> 6) & 3) {
+            case 0: out.push(a[pos++]); break;
+            case 1: out.push(a[pos++] + high * 256); break;
+            case 2:
+                if (pos + 1 >= encEnd) { pos = encEnd; break; }
+                out.push(a[pos] + a[pos + 1] * 256);
+                pos += 2;
+                break;
+            default:
+                length = a[pos++];
+                if (length & 0x80) {
+                    if (pos >= encEnd) break;
+                    correction = a[pos++];
+                    for (length = (length & 0x7F) + 2; length > 0 && out.length < limit; length--)
+                        out.push((((out.length < nameSize ? a[out.length] : 0) + correction) & 0xFF) + high * 256);
+                } else {
+                    for (length += 2; length > 0 && out.length < limit; length--)
+                        out.push(out.length < nameSize ? a[out.length] : 0);
+                }
+        }
+        flags = (flags << 2) & 0xFF;
+        flagBits -= 2;
+    }
+    return out;
+}
+
+// ------------------------------------------------------------- block walk
+
+// RAR 5 variable-length integer at `position`, read below `limit`:
+// { value, width } or null.
+function rarVint(position, limit) {
+    var value = 0, scale = 1, count = 0, b;
+    while (count < 10) {
+        if (position + count >= limit) return null;
+        b = File.u8(position + count);
+        count++;
+        if (count === 10 && (b & 0xFE) !== 0) return null;
+        value += (b & 0x7F) * scale;
+        if ((b & 0x80) === 0) return { value: value, width: count };
+        scale *= 128;
+    }
+    return null;
+}
+
+// One block at `offset` (xx_rar_parse_block without the CRC check), or null.
+function rarBlock(version, offset, total, noData) {
+    var type, flags, headerSize, dataSize = 0, size, position, headerEnd, v, block, fileSize = File.size();
+    if (total > fileSize) total = fileSize;
+    if (offset < 0 || total - offset < 7) return null;
+    if (version === 4) {
+        type = File.u8(offset + 2);
+        flags = File.u16(offset + 3);
+        headerSize = File.u16(offset + 5);
+        if (headerSize < 7 || headerSize > total - offset) return null;
+        if (flags & 0x8000) {
+            if (headerSize < 11) return null;
+            dataSize = File.u32(offset + 7);
+        }
+        if ((type === 0x74 || type === 0x7A) && (flags & 0x0100)) {
+            if (headerSize < 40) return null;
+            dataSize += File.u32(offset + 32) * 0x100000000;
+        }
+        if (!noData && dataSize > total - offset - headerSize) return null;
+        return { version: 4, offset: offset, headerSize: headerSize, type: type, flags: flags, data: offset + headerSize, dataSize: dataSize };
+    }
+    position = offset + 4;
+    v = rarVint(position, total);
+    if (!v || v.width > 3 || v.value === 0 || v.value > 2 * 1024 * 1024) return null;
+    size = v;
+    position += v.width;
+    headerEnd = position + size.value;
+    if (headerEnd > total) return null;
+    block = { version: 5, offset: offset, sizeField: size, extraRel: -1, dataRel: -1, extraSize: 0, dataSize: 0 };
+    block.typeRel = position - offset;
+    if (!(v = rarVint(position, headerEnd))) return null;
+    block.typeField = v;
+    block.type = v.value;
+    position += v.width;
+    block.flagsRel = position - offset;
+    if (!(v = rarVint(position, headerEnd))) return null;
+    block.flagsField = v;
+    block.flags = v.value;
+    position += v.width;
+    if (block.flags % 2 === 1) {
+        block.extraRel = position - offset;
+        if (!(v = rarVint(position, headerEnd))) return null;
+        block.extraField = v;
+        block.extraSize = v.value;
+        position += v.width;
+    }
+    if (Math.floor(block.flags / 2) % 2 === 1) {
+        block.dataRel = position - offset;
+        if (!(v = rarVint(position, headerEnd))) return null;
+        block.dataField = v;
+        block.dataSize = v.value;
+        position += v.width;
+    }
+    if (block.extraSize > headerEnd - position || (!noData && block.dataSize > total - headerEnd)) return null;
+    block.bodyRel = position - offset;
+    block.headerSize = headerEnd - offset;
+    block.data = headerEnd;
+    return block;
+}
+
+function blockName(block) {
+    if (block.version === 4) {
+        switch (block.type) {
+            case 0x73: return "MAIN_HEADER";
+            case 0x74: return "FILE_HEADER";
+            case 0x75: return "COMMENT_HEADER";
+            case 0x76: return "AV_HEADER";
+            case 0x77: return "SUB_HEADER";
+            case 0x78: return "PROTECT_HEADER";
+            case 0x79: return "SIGN_HEADER";
+            case 0x7A: return "SERVICE_HEADER";
+            case 0x7B: return "END_HEADER";
+            default: return "OTHER_HEADER";
+        }
+    }
+    switch (block.type) {
+        case 1: return "MAIN_HEADER";
+        case 2: return "FILE_HEADER";
+        case 3: return "SERVICE_HEADER";
+        case 4: return "ENCRYPTION_HEADER";
+        case 5: return "END_HEADER";
+        default: return "OTHER_HEADER";
+    }
+}
+
+// ------------------------------------------------------------- field builder
+//
+// A cursor over one header: fields are appended at `pos` while they fit below `limit`
+// (both relative to the structure start `base`). The first field that does not fit clears
+// `ok`; nothing is added after that.
+
+function builder(base, limit) { return { base: base, limit: limit, pos: 0, ok: true, fields: [] }; }
+
+function bFits(b, size) {
+    if (b.ok && size > 0 && b.pos + size <= b.limit) return true;
+    b.ok = false;
+    return false;
+}
+
+function bPush(b, f) {
+    if (!bFits(b, f.size)) return null;
+    f.offset = b.pos;
+    b.pos += f.size;
+    b.fields.push(f);
+    return f;
+}
+
+// Fixed-width little-endian integer; returns its value (0 when it does not fit).
+function bInt(b, name, width, role, comment) {
+    var o = b.base + b.pos, f, value;
+    if (!bFits(b, width)) return 0;
+    value = width === 1 ? File.u8(o) : (width === 2 ? File.u16(o) : (width === 8 ? File.u64(o) : File.u32(o)));
+    f = field(name, "uint" + (width * 8), width, role);
+    if (typeof comment === "function") comment = comment(value);
+    if (comment !== undefined) f.comment = comment;
+    bPush(b, f);
+    return value;
+}
+
+function bBytes(b, name, size, role, comment) {
+    var f = field(name, "uint8[" + size + "]", size, role);
+    if (comment !== undefined) f.comment = comment;
+    return bPush(b, f);
+}
+
+function bText(b, name, size, comment) {
+    var f;
+    if (!bFits(b, size)) return null;
+    f = textField(name, b.base, b.pos, size);
+    if (comment !== undefined) f.comment = comment;
+    return bPush(b, f);
+}
+
+// What is left below the limit, as one blob.
+function bRest(b, name, comment) {
+    if (b.ok && b.pos < b.limit) bBytes(b, name, b.limit - b.pos, NONE, comment);
+}
+
+function vintDisplay(value, role, rel, width) {
+    return function (raw, ds) {
+        if (value > 9007199254740991) {
+            if (!ds || rel < 0 || width < 1 || width > 10 || rel + width > ds.totalSize || !File.valid(ds.offset + rel, width)) return undefined;
+            return uint64EncodedText(File.bytes(ds.offset + rel, width), 7);
+        }
+        return (role & (ID | FLAGS | CHECKSUM)) ? Util.hex(value) : "" + value;
+    };
+}
+
+// A RAR 5 header integer: raw bytes as stored, value as decoded. A size
+// carries no byte-count comment.
+function vintField(name, rel, width, role, value, comment) {
+    var f = { name: name, type: "vint", offset: rel, size: width, role: role, endian: BE };
+    f.display = vintDisplay(value, role, rel, width);
+    if (value > 9007199254740991) comment = null;
+    else if (typeof comment === "function") comment = comment(value);
+    if (comment !== undefined) f.comment = comment;
+    else if (role & SIZE) f.comment = null;
+    return f;
+}
+
+// Appends a vint; returns its value, or -1 when it cannot be read.
+function bVint(b, name, role, comment) {
+    var v;
+    if (!b.ok) return -1;
+    v = rarVint(b.base + b.pos, b.base + b.limit);
+    if (!v) { b.ok = false; return -1; }
+    b.fields.push(vintField(name, b.pos, v.width, role === undefined ? NONE : role, v.value, comment));
+    b.pos += v.width;
+    return v.value;
+}
+
+function bDosTime(b, name) {
+    var f, value;
+    if (!bFits(b, 4)) return 0;
+    value = File.u32(b.base + b.pos);
+    f = field(name, "uint32", 4, TIMESTAMP, dosDateTimeComment(value));
+    f.display = dosDateTimeDisplay;
+    bPush(b, f);
+    return value;
+}
+
+function bUnixTime(b, name, comment) {
+    var f = field(name, "uint32", 4, TIMESTAMP, comment === undefined ? "Unix time (UTC)" : comment);
+    f.display = unixTimeDisplay;
+    return bPush(b, f);
+}
+
+function bFileTime(b, name, comment) {
+    var f, text;
+    if (!bFits(b, 8)) return null;
+    text = fileTimeText(b.base + b.pos);
+    f = field(name, "uint64", 8, TIMESTAMP, comment === undefined ? "Windows FILETIME (UTC)" : comment);
+    f.display = function () { return text; };
+    return bPush(b, f);
+}
+
+// ------------------------------------------------------------- RAR 1.5-4.x headers
+
+function rar4FlagsComment(type, flags, unpackVersion) {
+    var table = type === 0x73 ? RAR4_MAIN_FLAGS : (type === 0x74 || type === 0x7A ? RAR4_FILE_FLAGS : (type === 0x7B ? RAR4_END_FLAGS : [])),
+        out = [], text = flagText(flags, table, ""), dictionary;
+    if (text) out.push(text);
+    if (type === 0x7A && (flags & 0x0010)) out.push("belongs to the preceding file");
+    if (type === 0x74) {
+        if (flags & 0x0010) out.push("solid (uses the data of the preceding files)");
+        dictionary = (flags >> 5) & 7;
+        if (dictionary === 7) out.push("directory");
+        else if (unpackVersion >= 20) out.push("dictionary " + RAR4_DICTIONARIES[dictionary]);
+    }
+    text = flagText(flags, RAR4_COMMON_FLAGS, "");
+    if (text) out.push(text);
+    return out.length ? out.join(", ") : "no flags";
+}
+
+// HEAD_CRC, HEAD_TYPE, HEAD_FLAGS, HEAD_SIZE.
+function rar4Base(b, block, crcSize, unpackVersion) {
+    var crc = File.u16(b.base), comment, i, n, sizes = [crcSize, block.headerSize];
+    // A main header with an embedded comment is summed either without it (13 bytes) or as a whole.
+    for (i = 0; i < 2 && comment === undefined; i++) {
+        n = sizes[i];
+        if ((i === 0 || n !== crcSize) && n >= 7 && File.valid(b.base + 2, n - 2) && ((File.crc32(b.base + 2, n - 2) >>> 0) & 0xFFFF) === crc)
+            comment = "Valid: low 16 bits of the CRC-32 of header bytes 2.." + (n - 1);
+    }
+    bInt(b, "header_crc", 2, CHECKSUM, comment);
+    bInt(b, "header_type", 1, ID, RAR4_TYPES[block.type]);
+    bInt(b, "header_flags", 2, FLAGS, rar4FlagsComment(block.type, block.flags, unpackVersion));
+    bInt(b, "header_size", 2, SIZE);
+}
+
+function rarVersionComment(v) {
+    var text = "RAR " + Math.floor(v / 10) + "." + (v % 10);
+    if (v === 29) text += " (RAR 3.x-4.x)";
+    return text + " or later is needed to unpack";
+}
+
+// An old comment block embedded in a main or file header (RAR 1.5-2.x): a whole 0x75 block.
+function rar4EmbeddedComment(b, prefix) {
+    var o = b.base + b.pos, size;
+    if (!b.ok || b.limit - b.pos < 13 || File.u8(o + 2) !== 0x75) return;
+    size = File.u16(o + 5);
+    if (size < 13 || size > b.limit - b.pos) return;
+    bInt(b, prefix + "header_crc", 2, CHECKSUM);
+    bInt(b, prefix + "header_type", 1, ID, RAR4_TYPES[0x75]);
+    bInt(b, prefix + "header_flags", 2, FLAGS);
+    bInt(b, prefix + "header_size", 2, SIZE);
+    rar4CommentBody(b, prefix, size - 13);
+}
+
+function rar4CommentBody(b, prefix, dataSize) {
+    var method;
+    bInt(b, prefix + "unpacked_size", 2, SIZE);
+    bInt(b, prefix + "unpack_version", 1, NONE, rarVersionComment);
+    method = bInt(b, prefix + "method", 1, NONE, function (v) { return RAR4_METHODS[v]; });
+    bInt(b, prefix + "crc", 2, CHECKSUM, "CRC of the unpacked comment");
+    if (dataSize > 0) {
+        if (method === 0x30) bText(b, prefix + "text", dataSize, "Stored comment text");
+        else bBytes(b, prefix + "packed_data", dataSize, NONE, "Packed comment text");
+    }
+}
+
+function rar4MainFields(b, block) {
+    rar4Base(b, block, 13, 0);
+    bInt(b, "high_pos_av", 2, RESERVED, "High 16 bits of the authenticity information offset (reserved)");
+    bInt(b, "pos_av", 4, RESERVED, "Offset of the authenticity information (reserved)");
+    if (block.flags & 0x0200) bInt(b, "encrypt_version", 1, NONE, "Header encryption version");
+    if (block.flags & 0x0002) rar4EmbeddedComment(b, "comment_");
+    bRest(b, "extra");
+}
+
+function rar4ExtTime(b) {
+    var names = ["mtime", "ctime", "atime", "arctime"], flags, i, j, mode, count, parts = [], value, text, o, units;
+    if (!bFits(b, 2)) return;
+    flags = File.u16(b.base + b.pos);
+    for (i = 0; i < 4; i++) {
+        mode = (flags >> ((3 - i) * 4)) & 0xF;
+        if (mode & 8) parts.push(names[i] + ": " + ((mode & 4) ? "+1 s, " : "") + (mode & 3) + " fraction byte(s)");
+    }
+    bInt(b, "ext_time_flags", 2, FLAGS, parts.length ? parts.join("; ") : "no extended times");
+    for (i = 0; i < 4 && b.ok; i++) {
+        mode = (flags >> ((3 - i) * 4)) & 0xF;
+        if (!(mode & 8)) continue;
+        if (i > 0) bDosTime(b, names[i]);
+        count = mode & 3;
+        if (!count) continue;
+        if (!bFits(b, count)) return;
+        o = b.base + b.pos;
+        units = 0;
+        for (j = 0; j < count; j++) units += File.u8(o + j) * Math.pow(256, j + 3 - count);
+        text = "" + units;
+        while (text.length < 7) text = "0" + text;
+        value = ((mode & 4) ? "1." : "0.") + text;
+        bBytes(b, names[i] + "_fraction", count, NONE,
+            "+" + value + " s (high bytes of a 24-bit count of 100 ns units" + ((mode & 4) ? ", plus the odd second of flag bit 2)" : ")"));
+    }
+}
+
+// Name area of a file or service header: plain name, or name + NUL + packed Unicode form.
+function rar4Name(b, nameSize, flags) {
+    var a = [], zero = -1, i, units, text, f;
+    if (!bFits(b, nameSize)) return "";
+    if (nameSize > RAR_MAX_TEXT) { bBytes(b, "file_name", nameSize, STRING); return ""; }
+    File.read(b.base + b.pos, nameSize, a);
+    if (flags & 0x0200) for (i = 0; i < nameSize; i++) if (a[i] === 0) { zero = i; break; }
+    if (zero < 0) {
+        bText(b, "file_name", nameSize, (flags & 0x0200) && utf8Valid(a, 0, nameSize) ? "UTF-8 name" : undefined);
+        return bytesText(a, 0, nameSize);
+    }
+    if (zero > 0) bText(b, "file_name", zero, "8-bit name (the Unicode name follows)");
+    bInt(b, "file_name_terminator", 1, NONE);
+    if (zero + 1 < nameSize) {
+        units = rar4UnicodeName(a, zero, zero + 1, nameSize);
+        text = unitsUtf8(units);
+        f = field("file_name_unicode", "uint8[" + (nameSize - zero - 1) + "]", nameSize - zero - 1, STRING,
+            "Packed UTF-16 name (" + units.length + " code units)");
+        f.display = function () { return text; };
+        f.utf8 = true;
+        bPush(b, f);
+    }
+    return bytesText(a, 0, zero);
+}
+
+function rar4ServiceData(b, name, size) {
+    var a = [], i, units = [], text, f;
+    if (!bFits(b, size)) return;
+    if (name === "RR" && size >= 12 && File.bytes(b.base + b.pos, 8) === "Protect+") {
+        bText(b, "recovery_mark", 8);
+        bInt(b, "recovery_sectors", 4, COUNT, function (v) { return "512-byte recovery sectors: " + sizeText(v * 512); });
+        if (size >= 20) {
+            bInt(b, "total_blocks", 8, COUNT, "Protected 512-byte sectors");
+            if (size > 20) bBytes(b, "sub_data", size - 20);
+        } else {
+            if (size >= 16) bInt(b, "total_blocks", 4, COUNT, "Protected 512-byte sectors");
+            if (size > 16) bBytes(b, "sub_data", size - 16);
+        }
+        return;
+    }
+    if (name === "UOW" && size <= RAR_MAX_TEXT) {
+        File.read(b.base + b.pos, size, a);
+        for (i = 0; i < size; i++) if (a[i] === 0) break;
+        if (i > 0 && i < size - 1) {
+            bText(b, "owner_name", i);
+            bInt(b, "owner_terminator", 1, NONE);
+            bText(b, "group_name", size - i - 1);
+            return;
+        }
+    }
+    if (name === "STM" && size <= RAR_MAX_TEXT && size % 2 === 0) {
+        File.read(b.base + b.pos, size, a);
+        for (i = 0; i + 1 < size; i += 2) units.push(a[i] + a[i + 1] * 256);
+        text = unitsUtf8(units);
+        f = field("stream_name", "uint8[" + size + "]", size, STRING, "UTF-16LE stream name");
+        f.display = function () { return text; };
+        f.utf8 = true;
+        bPush(b, f);
+        return;
+    }
+    bBytes(b, "sub_data", size, NONE, "Service-specific data");
+}
+
+// File header (0x74) and service header (0x7A). Returns { name, method, host, attributes, unpackVersion }.
+function rar4FileFields(b, block) {
+    var service = block.type === 0x7A, flags = block.flags, info = { name: "" }, low, nameSize, rest, version;
+    version = File.valid(b.base + 24, 1) ? File.u8(b.base + 24) : 0;
+    rar4Base(b, block, block.headerSize, version);
+    low = bInt(b, "packed_size", 4, SIZE, (flags & 0x0100) ? "Low 32 bits" : undefined);
+    bInt(b, "unpacked_size", 4, SIZE, (flags & 0x0100) ? "Low 32 bits" : undefined);
+    info.host = bInt(b, "host_os", 1, NONE, function (v) { return RAR4_HOSTS[v]; });
+    bInt(b, service ? "data_crc" : "file_crc", 4, CHECKSUM,
+        (flags & 0x0002) ? "CRC-32 of the packed part in this volume" : "CRC-32 of the unpacked data");
+    bDosTime(b, "file_time");
+    info.unpackVersion = bInt(b, "unpack_version", 1, NONE, rarVersionComment);
+    info.method = bInt(b, "method", 1, NONE, function (v) { return RAR4_METHODS[v]; });
+    nameSize = bInt(b, "name_size", 2, SIZE);
+    if (service) {
+        info.attributes = bInt(b, "sub_flags", 4, FLAGS, function (v) {
+            return flagText(v, [[0x00000001, "Unicode (UTF-16LE) comment"], [0x80000000, "inherited"]], "no flags");
+        });
+    } else {
+        info.attributes = bInt(b, "attributes", 4, FLAGS, function (v) {
+            if (info.host === 3 || info.host === 5) return attributesComment(v, true);
+            return info.host <= 2 ? RAR4_HOSTS[info.host] + ": " + flagText(v, RAR_WINDOWS_ATTRS, "no attributes") : undefined;
+        });
+    }
+    if (flags & 0x0100) {
+        bInt(b, "high_packed_size", 4, SIZE, function (v) {
+            var size = v * 4294967296 + low;
+            return "High 32 bits: packed size " + (size > 9007199254740991 ? "about " : "") + size;
+        });
+        bInt(b, "high_unpacked_size", 4, SIZE, "High 32 bits of the unpacked size");
+    }
+    if (nameSize > 0) info.name = rar4Name(b, nameSize, flags);
+    if (service && info.name && b.fields.length) {
+        if (RAR4_SERVICES[info.name]) b.fields[b.fields.length - 1].comment = "Service: " + RAR4_SERVICES[info.name];
+    }
+    if (!service && (flags & 0x0008)) rar4EmbeddedComment(b, "comment_");
+    if (service && !(flags & 0x1000)) {
+        rest = b.limit - b.pos - ((flags & 0x0400) ? 8 : 0);
+        if (b.ok && rest > 0) rar4ServiceData(b, info.name, rest);
+    }
+    if (flags & 0x0400) bBytes(b, "salt", 8, NONE, "Encryption salt");
+    if (flags & 0x1000) rar4ExtTime(b);
+    bRest(b, "extra");
+    return info;
+}
+
+function rar4EndFields(b, block) {
+    rar4Base(b, block, block.headerSize, 0);
+    if (block.flags & 0x0002) bInt(b, "archive_data_crc", 4, CHECKSUM, "CRC-32 of the archive data before this block");
+    if (block.flags & 0x0008) bInt(b, "volume_number", 2, NONE, function (v) { return "Volume " + (v + 1) + " (numbered from 0)"; });
+    if (block.flags & 0x0004) bBytes(b, "reserved", b.limit - b.pos >= 7 ? 7 : b.limit - b.pos, RESERVED);
+    bRest(b, "extra");
+}
+
+function rar4OldSubFields(b, block) {
+    var type, n1, n2;
+    rar4Base(b, block, block.headerSize, 0);
+    bInt(b, "data_size", 4, SIZE);
+    type = bInt(b, "sub_type", 2, ID, function (v) { return RAR4_SUB_TYPES[v]; });
+    bInt(b, "level", 1, RESERVED);
+    if (type === 0x100 || type === 0x103 || type === 0x104 || type === 0x105) {
+        bInt(b, "unpacked_size", 4, SIZE);
+        bInt(b, "unpack_version", 1, NONE, rarVersionComment);
+        bInt(b, "method", 1, NONE, function (v) { return RAR4_METHODS[v]; });
+        bInt(b, type === 0x105 ? "stream_crc" : "data_crc", 4, CHECKSUM);
+        if (type === 0x105) {
+            n1 = bInt(b, "stream_name_size", 2, SIZE);
+            if (n1 > 0) bText(b, "stream_name", n1);
+        }
+    } else if (type === 0x101) {
+        n1 = bInt(b, "owner_name_size", 2, SIZE);
+        n2 = bInt(b, "group_name_size", 2, SIZE);
+        if (n1 > 0) bText(b, "owner_name", n1);
+        if (n2 > 0) bText(b, "group_name", n2);
+    } else if (type === 0x102) {
+        bText(b, "file_type", 4);
+        bText(b, "file_creator", 4);
+    }
+    bRest(b, "extra");
+}
+
+function rar4OtherFields(b, block) {
+    var n1, n2;
+    rar4Base(b, block, block.headerSize, 0);
+    switch (block.type) {
+        case 0x75:
+            rar4CommentBody(b, "", b.limit - 13);
+            break;
+        case 0x76:
+            bInt(b, "unpack_version", 1, NONE, rarVersionComment);
+            bInt(b, "method", 1, NONE, function (v) { return RAR4_METHODS[v]; });
+            bInt(b, "av_version", 1);
+            bInt(b, "av_info_crc", 4, CHECKSUM);
+            bRest(b, "av_info", "Packed authenticity information");
+            return;
+        case 0x78:
+            bInt(b, "data_size", 4, SIZE);
+            bInt(b, "version", 1);
+            bInt(b, "recovery_sectors", 2, COUNT, function (v) { return "512-byte recovery sectors: " + sizeText(v * 512); });
+            bInt(b, "total_blocks", 4, COUNT, "Protected 512-byte sectors");
+            bText(b, "mark", 8);
+            break;
+        case 0x79:
+            bDosTime(b, "creation_time");
+            n1 = bInt(b, "archive_name_size", 2, SIZE);
+            n2 = bInt(b, "user_name_size", 2, SIZE);
+            if (n1 > 0 && n1 + n2 <= b.limit - b.pos) {
+                bText(b, "archive_name", n1);
+                if (n2 > 0) bText(b, "user_name", n2);
+            }
+            break;
+        default:
+            if (block.flags & 0x8000) bInt(b, "add_size", 4, SIZE);
+    }
+    bRest(b, "extra");
+}
+
+function rar4Fields(ds, block) {
+    var b = builder(ds.offset, block.headerSize < ds.totalSize ? block.headerSize : ds.totalSize);
+    switch (block.type) {
+        case 0x73: rar4MainFields(b, block); break;
+        case 0x74:
+        case 0x7A:
+            if (b.limit < 32) rar4Base(b, block, 0, 0);
+            else rar4FileFields(b, block);
+            break;
+        case 0x77: rar4OldSubFields(b, block); break;
+        case 0x7B: rar4EndFields(b, block); break;
+        default: rar4OtherFields(b, block);
+    }
+    // Whatever a truncated or unknown layout left over.
+    b.ok = true;
+    bRest(b, "extra");
+    return b.fields;
+}
+
+// ------------------------------------------------------------- RAR 5 headers
+
+function rar5CompressionComment(v) {
+    var version = v & 0x3F, method = (v >> 7) & 7, out = [], dictionary, fraction;
+    out.push("algorithm version " + version + (version === 0 ? " (RAR 5.0)" : (version === 1 ? " (RAR 7.0)" : "")));
+    out.push("method " + method + (method < RAR5_METHODS.length ? " (" + RAR5_METHODS[method] + ")" : ""));
+    if (version === 0) {
+        dictionary = 131072 * Math.pow(2, (v >> 10) & 15);
+        out.push("dictionary " + sizeText(dictionary));
+    } else if (version === 1) {
+        dictionary = 131072 * Math.pow(2, (v >> 10) & 31);
+        fraction = (v >> 15) & 31;
+        dictionary += dictionary / 32 * fraction;
+        out.push("dictionary " + sizeText(dictionary));
+        if (v & 0x100000) out.push("RAR 5.0 compatible data");
+    }
+    if (v & 0x40) out.push("solid (continues the dictionary of the preceding file)");
+    return out.join(", ");
+}
+
+// File encryption record body, and the archive encryption header body.
+function rar5Encryption(b, prefix, fileRecord) {
+    var flags;
+    bVint(b, prefix + "encryption_version", NONE, function (v) { return v === 0 ? "AES-256" : undefined; });
+    flags = bVint(b, prefix + "encryption_flags", FLAGS, function (v) { return flagText(v, RAR5_ENCRYPTION_FLAGS, "no flags"); });
+    bInt(b, prefix + "kdf_count", 1, NONE, function (v) { return v <= 24 ? "PBKDF2-HMAC-SHA256 iterations: 2^" + v + " = " + Math.pow(2, v) : "log2 of the PBKDF2 iterations"; });
+    bBytes(b, prefix + "salt", 16, NONE, "Key derivation salt");
+    if (fileRecord) bBytes(b, prefix + "iv", 16, NONE, "AES-256-CBC initialization vector");
+    if (flags >= 0 && (flags & 1)) {
+        bBytes(b, prefix + "check_value", 8, NONE, "Password check value");
+        bBytes(b, prefix + "check_sum", 4, CHECKSUM, "First 4 bytes of the SHA-256 of the check value");
+    }
+}
+
+// One extra record body (after its type field) of a main header.
+function rar5MainRecord(b, prefix, type, block) {
+    var flags, n;
+    if (type === 1) {
+        flags = bVint(b, prefix + "flags", FLAGS, function (v) { return flagText(v, RAR5_LOCATOR_FLAGS, "no flags"); });
+        if (flags < 0) return;
+        if (flags & 1) bVint(b, prefix + "quick_open_offset", NONE, function (v) {
+            return v ? "From the main header start: quick open header at file offset " + Util.hex(block.offset + v) : "Not set";
+        });
+        if (flags & 2) bVint(b, prefix + "recovery_offset", NONE, function (v) {
+            return v ? "From the main header start: recovery record header at file offset " + Util.hex(block.offset + v) : "Not set";
+        });
+    } else if (type === 2) {
+        flags = bVint(b, prefix + "flags", FLAGS, function (v) { return flagText(v, RAR5_METADATA_FLAGS, "no flags"); });
+        if (flags < 0) return;
+        if (flags & 1) {
+            n = bVint(b, prefix + "name_size", SIZE);
+            if (n > 0) bText(b, prefix + "name", n, "Original archive name");
+        }
+        if (flags & 2) {
+            if ((flags & 4) && (flags & 8)) bBytes(b, prefix + "creation_time", 8, TIMESTAMP, "Unix time in nanoseconds");
+            else if (flags & 4) bUnixTime(b, prefix + "creation_time");
+            else bFileTime(b, prefix + "creation_time");
+        }
+    }
+}
+
+// One extra record body (after its type field) of a file or service header.
+function rar5FileRecord(b, prefix, type, info) {
+    var flags, n, names = ["mtime", "ctime", "atime"], i;
+    switch (type) {
+        case 1:
+            info.encrypted = true;
+            rar5Encryption(b, prefix, true);
+            break;
+        case 2:
+            n = bVint(b, prefix + "hash_type", ID, function (v) { return v === 0 ? "BLAKE2sp" : undefined; });
+            if (n === 0) bBytes(b, prefix + "hash", 32, CHECKSUM, "BLAKE2sp digest of the unpacked data");
+            break;
+        case 3:
+            flags = bVint(b, prefix + "flags", FLAGS, function (v) { return flagText(v, RAR5_TIME_FLAGS, "no flags"); });
+            if (flags < 0) return;
+            for (i = 0; i < 3; i++) {
+                if (!(flags & (2 << i))) continue;
+                if (flags & 1) bUnixTime(b, prefix + names[i]);
+                else bFileTime(b, prefix + names[i]);
+            }
+            if ((flags & 1) && (flags & 0x10)) {
+                for (i = 0; i < 3; i++) if (flags & (2 << i)) bInt(b, prefix + names[i] + "_nanoseconds", 4, NONE, "Nanoseconds added to " + names[i]);
+            }
+            break;
+        case 4:
+            bVint(b, prefix + "flags", FLAGS);
+            bVint(b, prefix + "version", NONE, "File version number");
+            break;
+        case 5:
+            bVint(b, prefix + "redirection_type", ID, function (v) { return RAR5_REDIRECTIONS[v]; });
+            bVint(b, prefix + "flags", FLAGS, function (v) { return flagText(v, [[1, "the target is a directory"]], "no flags"); });
+            n = bVint(b, prefix + "target_size", SIZE);
+            if (n > 0) bText(b, prefix + "target", n, "Link target");
+            break;
+        case 6:
+            flags = bVint(b, prefix + "flags", FLAGS, function (v) { return flagText(v, RAR5_OWNER_FLAGS, "no flags"); });
+            if (flags < 0) return;
+            if (flags & 1) {
+                n = bVint(b, prefix + "user_name_size", SIZE);
+                if (n > 0) bText(b, prefix + "user_name", n);
+            }
+            if (flags & 2) {
+                n = bVint(b, prefix + "group_name_size", SIZE);
+                if (n > 0) bText(b, prefix + "group_name", n);
+            }
+            if (flags & 4) bVint(b, prefix + "user_id", ID);
+            if (flags & 8) bVint(b, prefix + "group_id", ID);
+            break;
+    }
+}
+
+// The extra area: records of { size, type, data } up to the header end.
+function rar5Extra(b, block, info) {
+    var count = 0, size, type, end, saved, prefix, names = block.type === 1 ? RAR5_MAIN_EXTRA : RAR5_FILE_EXTRA;
+    while (b.ok && b.pos < b.limit && count < RAR_MAX_EXTRA_RECORDS) {
+        prefix = "[" + count + "] ";
+        saved = b.limit;
+        size = bVint(b, prefix + "size", SIZE);
+        if (size < 0) break;
+        end = b.pos + size;
+        if (size === 0 || end > saved) break;
+        b.limit = end;
+        type = bVint(b, prefix + "type", ID, function (v) { return names[v]; });
+        if (type >= 0) {
+            if (block.type === 1) rar5MainRecord(b, prefix, type, block);
+            else if (block.type === 2 || block.type === 3) rar5FileRecord(b, prefix, type, info);
+        }
+        if (!b.ok) { b.ok = true; if (b.pos > end) b.pos = end; }
+        bRest(b, prefix + "data");
+        b.limit = saved;
+        b.pos = end;
+        count++;
+    }
+    b.ok = true;
+    bRest(b, "extra_area");
+}
+
+// All fields of a RAR 5 header at ds.offset. Returns { fields, name, method, encrypted, ... }.
+function rar5Parse(ds, block, limit) {
+    var b = builder(ds.offset, limit), info = { fields: b.fields, name: "", method: -1, encrypted: false, stored: false },
+        crc, computed, flags, n, host = -1, attributesField, unixMtime;
+    if (limit < block.bodyRel) return info;
+    crc = File.u32(ds.offset);
+    computed = File.crc32(ds.offset + 4, block.headerSize - 4) >>> 0;
+    b.fields.push({ name: "header_crc", type: "uint32", offset: 0, size: 4, role: CHECKSUM,
+        display: function (value) { return Util.hex(value, 8); },
+        comment: computed === crc ? "Valid: CRC-32 of the header from header_size on" : "Mismatch: computed " + Util.hex(computed, 8) });
+    b.fields.push(vintField("header_size", 4, block.sizeField.width, SIZE, block.sizeField.value, "Bytes after this field (header type to the end of the extra area)"));
+    b.fields.push(vintField("header_type", block.typeRel, block.typeField.width, ID, block.type, RAR5_TYPES[block.type]));
+    b.fields.push(vintField("header_flags", block.flagsRel, block.flagsField.width, FLAGS, block.flags, flagText(block.flags, RAR5_HEADER_FLAGS, "no flags")));
+    if (block.extraRel >= 0) b.fields.push(vintField("extra_area_size", block.extraRel, block.extraField.width, SIZE, block.extraSize));
+    if (block.dataRel >= 0) b.fields.push(vintField("data_size", block.dataRel, block.dataField.width, SIZE, block.dataSize,
+        block.type === 2 || block.type === 3 ? "Packed size" : undefined));
+    b.pos = block.bodyRel;
+    // The type fields end where the extra area starts.
+    b.limit = block.headerSize - block.extraSize < limit ? block.headerSize - block.extraSize : limit;
+    switch (block.type) {
+        case 1:
+            flags = bVint(b, "archive_flags", FLAGS, function (v) { return flagText(v, RAR5_ARCHIVE_FLAGS, "no flags"); });
+            if (flags >= 0 && (flags & 2)) bVint(b, "volume_number", NONE, function (v) { return "Volume " + (v + 1) + " (the first volume has no field)"; });
+            break;
+        case 2:
+        case 3:
+            flags = bVint(b, "file_flags", FLAGS, function (v) { return flagText(v, RAR5_FILE_FLAGS, "no flags"); });
+            if (flags < 0) break;
+            bVint(b, "unpacked_size", SIZE, (flags & 8) ? "Unknown (flag 0x0008)" : undefined);
+            bVint(b, "attributes", FLAGS);
+            attributesField = b.ok ? b.fields[b.fields.length - 1] : null;
+            if (flags & 2) bUnixTime(b, "mtime");
+            if (flags & 4) bInt(b, "data_crc", 4, CHECKSUM, "CRC-32 of the unpacked data");
+            n = bVint(b, "compression_info", FLAGS, rar5CompressionComment);
+            if (n >= 0) { info.method = (n >> 7) & 7; info.stored = info.method === 0; }
+            host = bVint(b, "host_os", NONE, function (v) { return RAR5_HOSTS[v]; });
+            if (attributesField && block.type === 2 && (host === 0 || host === 1)) {
+                unixMtime = File.valid(ds.offset + attributesField.offset, attributesField.size) ?
+                    rarVint(ds.offset + attributesField.offset, ds.offset + attributesField.offset + attributesField.size) : null;
+                if (unixMtime && unixMtime.value <= 9007199254740991) attributesField.comment = attributesComment(unixMtime.value, host === 1);
+            }
+            n = bVint(b, "name_size", SIZE);
+            if (n > 0 && bFits(b, n)) {
+                if (n <= 64) info.name = File.bytes(ds.offset + b.pos, n);
+                bText(b, "name", n, block.type === 3 && RAR5_SERVICES[info.name] ? "Service: " + RAR5_SERVICES[info.name] : undefined);
+            }
+            break;
+        case 4:
+            rar5Encryption(b, "", false);
+            break;
+        case 5:
+            bVint(b, "end_flags", FLAGS, function (v) { return flagText(v, [[1, "not the last volume"]], "last volume"); });
+            break;
+    }
+    b.ok = true;
+    bRest(b, "unparsed");
+    b.limit = limit < block.headerSize ? limit : block.headerSize;
+    if (block.extraSize > 0 && b.pos === block.headerSize - block.extraSize) rar5Extra(b, block, info);
+    return info;
+}
+
+function headerFields(ds) {
+    var version = rarArchive().version, block;
+    if (version !== 4 && version !== 5) return undefined;
+    if (!File.valid(ds.offset, 7)) return undefined;
+    block = rarBlock(version, ds.offset, File.size());
+    if (!block) return undefined;
+    if (version === 4) return rar4Fields(ds, block);
+    return rar5Parse(ds, block, ds.totalSize).fields;
+}
+
+// ------------------------------------------------------------- data structures
+
+function commentDataFields(ds) {
+    var n = ds.totalSize, a = [], text = n;
+    if (n <= 0 || !File.valid(ds.offset, n)) return undefined;
+    // RAR 5 comments end with a NUL that is not part of the text.
+    if (n <= RAR_MAX_TEXT) {
+        File.read(ds.offset, n, a);
+        while (text > 0 && a[text - 1] === 0) text--;
+    }
+    if (text === n || text === 0) return [textField("text", ds.offset, 0, n)];
+    return [textField("text", ds.offset, 0, text), { name: "terminator", type: "uint8[" + (n - text) + "]", offset: text, size: n - text, role: NONE }];
+}
+
+function linkTargetFields(ds) {
+    if (ds.totalSize <= 0 || !File.valid(ds.offset, ds.totalSize)) return undefined;
+    return [textField("target", ds.offset, 0, ds.totalSize)];
+}
+
+// Quick open records in [offset, offset + size): { rel, size, flags, back, dataRel, dataSize } each
+// (vint parts as { value, width }), or null when the area is not a clean record list.
+function quickOpenRecords(offset, size) {
+    var out = [], pos = offset, end = offset + size, v, record, bodyEnd;
+    while (pos < end) {
+        if (out.length >= RAR_MAX_QO_RECORDS || end - pos < 8) return null;
+        record = { rel: pos - offset };
+        if (!(v = rarVint(pos + 4, end)) || v.width > 3) return null;
+        record.size = v;
+        bodyEnd = pos + 4 + v.width + v.value;
+        if (v.value < 3 || bodyEnd > end) return null;
+        pos += 4 + v.width;
+        if (!(v = rarVint(pos, bodyEnd))) return null;
+        record.flags = v;
+        pos += v.width;
+        if (!(v = rarVint(pos, bodyEnd))) return null;
+        record.back = v;
+        pos += v.width;
+        if (!(v = rarVint(pos, bodyEnd))) return null;
+        record.dataSizeField = v;
+        pos += v.width;
+        if (v.value !== bodyEnd - pos) return null;
+        record.dataRel = pos - offset;
+        record.dataSize = v.value;
+        out.push(record);
+        pos = bodyEnd;
+    }
+    return out.length ? out : null;
+}
+
+// Offset of the RAR 5 block whose data area starts at `data`, or -1.
+function rar5BlockOfData(data) {
+    var archive = rarArchive(), total = File.size(), offset, block, guard = 0;
+    if (archive.version !== 5) return -1;
+    offset = archive.firstHeader;
+    while (offset < data && guard++ < 262144) {
+        block = rarBlock(5, offset, total);
+        if (!block) return -1;
+        if (block.data === data) return offset;
+        offset = block.data + block.dataSize;
+    }
+    return -1;
+}
+
+// specHandle of QUICK_OPEN_DATA.
+function quickOpenRows(ds) {
+    var o = ds.offset, n = ds.totalSize, records, rows = [], i, r, p, at, crc, computed, header, cached, info, what, target, row;
+    if (n <= 0 || !File.valid(o, n)) return undefined;
+    records = quickOpenRecords(o, n);
+    if (!records) return undefined;
+    header = rar5BlockOfData(o);
+    for (i = 0; i < records.length; i++) {
+        r = records[i];
+        p = "[" + i + "] ";
+        at = r.rel;
+        crc = File.u32(o + at);
+        computed = File.crc32(o + at + 4, r.size.width + r.size.value) >>> 0;
+        rows.push({ name: p + "crc32", type: "uint32", offset: at, size: 4, role: CHECKSUM, value: Util.hex(crc, 8),
+            comment: computed === crc ? "Valid: CRC-32 of the record from size on" : "Mismatch: computed " + Util.hex(computed, 8) });
+        at += 4;
+        rows.push({ name: p + "size", type: "vint", offset: at, size: r.size.width, role: SIZE, value: r.size.value });
+        at += r.size.width;
+        rows.push({ name: p + "flags", type: "vint", offset: at, size: r.flags.width, role: FLAGS,
+            value: r.flags.value > 9007199254740991 ? uint64EncodedText(File.bytes(o + at, r.flags.width), 7) : Util.hex(r.flags.value) });
+        at += r.flags.width;
+        target = header >= 0 && r.back.value <= header ? header - r.back.value : -1;
+        rows.push({ name: p + "offset", type: "vint", offset: at, size: r.back.width, role: OFFSET,
+            value: r.back.value > 9007199254740991 ? uint64EncodedText(File.bytes(o + at, r.back.width), 7) : r.back.value,
+            comment: r.back.value > 9007199254740991 ? undefined :
+                "Back from the quick open header" + (target >= 0 ? ": the cached header is at file offset " + Util.hex(target) : "") });
+        at += r.back.width;
+        rows.push({ name: p + "data_size", type: "vint", offset: at, size: r.dataSizeField.width, role: SIZE, value: r.dataSize });
+        if (r.dataSize > 0) {
+            what = "Copy of a header";
+            cached = r.dataSize >= 7 ? rarBlock(5, o + r.dataRel, o + r.dataRel + r.dataSize) : null;
+            // A cached header keeps its data_size, so the block is measured without its data.
+            if (!cached && r.dataSize >= 7) cached = quickOpenCached(o + r.dataRel, r.dataSize);
+            info = null;
+            if (cached) {
+                what = "Copy of " + blockName(cached);
+                if (cached.type === 2 || cached.type === 3) {
+                    info = rar5Parse({ offset: o + r.dataRel }, cached, cached.headerSize < r.dataSize ? cached.headerSize : r.dataSize);
+                    if (info.name) what += " \"" + info.name + "\"";
+                }
+            }
+            row = { name: p + "data", type: "uint8[" + r.dataSize + "]", offset: r.dataRel, size: r.dataSize, role: NONE,
+                value: what };
+            if (!info || !info.name || utf8ValidStr(info.name)) row.utf8 = true;
+            rows.push(row);
+        }
+    }
+    return rows;
+}
+
+// A header copy inside the quick open data: parsed within [offset, offset + size) ignoring data_size.
+function quickOpenCached(offset, size) {
+    var block = rarBlock(5, offset, offset + size, true);
+    return block && block.headerSize <= size ? block : null;
+}
+
+// ------------------------------------------------------------- scan
+
+// Name of the data area of a block, by what the header says about it.
+function rarDataName(block) {
+    var o = block.offset, flags, nameSize, name, info, attributes;
+    if (block.version === 4) {
+        if (block.type === 0x78) return "RECOVERY_RECORD";
+        if ((block.type !== 0x74 && block.type !== 0x7A) || block.headerSize < 32) return "DATA";
+        flags = block.flags;
+        nameSize = File.u16(o + 26);
+        if (block.type === 0x7A) {
+            if (nameSize < 2 || nameSize > 3 || 32 + ((flags & 0x0100) ? 8 : 0) + nameSize > block.headerSize) return "DATA";
+            name = File.bytes(o + 32 + ((flags & 0x0100) ? 8 : 0), nameSize);
+            if (name === "RR") return "RECOVERY_RECORD";
+            if (name === "CMT" && File.u8(o + 25) === 0x30 && !(flags & 0x0007) && !(File.u32(o + 28) & 1) &&
+                block.dataSize <= RAR_MAX_TEXT) return "COMMENT_DATA";
+            return "DATA";
+        }
+        attributes = File.u32(o + 28);
+        if (File.u8(o + 15) === 3 && (attributes & 0xF000) === 0xA000 && File.u8(o + 25) === 0x30 && !(flags & 0x0007) &&
+            block.dataSize <= RAR_MAX_TEXT && block.dataSize === File.u32(o + 11)) return "LINK_TARGET";
+        return "DATA";
+    }
+    if (block.type !== 3 || block.flags & 0x18) return "DATA";
+    info = rar5Parse({ offset: o }, block, block.headerSize);
+    if (info.name === "RR") return "RECOVERY_RECORD";
+    if (info.encrypted || !info.stored) return "DATA";
+    if (info.name === "CMT" && block.dataSize <= RAR_MAX_TEXT) return "COMMENT_DATA";
+    if (info.name === "QO" && quickOpenRecords(block.data, block.dataSize)) return "QUICK_OPEN_DATA";
+    return "DATA";
+}
+
+function scan() {
+    var archive = rarArchive(), end = Format.size(), total = File.size(), offset, block, name, encrypted, dataName, blocks = 0;
+    if (archive.version !== 4 && archive.version !== 5) return false;
+    if (!File.valid(archive.signature, archive.version === 4 ? 7 : 8)) return false;
+    if (end < 0 || end > total) end = total;
+    if (archive.signature > 0) Structs.raw(0, archive.signature);
+    Structs.add("SIGNATURE", archive.signature, archive.version === 4 ? 7 : 8);
+    offset = archive.firstHeader;
+    while (offset < end) {
+        if (Structs.count() >= 262144 - 4096) {
+            if (File.valid(offset, total - offset)) Structs.raw(offset, total - offset);
+            return;
+        }
+        block = rarBlock(archive.version, offset, end);
+        if (!block) {
+            if (blocks === 0) return false;
+            Structs.raw(offset, end - offset);
+            break;
+        }
+        blocks++;
+        name = blockName(block);
+        Structs.add(name, block.offset, block.headerSize, name === "END_HEADER" ? FOOTER : STRUCT);
+        if (block.dataSize > 0) {
+            dataName = rarDataName(block);
+            Structs.add(dataName, block.data, block.dataSize, dataName === "QUICK_OPEN_DATA" ? SPEC : (dataName === "DATA" || dataName === "RECOVERY_RECORD" ? RAW : STRUCT));
+        }
+        encrypted = block.version === 4 ? block.type === 0x73 && (block.flags & 0x0080) !== 0 : block.type === 4;
+        offset = block.data + block.dataSize;
+        if (encrypted) {
+            if (offset < end) Structs.raw(offset, end - offset);
+            break;
+        }
+        if (name === "END_HEADER") break;
+    }
+}

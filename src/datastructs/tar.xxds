@@ -1,0 +1,789 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// TAR: 512-byte headers, each followed by its data and the padding to a whole
+// block, then the end-of-archive zero blocks. The compressed wrappers
+// (TAR_GZ, NPM, TAR_BZ2, TAR_XZ, TAR_LZ4, TAR_ZSTD) report the structures of
+// the TAR they decode to: the host runs this script on that inner TAR.
+//
+// Header dialects (the layout of HEADER follows the dialect of each block):
+//   V7      no magic; everything after linkname is unused
+//   ustar   magic "ustar\0", version "00" (POSIX.1-1988); with 'x'/'g' members it is a pax archive
+//           (POSIX.1-2001): prefix[155]
+//   GNU     magic "ustar ", version " \0" (old GNU format): atime, ctime, multi-volume offset, four
+//           sparse map entries, isextended, realsize instead of the prefix
+//   star    "tar\0" at offset 508 (Schily tar): prefix[131], atime, ctime
+// Numbers are octal text; GNU tar and star store values that do not fit as base-256 binary (first
+// byte 0x80, or 0xFF for a negative value). The checksum is the sum of the header bytes with the
+// checksum field taken as eight spaces; historic Sun tars summed signed chars.
+//
+// Member data with a known layout is reported as its own structure instead of DATA:
+// pax extended headers ('x', 'g', Solaris 'X'), GNU long name/link blocks ('L', 'K'), GNU dump
+// directories ('D'), the extended sparse headers that follow an old-GNU sparse header ('S') and the
+// sparse map that starts the data of a GNU.sparse 1.0 pax member.
+//
+// The member chain is the reader's (GNU/PAX metadata headers, sparse files,
+// a cut stream's prefix):
+//
+//   Format.table("members") - one row per physical header, offsets from the format start
+//     header               the 512-byte header block
+//     data, dataSize       the stored data
+//     paddedSize           the data rounded up to whole blocks, as the reader measured it
+//
+//   Format.table("archive") - one row
+//     endMarker, end       the end-of-archive zero blocks run from endMarker to end
+//
+// When the reader publishes no tables, the script walks the chain itself (checksum-validated
+// headers, then the zero blocks).
+
+function fileTypes() { return ["TAR", "TAR_BZ2", "TAR_GZ", "NPM", "TAR_LZ4", "TAR_XZ", "TAR_ZSTD"]; }
+
+var TAR_BLOCK = 512;
+var TAR_MAX_MEMBERS = 200000;       // own walk
+var TAR_MAX_OCCURRENCES = 262144 - 4096;
+var TAR_MAX_TEXT = 1024 * 1024;     // bytes of a pax header / sparse map / dump directory that are decoded
+var TAR_MAX_ROWS = 2048;            // rows of one SPEC structure
+var TAR_MAX_VALUE = 512;            // displayed bytes of one pax value
+var TAR_SPARSE_EXT_ENTRIES = 21;    // entries of one extended sparse header block
+
+// typeflag (by character code): [name, meaning]
+var TAR_TYPEFLAGS = {
+    0: ["AREGTYPE", "regular file (pre-POSIX, NUL)"], 48: ["REGTYPE", "regular file"], 49: ["LNKTYPE", "hard link"],
+    50: ["SYMTYPE", "symbolic link"], 51: ["CHRTYPE", "character device"], 52: ["BLKTYPE", "block device"],
+    53: ["DIRTYPE", "directory"], 54: ["FIFOTYPE", "FIFO"], 55: ["CONTTYPE", "contiguous file"],
+    120: ["XHDTYPE", "pax extended header for the next member"], 103: ["XGLTYPE", "pax global extended header"],
+    76: ["GNUTYPE_LONGNAME", "the data is the name of the next member"],
+    75: ["GNUTYPE_LONGLINK", "the data is the link target of the next member"],
+    83: ["GNUTYPE_SPARSE", "sparse file (old GNU format)"], 68: ["GNUTYPE_DUMPDIR", "directory with its incremental dump list"],
+    77: ["GNUTYPE_MULTIVOL", "continuation of a file from the previous volume"], 86: ["GNUTYPE_VOLHDR", "volume label"],
+    78: ["GNUTYPE_NAMES", "old GNU long-name list (obsolete)"], 65: ["SOLARIS_ACL", "Solaris ACL"],
+    69: ["SOLARIS_XATTR", "Solaris extended attribute file"], 73: ["STAR_INODE", "star inode metadata only"],
+    88: ["SOLARIS_XHDR", "Solaris / POSIX.1-2001 draft extended header"] };
+
+// Type character of `tar -tv` for a typeflag.
+var TAR_TYPE_CHARS = { 0: "-", 48: "-", 49: "h", 50: "l", 51: "c", 52: "b", 53: "d", 54: "p", 55: "C", 83: "-", 68: "d",
+    77: "M", 86: "V" };
+
+var TAR_PAX_KEYS = { path: "file name", linkpath: "link target", size: "file size", uid: "user id", gid: "group id",
+    uname: "user name", gname: "group name", mtime: "modification time", atime: "access time", ctime: "status change time",
+    charset: "character set of the file data", comment: "comment (ignored)", hdrcharset: "character set of the header values",
+    "GNU.sparse.major": "sparse format major version", "GNU.sparse.minor": "sparse format minor version",
+    "GNU.sparse.name": "real name of the sparse file", "GNU.sparse.realsize": "real size of the sparse file",
+    "GNU.sparse.size": "real size of the sparse file (sparse format 0.x)",
+    "GNU.sparse.numblocks": "number of sparse map entries (sparse format 0.x)",
+    "GNU.sparse.offset": "offset of a data block (sparse format 0.0)",
+    "GNU.sparse.numbytes": "size of a data block (sparse format 0.0)",
+    "GNU.sparse.map": "offset,size pairs of the data blocks (sparse format 0.1)",
+    "GNU.dumpdir": "incremental dump directory list", "GNU.volume.label": "volume label",
+    "GNU.volume.filename": "file continued on this volume", "GNU.volume.size": "bytes of that file still to come",
+    "GNU.volume.offset": "offset of this part in the file", "SCHILY.dev": "device number", "SCHILY.ino": "inode number",
+    "SCHILY.nlink": "link count", "SCHILY.devmajor": "device major", "SCHILY.devminor": "device minor",
+    "SCHILY.acl.access": "POSIX access ACL", "SCHILY.acl.default": "POSIX default ACL", "SCHILY.acl.ace": "NFSv4 ACL",
+    "SCHILY.fflags": "file flags", "SCHILY.filetype": "file type", "SCHILY.realsize": "real size of a sparse file",
+    "SCHILY.archtype": "archive type", "SCHILY.release": "star release", "SCHILY.volhdr.label": "volume label",
+    "LIBARCHIVE.creationtime": "creation time", "LIBARCHIVE.symlinktype": "symbolic link type (file or dir)",
+    "RHT.security.selinux": "SELinux context", "MSWINDOWS.rawsd": "Windows security descriptor (base64)",
+    "SUN.holesdata": "Solaris sparse map", "SUN.devmajor": "device major", "SUN.devminor": "device minor" };
+
+function structs() {
+    return [
+        { id: 1, name: "HEADER", fields: tarHeaderFields,
+            description: "One 512-byte header block: a member, or metadata for the member that follows." },
+        { id: 2, name: "DATA", description: "The stored bytes of a member." },
+        { id: 3, name: "PADDING", description: "Fill of the last data block up to 512 bytes." },
+        { id: 4, name: "END_MARKERS", description: "The zero blocks that end the archive (at least two) and fill its last record.",
+            fields: function (ds) {
+                var f = at(0, field("zero_blocks", "uint8[]", ds.totalSize, RESERVED));
+                f.comment = function (value, d) {
+                    return Math.floor(d.totalSize / TAR_BLOCK) + " zero block(s) of 512 bytes" +
+                        (d.totalSize % TAR_BLOCK ? " and " + (d.totalSize % TAR_BLOCK) + " bytes" : "");
+                };
+                return [f];
+            } },
+        { id: 5, name: "PAX_EXTENDED_HEADER", specHandle: tarPaxRows,
+            description: "pax records (\"length keyword=value\\n\") that override header fields of the next member." },
+        { id: 6, name: "PAX_GLOBAL_HEADER", specHandle: tarPaxRows,
+            description: "pax records that apply to every following member." },
+        { id: 7, name: "GNU_LONG_NAME", fields: tarLongNameFields,
+            description: "Data of an 'L' member: the NUL-terminated name of the next member." },
+        { id: 8, name: "GNU_LONG_LINK", fields: tarLongNameFields,
+            description: "Data of a 'K' member: the NUL-terminated link target of the next member." },
+        { id: 9, name: "GNU_SPARSE_HEADER", fields: tarSparseExtFields(),
+            description: "Extended sparse header block after an old-GNU 'S' header: 21 more map entries." },
+        { id: 10, name: "GNU_SPARSE_MAP", specHandle: tarSparseMapRows,
+            description: "Sparse map of a GNU.sparse 1.0 pax member: decimal lines at the start of its data, padded to a block." },
+        { id: 11, name: "GNU_DUMPDIR", specHandle: tarDumpDirRows,
+            description: "Data of a 'D' member: the directory's entries at dump time, each a status letter and a name." }
+    ];
+}
+
+// ------------------------------------------------------------------- text and numbers
+
+// Names end at the first NUL; other header text also loses trailing spaces.
+function tarTrim(text, name) {
+    var nul;
+    if (!name) text = text.replace(/[ \0]+$/, "");
+    nul = text.indexOf("\0");
+    return nul < 0 ? text : text.substring(0, nul);
+}
+
+// 0 for ASCII, 1 for valid UTF-8 with multi-byte sequences, -1 for anything else.
+function tarUtf8(text) {
+    var i = 0, n = text.length, c, more, high = 0, min, cp;
+    if (/^[\x00-\x7F]*$/.test(text)) return 0;
+    while (i < n) {
+        c = text.charCodeAt(i++);
+        if (c < 0x80) continue;
+        if (c >= 0xC2 && c <= 0xDF) { more = 1; cp = c & 0x1F; min = 0x80; }
+        else if (c >= 0xE0 && c <= 0xEF) { more = 2; cp = c & 0x0F; min = 0x800; }
+        else if (c >= 0xF0 && c <= 0xF4) { more = 3; cp = c & 0x07; min = 0x10000; }
+        else return -1;
+        if (i + more > n) return -1;
+        while (more-- > 0) {
+            c = text.charCodeAt(i++);
+            if ((c & 0xC0) !== 0x80) return -1;
+            cp = cp * 64 + (c & 0x3F);
+        }
+        if (cp < min || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) return -1;
+        high = 1;
+    }
+    return high;
+}
+
+// Control characters made visible.
+function tarEscape(text) {
+    var out = "", i, c, start = 0;
+    if (!/[\x00-\x1F\x7F]/.test(text)) return text;
+    for (i = 0; i < text.length; i++) {
+        c = text.charCodeAt(i);
+        if (c >= 0x20 && c !== 0x7F) continue;
+        out += text.substring(start, i) + (c === 0x0A ? "\\n" : c === 0x09 ? "\\t" : c === 0x0D ? "\\r" : c === 0 ? "\\0" :
+            "\\x" + (c < 16 ? "0" : "") + c.toString(16).toUpperCase());
+        start = i + 1;
+    }
+    return start ? out + text.substring(start) : text;
+}
+
+// A numeric header field. kind: 0 empty, 1 octal text, 2 base-256 binary, -1 not a number.
+// exact is false when the value does not fit a double exactly.
+function tarNumber(offset, size) {
+    var text, c, i, value = 0, negative, m;
+    if (!File.valid(offset, size)) return { kind: -1, value: 0, exact: false };
+    text = File.bytes(offset, size);
+    c = text.charCodeAt(0);
+    if (c & 0x80) {
+        negative = (c & 0x40) !== 0;
+        value = negative ? 255 - (c | 0x80) : c & 0x7F;
+        for (i = 1; i < size; i++) value = value * 256 + (negative ? 255 - text.charCodeAt(i) : text.charCodeAt(i));
+        if (negative) value = -(value + 1);
+        return { kind: 2, value: value, exact: Math.abs(value) <= 9007199254740991 };
+    }
+    // leading spaces, octal digits, then only spaces and NULs
+    m = /^ *([0-7]*)[ \0]*$/.exec(text);
+    if (!m) return { kind: -1, value: 0, exact: false };
+    if (!m[1].length) return { kind: 0, value: 0, exact: true };
+    value = parseInt(m[1], 8);
+    return { kind: 1, value: value, exact: value <= 9007199254740991 };
+}
+
+function tarHexBytes(offset, size) {
+    var text = File.bytes(offset, size), out = "0x", i, c;
+    for (i = 0; i < size; i++) {
+        c = text.charCodeAt(i);
+        out += (c < 16 ? "0" : "") + c.toString(16).toUpperCase();
+    }
+    return out;
+}
+
+function tarOctal(value) { return "0" + value.toString(8); }
+
+// "yyyy-MM-dd HH:mm:ss UTC" of a seconds count, or undefined.
+function tarTime(seconds) {
+    var text = seconds >= -62135596800 && seconds <= 253402300799 ? Util.utc(seconds) : undefined;
+    return text ? text + " UTC" : undefined;
+}
+
+// Permission bits as `ls -l` writes them, behind the type character of the typeflag.
+function tarModeString(mode, flag) {
+    var bits = "rwxrwxrwx", out = TAR_TYPE_CHARS[flag] || "", i, on, c;
+    for (i = 0; i < 9; i++) {
+        on = (mode & (0x100 >> i)) !== 0;
+        c = on ? bits.charAt(i) : "-";
+        if (i === 2 && (mode & 0x800)) c = on ? "s" : "S";
+        if (i === 5 && (mode & 0x400)) c = on ? "s" : "S";
+        if (i === 8 && (mode & 0x200)) c = on ? "t" : "T";
+        out += c;
+    }
+    return out;
+}
+
+// Both sums of a header block, the checksum field taken as spaces.
+function tarChecksum(offset) {
+    // NULs add nothing: only the other bytes are walked; 256 is the eight spaces of the checksum field
+    var text = File.bytes(offset, 148).replace(/\0+/g, "") + File.bytes(offset + 156, 356).replace(/\0+/g, ""),
+        i, v, u = 256, s = 256;
+    for (i = 0; i < text.length; i++) {
+        v = text.charCodeAt(i);
+        u += v;
+        s += v > 127 ? v - 256 : v;
+    }
+    return { unsigned: u, signed: s };
+}
+
+// Header dialect: "gnu", "star" (ustar magic plus "tar\0"), "oldstar", "ustar" or "v7".
+function tarDialect(offset) {
+    var magic = File.bytes(offset + 257, 8), star = File.bytes(offset + 508, 4) === "tar\0";
+    if (magic === "ustar  \0") return "gnu";
+    if (magic.substring(0, 5) === "ustar") return star ? "star" : "ustar";
+    return star ? "oldstar" : "v7";
+}
+
+// ------------------------------------------------------------------- HEADER fields
+
+// A text field with its terminator removed; UTF-8 names are decoded.
+function tarText(name, offset, size, role, base) {
+    var f = at(offset, chars(name, size, role)), fileName = name === "name" || name === "linkname" || name === "prefix";
+    f.display = function (value, ds) { return tarTrim(File.bytes(ds.offset + offset, size), fileName); };
+    if (base !== undefined && tarUtf8(tarTrim(File.bytes(base + offset, size), fileName)) === 1) f.utf8 = true;
+    return f;
+}
+
+// A numeric field: octal text shown as stored with the decoded value in the comment, a base-256
+// value shown decoded. `note(value, ds)` may add the meaning of the value.
+function tarNum(name, offset, size, role, note) {
+    var f = at(offset, chars(name, size, role));
+    f.display = function (value, ds) {
+        var n = tarNumber(ds.offset + offset, size);
+        if (n.kind === 2) return n.exact ? String(n.value) : tarHexBytes(ds.offset + offset, size);
+        return tarTrim(File.bytes(ds.offset + offset, size));
+    };
+    f.comment = function (value, ds) {
+        var n = tarNumber(ds.offset + offset, size), text, extra;
+        if (n.kind === 0) return undefined;
+        if (n.kind < 0) return "not an octal number";
+        extra = note && n.exact ? note(n.value, ds) : undefined;
+        if (n.kind === 2) text = "base-256 binary" + (n.exact ? "" : " (beyond 2^53)");
+        else text = n.exact ? String(n.value) : "about " + n.value;
+        return extra ? (n.kind === 2 ? extra + ", " + text : extra) : text;
+    };
+    return f;
+}
+
+function tarNoteBytes(value) { return value + " bytes"; }
+function tarNoteTime(value) { return tarTime(value) || String(value); }
+
+function tarHeaderFields(ds) {
+    var o = ds.offset, dialect, fields, i, at0;
+    if (!File.valid(o, TAR_BLOCK) || ds.totalSize < TAR_BLOCK) return undefined;
+    dialect = tarDialect(o);
+    fields = [
+        tarText("name", 0, 100, STRING, o),
+        tarNum("mode", 100, 8, FLAGS, function (value, d) { return tarModeString(value, File.u8(d.offset + 156)) +
+            (value > 0xFFF ? " (file type bits " + tarOctal(value - (value & 0xFFF)) + ")" : ""); }),
+        tarNum("uid", 108, 8, NONE), tarNum("gid", 116, 8, NONE),
+        tarNum("size", 124, 12, SIZE, function (value, d) {
+            var flag = File.u8(d.offset + 156);
+            return value + " bytes" + (flag === 83 ? " stored (the real size is in realsize)" :
+                flag === 77 ? " in this volume" : "");
+        }),
+        tarNum("mtime", 136, 12, TIMESTAMP, tarNoteTime),
+        tarChecksumField(),
+        tarTypeField(),
+        tarText("linkname", 157, 100, STRING, o)
+    ];
+    if (dialect === "v7") {
+        fields.push(at(257, bytes("unused", 255, RESERVED)));
+        return fields;
+    }
+    fields.push(
+        tarMagicField(), tarVersionField(),
+        tarText("uname", 265, 32, STRING, o), tarText("gname", 297, 32, STRING, o),
+        tarNum("devmajor", 329, 8, NONE), tarNum("devminor", 337, 8, NONE)
+    );
+    if (dialect === "gnu") {
+        fields.push(tarNum("atime", 345, 12, TIMESTAMP, tarNoteTime), tarNum("ctime", 357, 12, TIMESTAMP, tarNoteTime),
+            tarNum("offset", 369, 12, OFFSET, function (value) { return "offset " + value + " of this part in the file (multi-volume)"; }),
+            at(381, bytes("longnames", 4, RESERVED)), at(385, bytes("unused", 1, RESERVED)));
+        for (i = 0; i < 4; i++) {
+            at0 = 386 + i * 24;
+            fields.push(tarNum("sparse_" + i + "_offset", at0, 12, OFFSET), tarNum("sparse_" + i + "_numbytes", at0 + 12, 12, SIZE, tarNoteBytes));
+        }
+        fields.push(tarFlagField("isextended", 482), tarNum("realsize", 483, 12, SIZE, tarNoteBytes),
+            at(495, bytes("padding", 17, RESERVED)));
+    } else if (dialect === "star" || dialect === "oldstar") {
+        fields.push(tarPrefixField(131, o), tarNum("atime", 476, 12, TIMESTAMP, tarNoteTime),
+            tarNum("ctime", 488, 12, TIMESTAMP, tarNoteTime), at(500, bytes("padding", 8, RESERVED)));
+        i = tarText("star_magic", 508, 4, ID);
+        i.comment = function () { return "star (Schily tar) header"; };
+        fields.push(i);
+    } else {
+        fields.push(tarPrefixField(155, o), at(500, bytes("padding", 12, RESERVED)));
+    }
+    return fields;
+}
+
+function tarChecksumField() {
+    var f = tarNum("checksum", 148, 8, CHECKSUM);
+    f.comment = function (value, ds) {
+        var n = tarNumber(ds.offset + 148, 8), sum;
+        if (!File.valid(ds.offset, TAR_BLOCK)) return undefined;
+        sum = tarChecksum(ds.offset);
+        if (n.kind === 1 || n.kind === 2) {
+            if (n.value === sum.unsigned) return n.value + ": valid" + (sum.signed !== sum.unsigned ? " (unsigned sum)" : "");
+            if (n.value === sum.signed) return n.value + ": valid as a signed-char sum (historic Sun tar); unsigned sum " +
+                tarOctal(sum.unsigned);
+        }
+        return "invalid: computed " + tarOctal(sum.unsigned) + " (" + sum.unsigned + ")" +
+            (sum.signed !== sum.unsigned ? ", signed " + tarOctal(sum.signed) : "");
+    };
+    return f;
+}
+
+function tarTypeField() {
+    var f = at(156, field("typeflag", "char", 1, ID));
+    f.display = function (value, ds) { return tarTrim(File.bytes(ds.offset + 156, 1)); };
+    f.comment = function (value, ds) {
+        var flag = File.u8(ds.offset + 156), entry = TAR_TYPEFLAGS[flag], name;
+        if (!entry) return flag >= 65 && flag <= 90 ? "vendor-specific type" : "unknown type (read as a regular file)";
+        if (flag === 0 || flag === 48) {
+            name = tarTrim(File.bytes(ds.offset, 100));
+            if (name.length && name.charAt(name.length - 1) === "/") return entry[0] + ": directory (the name ends with '/')";
+        }
+        return entry[0] + ": " + entry[1];
+    };
+    return f;
+}
+
+function tarMagicField() {
+    var f = tarText("magic", 257, 6, ID);
+    f.comment = function (value, ds) {
+        var dialect = tarDialect(ds.offset), magic = File.bytes(ds.offset + 257, 6);
+        if (dialect === "gnu") return "GNU tar (old GNU format: \"ustar  \\0\")";
+        if (dialect === "star") return "star (ustar magic, \"tar\\0\" at 508)";
+        if (dialect === "ustar") return magic === "ustar\0" ? "POSIX ustar / pax" : "ustar variant (magic not NUL-terminated)";
+        if (dialect === "oldstar") return "none: old star header (\"tar\\0\" at 508)";
+        return tarTrim(magic).length ? "unknown magic" : "none: pre-POSIX V7 header layout";
+    };
+    return f;
+}
+
+function tarVersionField() {
+    var f = tarText("version", 263, 2, ID);
+    f.comment = function (value, ds) {
+        var version = File.bytes(ds.offset + 263, 2), magic = File.bytes(ds.offset + 257, 6);
+        if (magic === "ustar\0") return version === "00" ? "POSIX.1-1988 / POSIX.1-2001" : "non-standard version";
+        if (magic === "ustar ") return version === " \0" ? "second half of the GNU magic" : undefined;
+        return undefined;
+    };
+    return f;
+}
+
+// The ustar prefix; an ASCII prefix gets the joined name as its comment.
+function tarPrefixField(size, base) {
+    var f = tarText("prefix", 345, size, STRING, base);
+    f.comment = function (value, ds) {
+        var prefix = tarTrim(File.bytes(ds.offset + 345, size), true), name = tarTrim(File.bytes(ds.offset, 100), true);
+        if (!prefix.length || tarUtf8(prefix) !== 0 || tarUtf8(name) !== 0) return undefined;
+        return "full name: " + tarEscape(prefix + "/" + name);
+    };
+    return f;
+}
+
+function tarFlagField(name, offset) {
+    var f = at(offset, field(name, "uint8", 1, FLAGS));
+    f.comment = function (value) { return value ? "extended sparse header blocks follow" : "no extended sparse headers"; };
+    return f;
+}
+
+// ------------------------------------------------------------------- other field layouts
+
+// GNU_SPARSE_HEADER: 21 entries, isextended, 7 unused bytes.
+function tarSparseExtFields() {
+    var fields = [], i;
+    for (i = 0; i < TAR_SPARSE_EXT_ENTRIES; i++)
+        fields.push(tarNum("sparse_" + i + "_offset", i * 24, 12, OFFSET), tarNum("sparse_" + i + "_numbytes", i * 24 + 12, 12, SIZE, tarNoteBytes));
+    fields.push(tarFlagField("isextended", 504), at(505, bytes("padding", 7, RESERVED)));
+    return fields;
+}
+
+// GNU_LONG_NAME / GNU_LONG_LINK: the whole data is one name.
+function tarLongNameFields(ds) {
+    var n = ds.totalSize, f;
+    if (n <= 0 || !File.valid(ds.offset, n)) return undefined;
+    f = at(0, chars("name", n, STRING));
+    f.display = function (value, d) { return tarTrim(File.bytes(d.offset, Math.min(d.totalSize, TAR_MAX_TEXT)), true); };
+    if (tarUtf8(tarTrim(File.bytes(ds.offset, Math.min(n, TAR_MAX_TEXT)), true)) === 1) f.utf8 = true;
+    f.comment = function (value, d) { return (tarTrim(File.bytes(d.offset, Math.min(d.totalSize, TAR_MAX_TEXT)), true).length) + " bytes of name"; };
+    return [f];
+}
+
+// ------------------------------------------------------------------- pax records
+
+// One record at `p` of `text`: { size, key, value } or null.
+function tarPaxRecord(text, p) {
+    var n = text.length, q = p, length = 0, c, body, eq;
+    while (q < n && q - p < 12) {
+        c = text.charCodeAt(q);
+        if (c < 0x30 || c > 0x39) break;
+        length = length * 10 + (c - 0x30);
+        q++;
+    }
+    if (q === p || q >= n || text.charCodeAt(q) !== 0x20 || length < q - p + 3 || p + length > n) return null;
+    body = text.substring(q + 1, p + length);
+    if (body.charCodeAt(body.length - 1) === 0x0A) body = body.substring(0, body.length - 1);
+    eq = body.indexOf("=");
+    if (eq < 1) return null;
+    return { size: length, key: body.substring(0, eq), value: body.substring(eq + 1) };
+}
+
+// "seconds[.fraction]" as a UTC date with the fraction kept.
+function tarPaxTime(value) {
+    var dot = value.indexOf("."), whole = dot < 0 ? value : value.substring(0, dot),
+        frac = dot < 0 ? "" : value.substring(dot + 1), seconds, neg, last, comp, i, text;
+    if (!/^[-+]?[0-9]+$/.test(whole) || (dot >= 0 && !/^[0-9]+$/.test(frac))) return undefined;
+    seconds = Number(whole);
+    if (Math.floor(seconds) !== seconds) return undefined;
+    neg = whole.charAt(0) === "-";
+    if (neg && frac.length) {
+        last = -1;
+        for (i = frac.length - 1; i >= 0; i--) {
+            if (frac.charAt(i) !== "0") { last = i; break; }
+        }
+        if (last >= 0) {
+            seconds -= 1;
+            comp = "";
+            for (i = 0; i < last; i++) comp += 9 - (frac.charCodeAt(i) - 0x30);
+            comp += 10 - (frac.charCodeAt(last) - 0x30);
+            for (i = last + 1; i < frac.length; i++) comp += "0";
+            frac = comp;
+        }
+    }
+    text = seconds >= -62135596800 && seconds <= 253402300799 ? Util.utc(seconds) : undefined;
+    if (!text) return undefined;
+    return text + (frac.length ? "." + frac : "") + " UTC";
+}
+
+function tarPaxComment(key, value) {
+    var what = TAR_PAX_KEYS[key], extra, number;
+    if (!what) {
+        if (key.substring(0, 13) === "SCHILY.xattr.") what = "extended attribute " + key.substring(13);
+        else if (key.substring(0, 16) === "LIBARCHIVE.xattr") what = "extended attribute (URL-encoded name, base64 value)";
+        else if (key.substring(0, 9) === "realtime.") what = "reserved by POSIX (realtime)";
+        else if (key.substring(0, 9) === "security.") what = "reserved by POSIX (security)";
+        else if (key.substring(0, 11) === "GNU.sparse.") what = "GNU sparse file keyword";
+        else if (key.toLowerCase() === key) what = "unknown standard keyword";
+        else what = "vendor keyword";
+        if (tarUtf8(what) !== 0) what = "vendor keyword";
+        what = tarEscape(what);
+    }
+    if (key === "mtime" || key === "atime" || key === "ctime" || key === "LIBARCHIVE.creationtime") extra = tarPaxTime(value);
+    else if (key === "size" || key === "GNU.sparse.realsize" || key === "GNU.sparse.size" || key === "SCHILY.realsize" ||
+        key === "GNU.sparse.numbytes" || key === "GNU.volume.size") {
+        number = Number(value);
+        if (value.length && !isNaN(number)) extra = value + " bytes";
+    } else if (key === "GNU.sparse.map") extra = Math.floor((value.split(",").length) / 2) + " entries";
+    else if (value.length === 0) extra = "empty value: the header field is ignored / the keyword is deleted";
+    return extra ? what + ": " + extra : what;
+}
+
+// Value text for a row: cut to TAR_MAX_VALUE bytes on a character boundary.
+function tarPaxValue(value) {
+    var utf = tarUtf8(value), cut = value.length;
+    if (cut > TAR_MAX_VALUE) {
+        cut = TAR_MAX_VALUE;
+        if (utf === 1) while (cut > 0 && (value.charCodeAt(cut) & 0xC0) === 0x80) cut--;
+        value = value.substring(0, cut) + "...";
+    }
+    return { text: tarEscape(value), utf8: utf === 1 };
+}
+
+// specHandle of PAX_EXTENDED_HEADER / PAX_GLOBAL_HEADER: one row per record.
+function tarPaxRows(ds) {
+    var o = ds.offset, n = ds.totalSize, text, p = 0, rows = [], record, v, row, i = 0, key;
+    if (n <= 0 || !File.valid(o, n)) return undefined;
+    text = File.bytes(o, Math.min(n, TAR_MAX_TEXT));
+    while (p < text.length && rows.length < TAR_MAX_ROWS) {
+        record = tarPaxRecord(text, p);
+        if (!record) break;
+        v = tarPaxValue(record.value);
+        key = record.key.length > 128 || tarUtf8(record.key) !== 0 ? "keyword" : tarEscape(record.key);
+        row = { name: "[" + i + "] " + key, type: "char[" + record.size + "]", offset: p, size: record.size,
+            role: STRING, value: v.text, comment: tarPaxComment(record.key, record.value) };
+        if (v.utf8) row.utf8 = true;
+        rows.push(row);
+        p += record.size;
+        i++;
+    }
+    if (!rows.length) return undefined;
+    if (p < n) rows.push({ name: "undecoded", type: "uint8[" + (n - p) + "]", offset: p, size: n - p, role: NONE,
+        value: (n - p) + " bytes", comment: p < text.length && rows.length < TAR_MAX_ROWS ? "not a pax record" : "not listed" });
+    return rows;
+}
+
+// True when the data of a pax member starts with a well-formed record (a record longer than the
+// probe is accepted on its length prefix).
+function tarPaxValid(offset, size) {
+    var text, i = 0, length = 0, c;
+    if (size < 5 || !File.valid(offset, size)) return false;
+    text = File.bytes(offset, Math.min(size, 4096));
+    if (tarPaxRecord(text, 0) !== null) return true;
+    while (i < 12 && i < text.length && (c = text.charCodeAt(i)) >= 0x30 && c <= 0x39) { length = length * 10 + (c - 0x30); i++; }
+    return i > 0 && i < text.length && text.charCodeAt(i) === 0x20 && length > text.length && length <= size &&
+        text.indexOf("=") > i + 1;
+}
+
+// The value of `key` in a pax header at [offset, offset + size), or undefined.
+function tarPaxGet(offset, size, key) {
+    var text, p = 0, q, length, c, found, valueOffset, valueSize;
+    if (size <= 0 || !File.valid(offset, size)) return undefined;
+    // Walk record lengths instead of limiting semantic overrides to the displayed prefix.
+    while (p < size) {
+        text = File.bytes(offset + p, Math.min(size - p, 128));
+        q = 0;
+        length = 0;
+        while (q < 12 && q < text.length) {
+            c = text.charCodeAt(q);
+            if (c < 0x30 || c > 0x39) break;
+            length = length * 10 + c - 0x30;
+            q++;
+        }
+        if (q === 0 || text.charAt(q) !== " " || length < q + 3 || length > size - p) break;
+        if (length >= q + 2 + key.length && text.substring(q + 1, q + 2 + key.length) === key + "=") {
+            valueOffset = offset + p + q + 2 + key.length;
+            valueSize = length - q - 2 - key.length;
+            if (valueSize > 0 && File.u8(valueOffset + valueSize - 1) === 0x0A) valueSize--;
+            found = valueSize <= TAR_MAX_TEXT ? File.bytes(valueOffset, valueSize) : "value too long";
+        }
+        p += length;
+    }
+    return found;
+}
+
+// ------------------------------------------------------------------- GNU.sparse 1.0 map
+
+// The decimal lines at the start of the data: count, then count pairs of offset and size.
+// Returns { lines: [[offset, size, value]...], used, size: map bytes padded to a block } or null.
+function tarSparseMap(offset, size) {
+    var text, p = 0, lines = [], value, start, c, count = -1, padded;
+    if (size < TAR_BLOCK || !File.valid(offset, size)) return null;
+    text = File.bytes(offset, Math.min(size, TAR_MAX_TEXT));
+    while (p < text.length && (count < 0 || lines.length < 1 + 2 * count)) {
+        start = p;
+        value = 0;
+        while (p < text.length && p - start < 20) {
+            c = text.charCodeAt(p);
+            if (c < 0x30 || c > 0x39) break;
+            value = value * 10 + (c - 0x30);
+            p++;
+        }
+        if (p === start || p >= text.length || text.charCodeAt(p) !== 0x0A) return null;
+        p++;
+        lines.push([start, p - start, value <= 9007199254740991 ? value : text.substring(start, p - 1).replace(/^0+(?=[0-9])/, "")]);
+        if (count < 0) {
+            count = value;
+            if (count > 100000) return null;
+        }
+    }
+    if (count < 0 || lines.length !== 1 + 2 * count) return null;
+    padded = Math.ceil(p / TAR_BLOCK) * TAR_BLOCK;
+    if (padded > size) return null;
+    return { lines: lines, used: p, size: padded };
+}
+
+// specHandle of GNU_SPARSE_MAP.
+function tarSparseMapRows(ds) {
+    var map = tarSparseMap(ds.offset, ds.totalSize), rows = [], i, line, index, shown;
+    if (!map) return undefined;
+    shown = Math.min(map.lines.length, TAR_MAX_ROWS + 1);
+    for (i = 0; i < shown; i++) {
+        line = map.lines[i];
+        index = (i - 1) >> 1;
+        rows.push({ name: i === 0 ? "count" : "[" + index + "] " + (i % 2 ? "offset" : "numbytes"), type: "char[" + line[1] + "]",
+            offset: line[0], size: line[1], role: i === 0 ? COUNT : i % 2 ? OFFSET : SIZE, value: line[2],
+            comment: i === 0 ? line[2] + " data block(s)" : i % 2 ? "offset in the expanded file" : line[2] + " bytes" });
+    }
+    if (shown < map.lines.length) {
+        line = map.lines[shown];
+        rows.push({ name: "more", type: "uint8[" + (map.used - line[0]) + "]", offset: line[0], size: map.used - line[0],
+            role: NONE, value: ((map.lines.length - shown) >> 1) + " more entries", comment: "not listed" });
+    }
+    if (ds.totalSize > map.used) rows.push({ name: "padding", type: "uint8[" + (ds.totalSize - map.used) + "]", offset: map.used,
+        size: ds.totalSize - map.used, role: RESERVED, value: (ds.totalSize - map.used) + " bytes" });
+    return rows;
+}
+
+// ------------------------------------------------------------------- GNU dump directory
+
+var TAR_DUMPDIR_CODES = { 89: "Y: in the archive", 78: "N: not in the archive", 68: "D: directory",
+    82: "R: rename source", 84: "T: rename target", 88: "X: temporary name" };
+
+// specHandle of GNU_DUMPDIR: status letter + name + NUL, ended by an empty entry.
+function tarDumpDirRows(ds) {
+    var o = ds.offset, n = ds.totalSize, text, p = 0, rows = [], end, i = 0, name, utf;
+    if (n <= 0 || !File.valid(o, n)) return undefined;
+    text = File.bytes(o, Math.min(n, TAR_MAX_TEXT));
+    while (p < text.length && text.charCodeAt(p) !== 0 && rows.length < TAR_MAX_ROWS) {
+        end = text.indexOf("\0", p);
+        if (end < 0) break;
+        name = text.substring(p + 1, end);
+        utf = tarUtf8(name);
+        if (name.length > TAR_MAX_VALUE) { name = name.substring(0, TAR_MAX_VALUE); utf = tarUtf8(name); }
+        rows.push({ name: "[" + i + "] entry", type: "char[" + (end + 1 - p) + "]", offset: p, size: end + 1 - p, role: STRING,
+            value: tarEscape(name), comment: TAR_DUMPDIR_CODES[text.charCodeAt(p)] || "unknown status" });
+        if (utf === 1) rows[rows.length - 1].utf8 = true;
+        p = end + 1;
+        i++;
+    }
+    if (!rows.length) return undefined;
+    if (p < n) rows.push({ name: "terminator", type: "uint8[" + (n - p) + "]", offset: p, size: n - p, role: RESERVED,
+        value: (n - p) + " bytes", comment: p < text.length && text.charCodeAt(p) === 0 ? "end of the list" : "not listed" });
+    return rows;
+}
+
+// ------------------------------------------------------------------- own walk
+
+function tarZeroBlock(offset) {
+    return /^\0*$/.test(File.bytes(offset, TAR_BLOCK));
+}
+
+// The member chain read from the headers, for a file the reader publishes no tables for.
+// Returns { members, archive } shaped like the reader's tables, or null.
+function tarWalk() {
+    var total = File.size(), o = 0, members = [], sum, stored, flag, size, data, dataSize, padded, ext, guard, end,
+        globalSize, nextSize, paxSize, metadata;
+    while (o + TAR_BLOCK <= total && members.length < TAR_MAX_MEMBERS) {
+        stored = tarNumber(o + 148, 8);
+        if (stored.kind !== 1) break;
+        sum = tarChecksum(o);
+        if (stored.value !== sum.unsigned && stored.value !== sum.signed) break;
+        flag = File.u8(o + 156);
+        size = tarNumber(o + 124, 12);
+        if (size.kind < 0 || size.value < 0 || !size.exact) break;
+        data = o + TAR_BLOCK;
+        if (flag === 83 && tarDialect(o) === "gnu") {
+            ext = File.u8(o + 482);
+            guard = 0;
+            while (ext && data + TAR_BLOCK <= total && guard++ < 65536) {
+                ext = File.u8(data + 504);
+                data += TAR_BLOCK;
+            }
+        }
+        dataSize = size.value;
+        metadata = flag === 120 || flag === 88 || flag === 103 || flag === 76 || flag === 75;
+        if (!metadata) {
+            paxSize = nextSize !== undefined ? nextSize : globalSize;
+            if (paxSize !== undefined && paxSize !== "") {
+                if (!/^[0-9]+$/.test(paxSize) || Number(paxSize) > 9007199254740991) break;
+                dataSize = Number(paxSize);
+            }
+            nextSize = undefined;
+        }
+        // Links, devices, directories and FIFOs store no data, including with a pax size.
+        if (flag >= 49 && flag <= 54) dataSize = 0;
+        if (data + dataSize > total) {
+            members.push({ header: o, data: data, dataSize: total - data, paddedSize: total - data });
+            o = total;
+            break;
+        }
+        padded = Math.min(Math.ceil(dataSize / TAR_BLOCK) * TAR_BLOCK, total - data);
+        members.push({ header: o, data: data, dataSize: dataSize, paddedSize: padded });
+        if (flag === 120 || flag === 88 || flag === 103) {
+            paxSize = tarPaxGet(data, dataSize, "size");
+            if (paxSize !== undefined) {
+                if (flag === 103) globalSize = paxSize === "" ? undefined : paxSize;
+                else nextSize = paxSize;
+            }
+        }
+        o = data + padded;
+    }
+    if (!members.length) return null;
+    end = o;
+    guard = 0;
+    while (end + TAR_BLOCK <= total && guard++ < 1048576 && tarZeroBlock(end)) end += TAR_BLOCK;
+    return { members: members, archive: { endMarker: o, end: end } };
+}
+
+// ------------------------------------------------------------------- scan
+
+function scan() {
+    var members = null, archive = null, own = null, i, m, flag, gap, padding, needed, sparse10 = false, map, name, end = 0, total = File.size();
+    try {
+        members = Format.table("members");
+        archive = Format.table("archive")[0];
+    } catch (e) {
+        members = null;
+    }
+    if (members) {
+        // Some readers apply pax size to no-data types too; rewalk those contradictory facts.
+        for (i = 0; i < members.length && i < Math.floor(total / TAR_BLOCK); i++) {
+            m = members[i];
+            if (!File.valid(m.header, TAR_BLOCK)) continue;
+            flag = File.u8(m.header + 156);
+            if (flag >= 49 && flag <= 54 && (m.dataSize !== 0 || m.paddedSize !== 0)) {
+                members = null;
+                break;
+            }
+        }
+    }
+    if (!members) {
+        own = tarWalk();
+        if (!own) return false;
+        members = own.members;
+        archive = own.archive;
+    }
+    for (i = 0; i < members.length; i++) {
+        m = members[i];
+        if (!File.valid(m.header, TAR_BLOCK) || m.data < m.header + TAR_BLOCK || m.dataSize < 0 ||
+            m.paddedSize < m.dataSize || !File.valid(m.data, m.paddedSize)) continue;
+        padding = m.paddedSize - m.dataSize;
+        flag = File.u8(m.header + 156);
+        gap = m.data - (m.header + TAR_BLOCK);
+        map = null;
+        if (m.dataSize > 0) {
+            name = "DATA";
+            if (flag === 120 || flag === 88) {
+                if (tarPaxValid(m.data, m.dataSize)) {
+                    name = "PAX_EXTENDED_HEADER";
+                    sparse10 = tarPaxGet(m.data, m.dataSize, "GNU.sparse.major") === "1" &&
+                        tarPaxGet(m.data, m.dataSize, "GNU.sparse.minor") === "0";
+                }
+            } else if (flag === 103) {
+                if (tarPaxValid(m.data, m.dataSize)) name = "PAX_GLOBAL_HEADER";
+            } else if (flag === 76) name = "GNU_LONG_NAME";
+            else if (flag === 75) name = "GNU_LONG_LINK";
+            else if (flag === 68 && tarDialect(m.header) === "gnu") name = "GNU_DUMPDIR";
+            if (name === "DATA" && sparse10) map = tarSparseMap(m.data, m.dataSize);
+        }
+        // Reserve the whole member, including every sparse header, before emitting any of it.
+        needed = 1;
+        if (gap > 0) needed += flag === 83 && gap % TAR_BLOCK === 0 ? gap / TAR_BLOCK : 1;
+        if (m.dataSize > 0) needed += map && m.dataSize > map.size ? 2 : 1;
+        if (padding > 0) needed++;
+        if (Structs.count() + needed > TAR_MAX_OCCURRENCES) {
+            Structs.raw(m.header, total - m.header);
+            return;
+        }
+        Structs.add("HEADER", m.header, TAR_BLOCK);
+        if (gap > 0) {
+            // the extended sparse header blocks of an old-GNU sparse member
+            if (flag === 83 && gap % TAR_BLOCK === 0) Structs.table("GNU_SPARSE_HEADER", m.header + TAR_BLOCK, TAR_BLOCK, gap / TAR_BLOCK, ENTRY);
+            else Structs.raw(m.header + TAR_BLOCK, gap);
+        }
+        if (m.dataSize > 0) {
+            if (name === "DATA") {
+                if (map) {
+                    Structs.add("GNU_SPARSE_MAP", m.data, map.size, SPEC);
+                    if (m.dataSize > map.size) Structs.add("DATA", m.data + map.size, m.dataSize - map.size, RAW);
+                } else Structs.add("DATA", m.data, m.dataSize, RAW);
+            } else Structs.add(name, m.data, m.dataSize, name === "GNU_LONG_NAME" || name === "GNU_LONG_LINK" ? STRUCT : SPEC);
+        }
+        if (flag !== 120 && flag !== 88 && flag !== 103 && flag !== 76 && flag !== 75) sparse10 = false;
+        if (padding > 0) Structs.add("PADDING", m.data + m.dataSize, padding, RAW);
+        end = m.data + m.paddedSize;
+    }
+    if (archive && archive.end > archive.endMarker && File.valid(archive.endMarker, archive.end - archive.endMarker)) {
+        Structs.add("END_MARKERS", archive.endMarker, archive.end - archive.endMarker, FOOTER);
+        end = archive.end;
+    }
+    if (own && end < total) Structs.raw(end, total - end);
+}

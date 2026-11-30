@@ -1,0 +1,364 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// BZIP2. A file is one or more streams (bzip2 -c a b, pbzip2, lbzip2); the extent of all of them
+// comes from the reader (Format.size()). A stream is a bit stream, most significant bit first:
+//
+//   "BZh" + level '1'..'9'      stream header, 4 bytes (block size = level x 100000 bytes)
+//   blocks, each:
+//     48 bits  0x314159265359   block magic (pi)
+//     32 bits  block CRC        CRC-32 (MSB first) of the uncompressed block
+//      1 bit   randomised       obsolete, 0 since bzip2 0.9.5
+//     24 bits  origPtr          start pointer of the Burrows-Wheeler transform
+//     16 bits  symbol map       which of the 16 ranges of 16 byte values are in use,
+//     16 bits  per used range   then one bit per byte value of every used range
+//      3 bits  nGroups          number of Huffman tables, 2..6
+//     15 bits  nSelectors       number of selectors (one per 50 symbols)
+//     ...                       selectors, code lengths, Huffman coded data
+//   48 bits  0x177245385090     end of stream magic (sqrt(pi))
+//   32 bits  stream CRC         the block CRCs combined: crc = rotl(crc, 1) ^ blockCrc
+//   0..7 bits                   padding to a byte boundary
+//
+// Only the first block of a stream is byte aligned: a block starts at the bit after the previous
+// one. Where the blocks are is only known after decoding, so the script looks for the two 48-bit
+// magics at every bit position, as bzip2recover does (a chance match is a 2^-48 event). A block
+// header is reported from the byte its magic starts in, the block data up to the byte the next
+// magic starts in; the fields are bit fields (msb_bits) at the block's bit shift.
+
+function fileTypes() { return ["BZ2"]; }
+
+var BZ_BLOCK_MAGIC = [0x31, 0x41, 0x59, 0x26, 0x53, 0x59];
+var BZ_END_MAGIC = [0x17, 0x72, 0x45, 0x38, 0x50, 0x90];
+// Bounds of the magic search (16 patterns are looked for, so it costs 16 passes); what lies beyond
+// them is reported as COMPRESSED_DATA, followed by the footer that ends the file.
+var BZ_MAX_BLOCKS = 4096;
+var BZ_MAX_STREAMS = 1024;
+var BZ_SCAN_LIMIT = 4 * 1024 * 1024;
+var BZ_WINDOW = 1024 * 1024;
+var BZ_MAX_FALSE_HITS = 4096;
+
+function structs() {
+    return [
+        { id: 1, name: "STREAM_HEADER", description: "Start of a bzip2 stream: the signature \"BZh\" and the block size digit.", fields: headerFields },
+        { id: 2, name: "COMPRESSED_DATA", description: "Compressed data in which no block was located (a damaged stream, or beyond the search limits)." },
+        { id: 3, name: "BLOCK_HEADER", description: "Header of a compressed block. A block starts at any bit position; the fields are bit fields, most significant bit first.", fields: blockFields },
+        { id: 4, name: "BLOCK_DATA", description: "The rest of a block: selectors, Huffman code lengths and the coded data, up to the byte in which the next block or the stream footer starts." },
+        { id: 5, name: "STREAM_FOOTER", description: "End of a bzip2 stream: the end magic, the combined CRC of all blocks and the padding to a byte boundary.", fields: footerFields }
+    ];
+}
+
+// The block size digit must be '1'..'9'; otherwise only the magic decodes.
+function headerFields(ds) {
+    var fields = [ chars("magic", 3, ID) ], digit;
+    if (ds.totalSize < 4 || !File.valid(ds.offset, 4)) return undefined;
+    fields[0].comment = function (value, d) {
+        return File.valid(d.offset, 3) && File.u8(d.offset) === 0x42 && File.u8(d.offset + 1) === 0x5A && File.u8(d.offset + 2) === 0x68
+            ? "\"BZ\" signature, 'h': bzip2 (Huffman coding)" : undefined;
+    };
+    digit = File.u8(ds.offset + 3);
+    if (digit >= 0x31 && digit <= 0x39) {
+        fields.push({ name: "block_size_100k", type: "ascii_digit", size: 1, role: COUNT,
+            display: function (value) { return "" + (value - 0x30); },
+            comment: function (value) {
+                var level = value - 0x30;
+                return (level * 100000) + " Bytes maximum block size (" + level + " x 100000)";
+            } });
+    }
+    return layout(fields);
+}
+
+// ------------------------------------------------------------- locating the magics
+
+// The 6 magic bytes moved right by `shift` bits: 6 bytes for shift 0, else 7 (edge bytes partial).
+function bzShifted(magic, shift) {
+    var out = [], j, n = shift ? 7 : 6;
+    for (j = 0; j < n; j++) {
+        out.push(((j > 0 ? (magic[j - 1] << (8 - shift)) & 0xFF : 0) | (j < 6 ? magic[j] >> shift : 0)) & 0xFF);
+    }
+    return out;
+}
+
+// One search pattern per magic and bit shift: the bytes that are fully determined (`needle`, after
+// `lead` bytes), and for a shifted magic the bits it owns in its first and last byte.
+function bzNeedles() {
+    var out = [], kind, shift, bytes, text, j, from;
+    for (kind = 0; kind < 2; kind++) {
+        for (shift = 0; shift < 8; shift++) {
+            bytes = bzShifted(kind ? BZ_END_MAGIC : BZ_BLOCK_MAGIC, shift);
+            from = shift ? 1 : 0;
+            text = "";
+            for (j = from; j < from + (shift ? 5 : 6); j++) text += String.fromCharCode(bytes[j]);
+            out.push({ end: kind === 1, shift: shift, lead: from, needle: text, first: bytes[0], last: shift ? bytes[6] : 0,
+                firstMask: 0xFF >> shift, lastMask: (0xFF << (8 - shift)) & 0xFF });
+        }
+    }
+    return out;
+}
+
+// The bit shift (0..7) of `magic` in the bytes at `at`, or -1.
+function bzShiftAt(at, magic) {
+    var raw = [], n, shift, bytes, j, ok;
+    n = File.valid(at, 7) ? 7 : File.valid(at, 6) ? 6 : 0;
+    if (!n) return -1;
+    File.read(at, n, raw, 0);
+    for (shift = 0; shift < (n === 7 ? 8 : 1); shift++) {
+        bytes = bzShifted(magic, shift);
+        ok = true;
+        for (j = 0; j < bytes.length && ok; j++) {
+            if (j === 0) ok = (raw[0] & (0xFF >> shift)) === bytes[0];
+            else if (j === 6) ok = (raw[6] & ((0xFF << (8 - shift)) & 0xFF)) === bytes[6];
+            else ok = raw[j] === bytes[j];
+        }
+        if (ok) return shift;
+    }
+    return -1;
+}
+
+// The first magic that starts at bit `fromBit` or later and lies below byte `limit`:
+// { bit, end } or null. `state.falseHits` bounds the candidates that fail their edge bits.
+function bzNext(needles, fromBit, limit, state) {
+    var best = null, start = Math.floor(fromBit / 8), windowEnd, i, p, s, stop, n, hit, c, bit;
+    while (start < limit) {
+        windowEnd = Math.min(limit, start + BZ_WINDOW);
+        for (i = 0; i < needles.length; i++) {
+            p = needles[i];
+            s = start;
+            if (s * 8 + p.shift < fromBit) s++;
+            stop = best ? Math.floor(best.bit / 8) + 1 : windowEnd;
+            while (s < stop) {
+                n = Math.min(limit, stop + 5) - (s + p.lead);
+                if (n < p.needle.length) break;
+                hit = File.find(s + p.lead, n, p.needle);
+                if (hit < 0) break;
+                c = hit - p.lead;
+                if (p.shift === 0 || (c + 7 <= limit && (File.u8(c) & p.firstMask) === p.first && (File.u8(c + 6) & p.lastMask) === p.last)) {
+                    bit = c * 8 + p.shift;
+                    if (!best || bit < best.bit) best = { bit: bit, end: p.end };
+                    break;
+                }
+                if (++state.falseHits > BZ_MAX_FALSE_HITS) return null;
+                s = c + 1;
+            }
+        }
+        if (best) return best;
+        start = windowEnd;
+    }
+    return null;
+}
+
+// The end magic of the footer that ends at byte `size` and starts at byte `from` or later: its bit
+// offset or -1. A footer is 80 bits and padded to a byte, so it starts 10 or 11 bytes before its end.
+function bzTailFooter(size, from) {
+    var shift;
+    if (size - 10 >= from && bzShiftAt(size - 10, BZ_END_MAGIC) === 0) return (size - 10) * 8;
+    if (size - 11 >= from) {
+        shift = bzShiftAt(size - 11, BZ_END_MAGIC);
+        if (shift > 0) return (size - 11) * 8 + shift;
+    }
+    return -1;
+}
+
+// The streams of the file: { size, streams: [ { header, blocks: [bit offsets], footer: bit offset or -1,
+// end: byte after the footer or -1, tail } ] }. A stream without a footer is the last one: the search
+// stopped in it. Its `tail` is the bit offset of the footer at the end of the file (-1 when there is
+// none); blocks and whole streams may lie unseen before that footer.
+function bzWalk() { return Format.memo("bzWalk", bzWalkCompute); }
+
+function bzWalkCompute() {
+    var size = Format.size(), limit, pos = 0, streams = [], needles = bzNeedles(), state = { falseHits: 0 }, blocks = 0, st, bit, hit, digit, end;
+    if (size < 0 || size > File.size()) size = File.size();
+    limit = Math.min(size, BZ_SCAN_LIMIT);
+    while (pos + 4 <= size && streams.length < BZ_MAX_STREAMS) {
+        digit = File.u8(pos + 3);
+        if (File.u8(pos) !== 0x42 || File.u8(pos + 1) !== 0x5A || File.u8(pos + 2) !== 0x68 || digit < 0x31 || digit > 0x39) break;
+        st = { header: pos, blocks: [], footer: -1, end: -1 };
+        streams.push(st);
+        bit = (pos + 4) * 8;
+        for (;;) {
+            hit = blocks < BZ_MAX_BLOCKS ? bzNext(needles, bit, limit, state) : null;
+            if (!hit) break;
+            if (hit.end) {
+                end = Math.ceil((hit.bit + 80) / 8);
+                if (end <= size) { st.footer = hit.bit; st.end = end; }
+                break;
+            }
+            st.blocks.push(hit.bit);
+            blocks++;
+            bit = hit.bit + 80;
+        }
+        if (st.end < 0) {
+            st.tail = bzTailFooter(size, st.blocks.length ? Math.floor(st.blocks[st.blocks.length - 1] / 8) + 10 : pos + 4);
+            break;
+        }
+        pos = st.end;
+    }
+    return { size: size, streams: streams };
+}
+
+// ------------------------------------------------------------- bit fields
+
+// `count` (at most 32) bits at bit position `bit` of the byte array, most significant first.
+function bzBits(raw, bit, count) {
+    var value = 0, i;
+    for (i = 0; i < count; i++, bit++) value = value * 2 + ((raw[bit >> 3] >> (7 - (bit & 7))) & 1);
+    return value;
+}
+
+function bzPopCount(value) {
+    var n = 0;
+    for (; value; value >>>= 1) n += value & 1;
+    return n;
+}
+
+// A bit field at bit `bit` of the structure: the host type msb_bits[start,width] over the bytes it touches.
+function bzField(name, bit, width, role, comment, description) {
+    var start = bit & 7, f = { name: name, type: "msb_bits[" + start + "," + width + "]", offset: bit >> 3,
+        size: (start + width + 7) >> 3, role: role === undefined ? NONE : role };
+    if (comment !== undefined) f.comment = comment;
+    if (description !== undefined) f.description = description;
+    return f;
+}
+
+// Layout of a block header whose magic starts `shift` bits into the byte at `at`, with `avail` bytes
+// up to the next structure: { symbols, groups, selectors, bits } - bits is the header length counted
+// from the first byte, 0 when not even the fixed part fits; symbols is -1 when the symbol map and
+// the two counts do not fit or are not plausible (then bits ends after origPtr).
+function bzBlockLayout(at, shift, avail) {
+    var raw = [], n = Math.min(avail, 52), fixed = shift + 105, map, ranges, bit, out;
+    if (n * 8 < fixed || !File.valid(at, n)) return { symbols: -1, bits: 0 };
+    File.read(at, n, raw, 0);
+    out = { symbols: -1, bits: fixed };
+    if (n * 8 < fixed + 16) return out;
+    map = bzBits(raw, fixed, 16);
+    ranges = bzPopCount(map);
+    bit = fixed + 16 + ranges * 16;
+    if (n * 8 < bit + 18) return out;
+    out.groups = bzBits(raw, bit, 3);
+    out.selectors = bzBits(raw, bit + 3, 15);
+    if (!ranges || out.groups < 2 || out.groups > 6 || out.selectors < 1) return out;
+    out.symbols = 0;
+    for (n = 0; n < ranges; n++) out.symbols += bzPopCount(bzBits(raw, fixed + 16 + n * 16, 16));
+    out.ranges = ranges;
+    out.bits = bit + 18;
+    return out;
+}
+
+function blockFields(ds) {
+    var shift = bzShiftAt(ds.offset, BZ_BLOCK_MAGIC), total = ds.totalSize * 8, fields = [], info, bit;
+    if (shift < 0 || total < shift + 48) return undefined;
+    fields.push(bzField("block_magic", shift, 48, SIGNATURE, function (value, d) {
+        var k = bzShiftAt(d.offset, BZ_BLOCK_MAGIC);
+        return "Block start (pi)" + (k > 0 ? ", bit " + k + " of this byte: file bit offset " + (d.offset * 8 + k) : ", byte aligned");
+    }));
+    if (total < shift + 80) return fields;
+    fields.push(bzField("block_crc", shift + 48, 32, CHECKSUM, undefined, "CRC-32 of the uncompressed data of this block (polynomial 0x04C11DB7, most significant bit first)"));
+    if (total < shift + 105) return fields;
+    fields.push(bzField("randomised", shift + 80, 1, NONE, { 0: "not randomised", 1: "randomised block (obsolete, written by bzip2 before 0.9.5)" }));
+    fields.push(bzField("orig_ptr", shift + 81, 24, NONE, undefined, "origPtr: position of the original data in the sorted Burrows-Wheeler matrix; less than the block size"));
+    info = bzBlockLayout(ds.offset, shift, ds.totalSize);
+    if (info.symbols < 0 || info.bits > total) return fields;
+    bit = shift + 105;
+    fields.push(bzField("symbol_map", bit, 16, FLAGS, function () {
+        return info.ranges + " of 16 ranges used, " + info.symbols + " byte values in the block (" + info.ranges + " x 16 map bits follow)";
+    }, "one bit per range of 16 byte values, most significant bit = values 0x00-0x0F; a 16-bit map follows for every range in use"));
+    bit += 16 + info.ranges * 16;
+    fields.push(bzField("huffman_tables", bit, 3, COUNT, undefined, "nGroups: number of Huffman tables, 2..6"));
+    fields.push(bzField("selectors", bit + 3, 15, COUNT, function (value) {
+        return "one table selector per 50 symbols: up to " + (value * 50) + " symbols";
+    }, "nSelectors: number of table selectors"));
+    return fields;
+}
+
+// The 32 bits at an absolute bit position of the file, or -1.
+function bzU32(bit) {
+    var raw = [], at = Math.floor(bit / 8);
+    if (!File.valid(at, 5)) {
+        if ((bit & 7) || !File.valid(at, 4)) return -1;
+        File.read(at, 4, raw, 0);
+    } else {
+        File.read(at, 5, raw, 0);
+    }
+    return bzBits(raw, bit & 7, 32);
+}
+
+// The stream CRC is every block CRC folded in: crc = rotl(crc, 1) ^ blockCrc. Checking it also
+// proves that the blocks were located completely.
+function streamCrcComment(value, ds) {
+    var walk = bzWalk(), i, j, st, crc = 0, block;
+    for (i = 0; i < walk.streams.length; i++) {
+        st = walk.streams[i];
+        if (st.footer < 0 || Math.floor(st.footer / 8) !== ds.offset) continue;
+        for (j = 0; j < st.blocks.length; j++) {
+            block = bzU32(st.blocks[j] + 48);
+            if (block < 0) return undefined;
+            crc = (((crc << 1) | (crc >>> 31)) ^ block) >>> 0;
+        }
+        if (crc === value) return st.blocks.length ? "Valid: the CRCs of the " + st.blocks.length + " block(s) combined" : "Valid: empty stream (no blocks)";
+        return "Mismatch: the " + st.blocks.length + " block(s) found combine to " + Util.hex(crc, 8);
+    }
+    if (st && st.footer < 0 && st.tail >= 0 && Math.floor(st.tail / 8) === ds.offset) return "Not checked: the blocks before it were not all located";
+    return undefined;
+}
+
+function footerFields(ds) {
+    var shift = bzShiftAt(ds.offset, BZ_END_MAGIC), total = ds.totalSize * 8, fields = [], padding;
+    if (shift < 0 || total < shift + 80) return undefined;
+    fields.push(bzField("end_magic", shift, 48, SIGNATURE, function (value, d) {
+        var k = bzShiftAt(d.offset, BZ_END_MAGIC);
+        return "End of stream (sqrt(pi))" + (k > 0 ? ", bit " + k + " of this byte: file bit offset " + (d.offset * 8 + k) : ", byte aligned");
+    }));
+    fields.push(bzField("stream_crc", shift + 48, 32, CHECKSUM, streamCrcComment, "the CRCs of all blocks of the stream combined"));
+    padding = (8 - ((shift + 80) & 7)) & 7;
+    if (padding && total >= shift + 80 + padding) {
+        fields.push(bzField("padding", shift + 80, padding, RESERVED, function () { return padding + " bit(s) to the byte boundary"; }));
+    }
+    return fields;
+}
+
+// ------------------------------------------------------------- scan
+
+function scan() {
+    var walk, size, tail, cursor = 0, i, j, st, start, next, dataEnd, info, shift, header;
+    // No extent: the reader could not decode the file (truncated, damaged); nothing is reported.
+    if (Format.size() < 4) return false;
+    walk = bzWalk();
+    size = walk.size;
+    tail = size;
+    if (!walk.streams.length) {
+        Structs.add("STREAM_HEADER", 0, 4);
+        if (size > 4) Structs.add("COMPRESSED_DATA", 4, size - 4, RAW);
+        return;
+    }
+    for (i = 0; i < walk.streams.length; i++) {
+        st = walk.streams[i];
+        Structs.add("STREAM_HEADER", st.header, 4);
+        cursor = st.header + 4;
+        for (j = 0; j < st.blocks.length; j++) {
+            start = Math.floor(st.blocks[j] / 8);
+            shift = st.blocks[j] - start * 8;
+            next = j + 1 < st.blocks.length ? st.blocks[j + 1] : st.footer;
+            if (next < 0 && st.tail >= 0) tail = Math.floor(st.tail / 8);
+            dataEnd = next >= 0 ? Math.floor(next / 8) : tail;
+            if (start > cursor) Structs.raw(cursor, start - cursor);
+            info = bzBlockLayout(start, shift, dataEnd - start);
+            header = info.bits ? Math.ceil(info.bits / 8) : Math.min(dataEnd - start, shift ? 7 : 6);
+            if (header > dataEnd - start) header = dataEnd - start;
+            Structs.add("BLOCK_HEADER", start, header);
+            // Without a following magic the end of the block is unknown: the rest is undivided data.
+            if (start + header < dataEnd) Structs.add(next >= 0 ? "BLOCK_DATA" : "COMPRESSED_DATA", start + header, dataEnd - start - header, RAW);
+            cursor = dataEnd;
+        }
+        if (st.footer >= 0) {
+            start = Math.floor(st.footer / 8);
+            if (start > cursor) Structs.raw(cursor, start - cursor);
+            Structs.add("STREAM_FOOTER", start, st.end - start, FOOTER);
+            cursor = st.end;
+        } else {
+            if (st.tail >= 0) tail = Math.floor(st.tail / 8);
+            if (cursor < tail) Structs.add("COMPRESSED_DATA", cursor, tail - cursor, RAW);
+            if (tail < size) Structs.add("STREAM_FOOTER", tail, size - tail, FOOTER);
+            cursor = size;
+        }
+    }
+    if (cursor < size) Structs.raw(cursor, size - cursor);
+}
