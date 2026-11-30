@@ -1,0 +1,428 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// LHA/LZH and LArc/PMarc method tags. All offsets are obtained from the
+// headers; no reader fact tables or decompression are needed.
+//
+// Level  Size field       Fixed part                 Time       Extension size
+//   0    u8 + 2           22 + name + CRC [OS data]    DOS        none
+//   1    u8 + 2 (base)    25 + name + first size      DOS        u16
+//   2    u16 (whole)      24 + extension chain        Unix       u16
+//   3    u32 at +24       28 + extension chain        Unix       u32
+//
+// Level 1's packed size includes the extensions, but excludes the base
+// header. Its first extension size is the last word of the base header.
+// Size words are assigned to the following extension here, so occurrences
+// do not overlap. A zero size ends the chain and has its own occurrence.
+// OS-9/68K ('K') level 2 sizes exclude the final two-byte zero size word.
+// Header CRC-16/IBM covers the entire header, with its own bytes zeroed;
+// level 0/1's byte checksum covers header_size bytes starting at +2.
+// Offset 19 holds DOS attributes at levels 0/1; at levels 2/3 it is reserved
+// (fixed 0x20), and DOS attributes are stored in extension 0x40.
+//
+// Extended type   Meaning                      Data (excluding size/type)
+//   00           common                       header CRC u16, optional data
+//   01 / 02      filename / directory          bytes (directory separator FF)
+//   3F           comment                      bytes
+//   40 / 41      DOS attributes / NT times     u16 / three FILETIMEs
+//   42           large file sizes             packed u64, original u64
+//   44 / 45      Unicode filename / directory UTF-16LE
+//   46           code page                    u32
+//   50 / 51      Unix mode / owner ids        u16 / gid u16, uid u16
+//   52 / 53      Unix group / user name       bytes
+//   54           Unix modification time       u32
+
+function fileTypes() { return ["LHA"]; }
+
+var LHA_MAX_OCCURRENCES = 262144 - 8;
+var LHA_MAX_TEXT = 4096;
+var LHA_CRC_BUDGET = 16 * 1024 * 1024;
+
+var LHA_METHODS = {
+    "-lh0-": "Stored", "-lh1-": "LZH: 4 KiB dictionary, adaptive Huffman",
+    "-lh2-": "LZH: 8 KiB dictionary, adaptive Huffman", "-lh3-": "LZH: 8 KiB dictionary, static Huffman",
+    "-lh4-": "LZH: 4 KiB dictionary, static Huffman", "-lh5-": "LZH: 8 KiB dictionary, static Huffman",
+    "-lh6-": "LZH: 32 KiB dictionary, static Huffman", "-lh7-": "LZH: 64 KiB dictionary, static Huffman",
+    "-lhd-": "Directory or symbolic link", "-lzs-": "LArc LZSS: 2 KiB dictionary",
+    "-lz4-": "LArc: stored", "-lz5-": "LArc LZSS: 4 KiB dictionary",
+    "-pm0-": "PMarc: stored", "-pm1-": "PMarc method 1", "-pm2-": "PMarc method 2",
+    "-lk7-": "LHARK method 7"
+};
+
+var LHA_OS = {
+    0: "Generic / unspecified", 0x32: "OS/2", 0x39: "OS-9", 0x41: "Amiga", 0x43: "CP/M",
+    0x46: "FLEX", 0x48: "Human68k", 0x4B: "OS-9/68K", 0x4D: "MS-DOS", 0x54: "TownsOS",
+    0x55: "Unix", 0x57: "Windows 95", 0x61: "Atari TOS", 0x6D: "Macintosh", 0x77: "Windows NT"
+};
+
+var LHA_EXT_TYPES = {
+    0x00: "Common header (header CRC-16)", 0x01: "Filename", 0x02: "Directory name",
+    0x3F: "Comment", 0x40: "MS-DOS attributes", 0x41: "Windows times (FILETIME)",
+    0x42: "64-bit file sizes", 0x44: "Unicode filename", 0x45: "Unicode directory name", 0x46: "Code page",
+    0x50: "Unix permissions", 0x51: "Unix group/user ids", 0x52: "Unix group name",
+    0x53: "Unix user name", 0x54: "Unix modification time"
+};
+
+function structs() {
+    return [
+        { id: 1, name: "HEADER_LEVEL0", fields: lhaHeaderFields, description: "Level 0 member header, including its filename, data CRC and optional OS information." },
+        { id: 2, name: "HEADER_LEVEL1", fields: lhaHeaderFields, description: "Level 1 base header. Its packed size includes the extended headers; its final size word belongs to the following occurrence." },
+        { id: 3, name: "HEADER_LEVEL2", fields: lhaHeaderFields, description: "Level 2 fixed header. The total header size includes the extension chain." },
+        { id: 4, name: "HEADER_LEVEL3", fields: lhaHeaderFields, description: "Level 3 fixed header, with a 32-bit total header size and extension sizes." },
+        { id: 5, name: "EXTENDED_HEADER16", fields: lhaExtensionFields, description: "Extended header with a 16-bit size, type id and type-specific data." },
+        { id: 6, name: "EXTENDED_HEADER32", fields: lhaExtensionFields, description: "Level 3 extended header with a 32-bit size, type id and type-specific data." },
+        { id: 7, name: "EXTENDED_HEADER_END16", fields: [ u16("next_header_size", SIZE, "Zero: end of extended headers") ] },
+        { id: 8, name: "EXTENDED_HEADER_END32", fields: [ u32("next_header_size", SIZE, "Zero: end of extended headers") ] },
+        { id: 9, name: "PACKED_DATA", description: "Stored or compressed member contents; extension bytes are excluded from this range." },
+        { id: 10, name: "ARCHIVE_END", fields: [ u8("end_marker", ID, "Zero: end of archive") ] },
+        { id: 11, name: "TRAILING_DATA", description: "Bytes after the archive end marker (an overlay)." },
+        { id: 12, name: "HEADER_PADDING", description: "Bytes between the extension terminator and the declared end of a level 2 or 3 header." }
+    ];
+}
+
+function lhaMethodComment(v) {
+    if (LHA_METHODS[v] !== undefined) return LHA_METHODS[v];
+    return /^-pm.-$/.test(v) ? "PMarc method " + v.charAt(3) : "Unknown compression method";
+}
+
+function lhaOsComment(v) { return LHA_OS[v] === undefined ? "Unknown OS id" : LHA_OS[v]; }
+
+function lhaAttributes(v) {
+    var names = [[1, "read-only"], [2, "hidden"], [4, "system"], [8, "volume label"], [16, "directory"], [32, "archive"]],
+        out = [], i;
+    for (i = 0; i < names.length; i++) if (v & names[i][0]) out.push(names[i][1]);
+    return out.length ? out.join(", ") : "No DOS attributes";
+}
+
+function lhaPad2(v) { return v < 10 ? "0" + v : "" + v; }
+
+function lhaDosTime(v) {
+    if (!v) return "0";
+    return (1980 + (v >>> 25)) + "-" + lhaPad2((v >>> 21) & 15) + "-" + lhaPad2((v >>> 16) & 31) + " " +
+        lhaPad2((v >>> 11) & 31) + ":" + lhaPad2((v >>> 5) & 63) + ":" + lhaPad2((v & 31) * 2);
+}
+
+function lhaDosTimeComment(v) {
+    if (!v) return "Not set";
+    var month = (v >>> 21) & 15, day = (v >>> 16) & 31;
+    return month < 1 || month > 12 || day < 1 || day > 31 || ((v >>> 11) & 31) > 23 ||
+        ((v >>> 5) & 63) > 59 || (v & 31) > 29 ? "Invalid DOS date/time" : "DOS date/time (local time)";
+}
+
+function lhaUnixTime(v) { var s = Util.utc(v); return s === undefined ? "" + v : s; }
+
+function lhaTimeField(name, unix) {
+    var f = u32(name, TIMESTAMP, unix ? "Unix time (UTC)" : lhaDosTimeComment);
+    f.display = unix ? lhaUnixTime : lhaDosTime;
+    return f;
+}
+
+function lhaMode(v) {
+    var kinds = { 0x1000: "FIFO", 0x2000: "character device", 0x4000: "directory", 0x6000: "block device",
+        0x8000: "regular file", 0xA000: "symbolic link", 0xC000: "socket" };
+    return (kinds[v & 0xF000] || "Unix mode") + ", permissions 0" + (v & 0xFFF).toString(8);
+}
+
+function lhaHexBytes(name, n) { var f = bytes(name, n); f.hex = 32; return f; }
+
+function lhaDirectory(v) { return v.split(String.fromCharCode(255)).join("/"); }
+
+function lhaText(fields, name, n, directory) {
+    var shown = Math.min(n, LHA_MAX_TEXT), f;
+    if (shown > 0) {
+        f = chars(name, shown);
+        if (directory) f.display = lhaDirectory;
+        fields.push(f);
+    }
+    if (n > shown) fields.push(lhaHexBytes(name + "_remainder", n - shown));
+}
+
+// Validate a base header independently of scan(): callers may supply any ds.
+function lhaBase(o, limit) {
+    var level, method, n, baseSize, fixedSize, headerSize, os = -1;
+    if (o < 0 || limit > File.size() || limit - o < 21 || !File.valid(o, 21)) return null;
+    method = File.bytes(o + 2, 5);
+    if (!/^-(lh.|lz.|pm.|lk.)-$/.test(method)) return null;
+    level = File.u8(o + 20);
+    if (level < 2) {
+        if (limit - o < 22) return null;
+        n = File.u8(o + 21);
+        baseSize = File.u8(o) + 2;
+        if (baseSize < 22 + n || baseSize > limit - o || !File.valid(o, baseSize)) return null;
+        fixedSize = baseSize;
+        if (level === 1) {
+            if (baseSize < 27 + n) return null;
+            fixedSize -= 2;
+            os = File.u8(o + 24 + n);
+        } else if (baseSize > 24 + n) os = File.u8(o + 24 + n);
+        headerSize = baseSize;
+    } else if (level === 2) {
+        baseSize = fixedSize = 24;
+        if (limit - o < 24) return null;
+        os = File.u8(o + 23);
+        headerSize = File.u16(o) + (os === 0x4B ? 2 : 0);
+        if (headerSize < 26 || headerSize > limit - o || !File.valid(o, headerSize)) return null;
+    } else if (level === 3) {
+        baseSize = fixedSize = 28;
+        if (limit - o < 28 || File.u16(o) !== 4) return null;
+        headerSize = File.u32(o + 24);
+        if (headerSize < 32 || headerSize > limit - o || !File.valid(o, headerSize)) return null;
+        os = File.u8(o + 23);
+    } else return null;
+    return { offset: o, level: level, nameSize: n || 0, baseSize: baseSize, fixedSize: fixedSize,
+        headerSize: headerSize, packed: File.u32(o + 7), original: File.u32(o + 11), os: os };
+}
+
+function lhaBaseSizeComment(v, ds) {
+    if (!File.valid(ds.offset, 21)) return undefined;
+    if (File.u8(ds.offset + 20) < 2) return (v + 2) + " bytes including size and checksum";
+    if (!File.valid(ds.offset, 24)) return undefined;
+    return v + " bytes" + (File.u8(ds.offset + 23) === 0x4B ? " (OS-9/68K: excludes final size word)" : " including extensions");
+}
+
+function lhaChecksumComment(v, ds) {
+    var h = lhaBase(ds.offset, File.size()), a = [], sum = 0, i;
+    if (!h || h.level > 1) return undefined;
+    File.read(ds.offset + 2, h.baseSize - 2, a);
+    for (i = 0; i < a.length; i++) sum = (sum + a[i]) & 255;
+    return sum === v ? "Valid: sum of header bytes modulo 256" : "Mismatch: computed " + Util.hex(sum, 2);
+}
+
+function lhaPackedSizeComment(v, ds) {
+    var h = lhaArchive().headers["h" + ds.offset];
+    if (h && h.level === 1 && h.dataSize !== undefined)
+        return v + " bytes including " + h.extensionSize + " extension bytes; packed data " + h.dataSize + " bytes";
+    return v + " bytes";
+}
+
+function lhaHeaderFields(ds) {
+    var h = lhaBase(ds.offset, File.size()), f = [], n, remaining, osAt;
+    if (!h || h.fixedSize > ds.totalSize || ds.totalSize < 21 || h.level + 1 !== ds.id) return [];
+    if (h.level < 2) f.push(u8("header_size", SIZE, lhaBaseSizeComment), u8("header_checksum", CHECKSUM, lhaChecksumComment));
+    else if (h.level === 2) f.push(u16("header_size", SIZE, lhaBaseSizeComment));
+    else f.push(u16("word_size", SIZE, "4: 32-bit extended header sizes"));
+    var method = chars("method", 5, STRING | ID);
+    method.comment = lhaMethodComment;
+    f.push(method, u32("packed_size", SIZE, lhaPackedSizeComment), u32("original_size", SIZE),
+        lhaTimeField("modification_time", h.level >= 2),
+        h.level < 2 ? u8("attributes", FLAGS, lhaAttributes) : u8("reserved", RESERVED, "Fixed value 0x20"),
+        u8("header_level", ID, "Header level " + h.level));
+    if (h.level < 2) {
+        n = h.nameSize;
+        f.push(u8("name_size", SIZE));
+        lhaText(f, "filename", n, false);
+        remaining = h.fixedSize - 22 - n;
+        if (remaining >= 2) {
+            f.push(u16("file_crc16", CHECKSUM, "CRC-16/IBM of the uncompressed contents"));
+            remaining -= 2;
+            if (remaining > 0) {
+                f.push(u8("os_id", ID, lhaOsComment));
+                remaining--;
+                osAt = ds.offset + 24 + n;
+                if (File.u8(osAt) === 0x55 && h.level === 0 && remaining >= 11) {
+                    f.push(u8("unix_extension_version", ID), lhaTimeField("unix_modification_time", true),
+                        u16("unix_mode", FLAGS, lhaMode), u16("unix_uid"), u16("unix_gid"));
+                    remaining -= 11;
+                }
+            }
+        }
+        if (remaining > 0) f.push(lhaHexBytes("base_header_extra", remaining));
+    } else {
+        f.push(u16("file_crc16", CHECKSUM, "CRC-16/IBM of the uncompressed contents"), u8("os_id", ID, lhaOsComment));
+        if (h.level === 3) f.push(u32("total_header_size", SIZE, "Includes the fixed header, extensions and terminator"));
+    }
+    return layout(f);
+}
+
+function lhaExtensionType(v) { return LHA_EXT_TYPES[v] === undefined ? "Unknown extension (preserved as data)" : LHA_EXT_TYPES[v]; }
+
+// FILETIME division uses 16-bit limbs; it never rounds the stored 64-bit value.
+function lhaWindowsTime(o) {
+    var seconds = 0, remainder = 0, current, i, s;
+    if (!File.valid(o, 8)) return undefined;
+    if (File.u32(o) === 0 && File.u32(o + 4) === 0) return "0";
+    for (i = 3; i >= 0; i--) {
+        current = remainder * 65536 + File.u16(o + i * 2);
+        seconds = seconds * 65536 + Math.floor(current / 10000000);
+        remainder = current % 10000000;
+    }
+    s = Util.utc(seconds - 11644473600);
+    return s === undefined ? undefined : s;
+}
+
+function lhaWindowsTimeField(name, relative) {
+    var f = u64(name, TIMESTAMP, "Windows FILETIME (UTC)");
+    f.display = function (v, ds) { var s = lhaWindowsTime(ds.offset + relative); return s === undefined ? "" + v : s; };
+    return f;
+}
+
+function lhaExtensionFields(ds) {
+    var w = ds.id === 5 ? 2 : (ds.id === 6 ? 4 : 0), n, type, left, f, used = 0;
+    if (!w || ds.totalSize < w + 1 || !File.valid(ds.offset, ds.totalSize)) return [];
+    n = w === 2 ? File.u16(ds.offset) : File.u32(ds.offset);
+    if (n < w + 1 || n > ds.totalSize) return [];
+    type = File.u8(ds.offset + w);
+    left = n - w - 1;
+    f = [ w === 2 ? u16("extension_size", SIZE) : u32("extension_size", SIZE), u8("type", ID, lhaExtensionType) ];
+    if (type === 0 && left >= 2) {
+        f.push(u16("header_crc16", CHECKSUM, lhaHeaderCrcComment)); used = 2;
+    } else if (type === 1 || type === 2 || type === 0x3F || type === 0x52 || type === 0x53) {
+        lhaText(f, { 1: "filename", 2: "directory", 63: "comment", 82: "group_name", 83: "user_name" }[type], left, type === 2);
+        used = left;
+    } else if (type === 0x40 && left >= 2) {
+        f.push(u16("dos_attributes", FLAGS, lhaAttributes)); used = 2;
+    } else if (type === 0x41 && left >= 24) {
+        f.push(lhaWindowsTimeField("creation_time", w + 1), lhaWindowsTimeField("modification_time", w + 9),
+            lhaWindowsTimeField("access_time", w + 17)); used = 24;
+    } else if (type === 0x42 && left >= 16) {
+        f.push(u64("packed_size", SIZE, "Packed contents only, excluding level 1 extensions"), u64("original_size", SIZE)); used = 16;
+    } else if (type === 0x46 && left >= 4) {
+        f.push(u32("code_page", ID)); used = 4;
+    } else if (type === 0x50 && left >= 2) {
+        f.push(u16("unix_mode", FLAGS, lhaMode)); used = 2;
+    } else if (type === 0x51 && left >= 4) {
+        f.push(u16("unix_gid"), u16("unix_uid")); used = 4;
+    } else if (type === 0x54 && left >= 4) {
+        f.push(lhaTimeField("unix_modification_time", true)); used = 4;
+    }
+    if (left > used) f.push(lhaHexBytes("data", left - used));
+    return layout(f);
+}
+
+function lhaCrcTable() {
+    var table = [], i, j, crc;
+    for (i = 0; i < 256; i++) {
+        crc = i;
+        for (j = 0; j < 8; j++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xA001 : 0);
+        table.push(crc);
+    }
+    return table;
+}
+
+var LHA_CRC_TABLE = lhaCrcTable();
+
+function lhaCrc16(o, n, zero) {
+    var crc = 0, a = [], pos = 0, count, i, b;
+    if (n > LHA_CRC_BUDGET || !File.valid(o, n)) return undefined;
+    while (pos < n) {
+        count = Math.min(4096, n - pos);
+        File.read(o + pos, count, a);
+        for (i = 0; i < count; i++) {
+            b = o + pos + i === zero || o + pos + i === zero + 1 ? 0 : a[i];
+            crc = (crc >>> 8) ^ LHA_CRC_TABLE[(crc ^ b) & 255];
+        }
+        pos += count;
+    }
+    return crc;
+}
+
+function lhaHeaderCrcComment(v, ds) {
+    var archive = lhaArchive(), ext = archive.extensions["e" + ds.offset], h, crc;
+    if (!ext) return "CRC-16/IBM of the entire header (CRC bytes treated as zero)";
+    h = archive.headers["h" + ext.header];
+    if (!h || !h.complete || h.commonCount !== 1) return "Not verified: incomplete header or duplicate common headers";
+    if (!h.verifyCrc) return "Not verified: header checksum work budget exceeded";
+    crc = Format.memo("lha.crc16." + h.offset, function () { return lhaCrc16(h.offset, h.headerSize, ext.crc); });
+    return crc === v ? "Valid: CRC-16/IBM of the entire header" : "Mismatch: computed " + Util.hex(crc, 4);
+}
+
+function lhaArchive() { return Format.memo("lha.headers", lhaReadArchive); }
+
+// Return only exactly representable 64-bit sizes. The raw u64 fields remain
+// available even when a size cannot safely be used as a JavaScript offset.
+function lhaExactSize(o) {
+    var hi = File.u32(o + 4);
+    return hi < 0x200000 ? hi * 0x100000000 + File.u32(o) : -1;
+}
+
+// The plan contains only disjoint, validated ranges. On damaged sizes, preserve
+// the readable prefix and show the remaining bytes as RAW_DATA; never guess a
+// packed-data boundary. Reserve slots for data, terminators and a final tail.
+function lhaReadArchive() {
+    var result = { parts: [], headers: {}, extensions: {} }, parts = result.parts, total = File.size(), o = 0,
+        h, pos, end, w, n, type, extensionSize, done, dataSize, largePacked, crcBudget = LHA_CRC_BUDGET;
+    while (o < total && parts.length < LHA_MAX_OCCURRENCES - 4) {
+        // Zero ends the archive even when an overlay resembles a member header.
+        if (File.u8(o) === 0) {
+            parts.push({ name: "ARCHIVE_END", offset: o, size: 1 });
+            o++;
+            if (o < total) parts.push({ name: "TRAILING_DATA", offset: o, size: total - o });
+            o = total;
+            break;
+        }
+        h = lhaBase(o, total);
+        if (!h) break;
+        result.headers["h" + o] = h;
+        parts.push({ name: "HEADER_LEVEL" + h.level, offset: o, size: h.fixedSize });
+        pos = o + h.fixedSize;
+        h.commonCount = 0;
+        if (h.level === 0) {
+            end = o + h.baseSize;
+            dataSize = h.packed;
+        } else {
+            w = h.level === 3 ? 4 : 2;
+            end = h.level === 1 ? o + h.baseSize + h.packed : o + h.headerSize;
+            // A corrupt packed size must not enlarge the readable region.
+            end = Math.min(end, total);
+            extensionSize = 0;
+            largePacked = null;
+            done = false;
+            while (pos <= end - w && parts.length < LHA_MAX_OCCURRENCES - 4) {
+                n = w === 2 ? File.u16(pos) : File.u32(pos);
+                if (n === 0) {
+                    parts.push({ name: w === 2 ? "EXTENDED_HEADER_END16" : "EXTENDED_HEADER_END32", offset: pos, size: w });
+                    pos += w;
+                    done = true;
+                    break;
+                }
+                if (n < w + 1 || n > end - pos || !File.valid(pos, n) ||
+                    (h.level === 1 && n > h.packed - extensionSize)) break;
+                type = File.u8(pos + w);
+                parts.push({ name: w === 2 ? "EXTENDED_HEADER16" : "EXTENDED_HEADER32", offset: pos, size: n });
+                if (type === 0) {
+                    h.commonCount++;
+                    if (n >= w + 3) result.extensions["e" + pos] = { header: o, crc: pos + w + 1 };
+                }
+                if (type === 0x42 && n >= w + 17) largePacked = lhaExactSize(pos + w + 1);
+                extensionSize += n;
+                pos += n;
+            }
+            if (!done) { o = pos; break; }
+            if (h.level === 1) {
+                h.headerSize = pos - o;
+                h.extensionSize = extensionSize;
+                end = pos;
+                dataSize = h.packed - extensionSize;
+            } else {
+                end = o + h.headerSize;
+                if (pos < end) parts.push({ name: "HEADER_PADDING", offset: pos, size: end - pos });
+                dataSize = h.packed;
+            }
+            if (largePacked !== null) {
+                if (largePacked < 0 || !File.valid(end, largePacked)) { o = end; break; }
+                dataSize = largePacked;
+            }
+        }
+        h.complete = true;
+        h.verifyCrc = h.headerSize <= crcBudget;
+        if (h.commonCount === 1 && h.verifyCrc) crcBudget -= h.headerSize;
+        if (!File.valid(end, dataSize)) { o = end; break; }
+        h.dataSize = dataSize;
+        if (dataSize > 0) parts.push({ name: "PACKED_DATA", offset: end, size: dataSize });
+        o = end + dataSize;
+    }
+    if (o < total) parts.push({ name: "RAW_DATA", offset: o, size: total - o });
+    return result;
+}
+
+function scan() {
+    var parts = lhaArchive().parts, i, p;
+    for (i = 0; i < parts.length && Structs.count() < LHA_MAX_OCCURRENCES; i++) {
+        p = parts[i];
+        if (p.size > 0 && File.valid(p.offset, p.size)) {
+            if (p.name === "RAW_DATA") Structs.raw(p.offset, p.size);
+            else Structs.add(p.name, p.offset, p.size, p.name === "PACKED_DATA" || p.name === "TRAILING_DATA" ? RAW :
+                (p.name === "ARCHIVE_END" ? FOOTER : STRUCT));
+        }
+    }
+}

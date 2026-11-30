@@ -1,0 +1,291 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// CPIO: a chain of headers, NUL-terminated names and stored member data.
+// There is no archive-wide header. TRAILER!!! is a member whose name ends
+// the chain; bytes after its alignment padding fill the last archive record.
+// No reader fact tables are required.
+//
+//   magic             header   numeric fields             name/data alignment
+//   070707 (binary)      26   16-bit words, either order   2 / 2
+//   070707 (odc)         76   ASCII octal                  1 / 1
+//   070701 (newc)       110   ASCII hexadecimal            4 / 4
+//   070702 (crc)        110   ASCII hexadecimal            4 / 4
+//
+// The two binary 32-bit values store the HIGH word first even in a
+// little-endian archive. Their physical words and combined values are shown.
+// crc uses the newc layout; check is an unsigned byte sum, not a CRC-32.
+// SPEC headers decode the textual numbers and the split binary values.
+// Header layout names follow the existing CPIO schema; newc and crc share
+// cpio_newc_header. The remaining structures have appended ids.
+
+function fileTypes() { return ["CPIO"]; }
+
+var CPIO_MAX_OCCURRENCES = 262144 - 64;
+var CPIO_MAX_MEMBERS = 262144;
+var CPIO_MAX_NAME_TEXT = 4096;
+
+// Physical header fields: [name, width, role]. Offsets are cumulative.
+var CPIO_BINARY_FIELDS = [
+    ["magic", 2, SIGNATURE], ["dev", 2, ID], ["ino", 2, ID], ["mode", 2, FLAGS],
+    ["uid", 2, NONE], ["gid", 2, NONE], ["nlink", 2, COUNT], ["rdev", 2, ID],
+    ["mtime_high", 2, NONE], ["mtime_low", 2, NONE], ["namesize", 2, SIZE],
+    ["filesize_high", 2, NONE], ["filesize_low", 2, NONE]
+];
+
+var CPIO_ODC_FIELDS = [
+    ["magic", 6, SIGNATURE], ["dev", 6, ID], ["ino", 6, ID], ["mode", 6, FLAGS],
+    ["uid", 6, NONE], ["gid", 6, NONE], ["nlink", 6, COUNT], ["rdev", 6, ID],
+    ["mtime", 11, TIMESTAMP], ["namesize", 6, SIZE], ["filesize", 11, SIZE]
+];
+
+var CPIO_NEWC_FIELDS = [
+    ["magic", 6, SIGNATURE], ["ino", 8, ID], ["mode", 8, FLAGS],
+    ["uid", 8, NONE], ["gid", 8, NONE], ["nlink", 8, COUNT], ["mtime", 8, TIMESTAMP],
+    ["filesize", 8, SIZE], ["devmajor", 8, ID], ["devminor", 8, ID],
+    ["rdevmajor", 8, ID], ["rdevminor", 8, ID], ["namesize", 8, SIZE], ["check", 8, CHECKSUM]
+];
+
+// File type bits of st_mode, as displayed by ls -l.
+var CPIO_MODE_TYPES = { 0x1000: "p", 0x2000: "c", 0x4000: "d", 0x6000: "b",
+    0x8000: "-", 0xA000: "l", 0xC000: "s", 0xE000: "w" };
+
+function structs() {
+    return [
+        { id: 1, name: "cpio_binary_le_header", specHandle: cpioHeaderRows,
+            description: "Old binary cpio header, little-endian words; 32-bit values have the high word first." },
+        { id: 2, name: "cpio_binary_be_header", endian: BE, specHandle: cpioHeaderRows,
+            description: "Old binary cpio header, big-endian words." },
+        { id: 3, name: "cpio_odc_header", specHandle: cpioHeaderRows,
+            description: "Portable old ASCII (odc) header: fixed-width octal numbers, without alignment padding." },
+        { id: 4, name: "cpio_newc_header", specHandle: cpioHeaderRows,
+            description: "New ASCII (newc or crc) header: fixed-width hexadecimal numbers and four-byte alignment." },
+        { id: 5, name: "NAME", fields: cpioNameFields,
+            description: "Member path, including its terminating NUL. TRAILER!!! marks the end of the archive." },
+        { id: 6, name: "NAME_PADDING", fields: cpioPaddingFields, sizedFields: true,
+            description: "Alignment bytes between the member name and its data (binary: two bytes, newc/crc: four)." },
+        { id: 7, name: "DATA", description: "Stored member contents, or the target path of a symbolic link." },
+        { id: 8, name: "DATA_PADDING", fields: cpioPaddingFields, sizedFields: true,
+            description: "Alignment bytes after member data (binary: two bytes, newc/crc: four)." },
+        { id: 9, name: "TRAILER", specHandle: cpioHeaderRows,
+            description: "Header of the TRAILER!!! member, with the same layout as other members of this archive." },
+        { id: 10, name: "TRAILING_PADDING", fields: cpioPaddingFields, sizedFields: true,
+            description: "Record fill after TRAILER!!!, normally zero bytes up to a 512-byte archive boundary." }
+    ];
+}
+
+// Decode only a complete fixed header. Invalid digits never become NaN or a
+// partial parseInt result. The largest value is odc's 33-bit octal number.
+function cpioHeader(offset) {
+    var h, magic, fields, i, at = 0, f, text, value;
+    if (!File.valid(offset, 2)) return null;
+    value = File.u16(offset);
+    if (value === 0x71C7 || value === 0xC771) {
+        if (!File.valid(offset, 26)) return null;
+        h = { binary: true, big: value === 0xC771, size: 26, alignment: 2,
+            fields: CPIO_BINARY_FIELDS, values: [] };
+        h.name = h.big ? "cpio_binary_be_header" : "cpio_binary_le_header";
+        for (i = 0; i < CPIO_BINARY_FIELDS.length; i++) h.values.push(File.u16(offset + i * 2, h.big));
+        h.mtime = h.values[8] * 65536 + h.values[9];
+        h.namesize = h.values[10];
+        h.filesize = h.values[11] * 65536 + h.values[12];
+        return h;
+    }
+    if (!File.valid(offset, 6)) return null;
+    magic = File.bytes(offset, 6);
+    if (magic !== "070707" && magic !== "070701" && magic !== "070702") return null;
+    h = { binary: false, big: false, crc: magic === "070702", magic: magic, values: [] };
+    h.odc = magic === "070707";
+    h.name = h.odc ? "cpio_odc_header" : "cpio_newc_header";
+    h.size = h.odc ? 76 : 110;
+    h.alignment = h.odc ? 1 : 4;
+    fields = h.odc ? CPIO_ODC_FIELDS : CPIO_NEWC_FIELDS;
+    h.fields = fields;
+    if (!File.valid(offset, h.size)) return null;
+    text = File.bytes(offset, h.size);
+    for (i = 0; i < fields.length; i++) {
+        f = fields[i];
+        value = text.substring(at, at + f[1]);
+        if (i === 0) h.values.push(value);
+        else {
+            if (!(h.odc ? /^[0-7]+$/ : /^[0-9A-Fa-f]+$/).test(value)) return null;
+            h.values.push(parseInt(value, h.odc ? 8 : 16));
+        }
+        at += f[1];
+    }
+    h.mtime = h.values[h.odc ? 8 : 6];
+    h.namesize = h.values[h.odc ? 9 : 12];
+    h.filesize = h.values[h.odc ? 10 : 7];
+    return h;
+}
+
+function cpioMode(mode) {
+    var out = CPIO_MODE_TYPES[mode & 0xF000] || "?", bits = "rwxrwxrwx", i, on, c;
+    for (i = 0; i < 9; i++) {
+        on = (mode & (0x100 >> i)) !== 0;
+        c = on ? bits.charAt(i) : "-";
+        if (i === 2 && (mode & 0x800)) c = on ? "s" : "S";
+        if (i === 5 && (mode & 0x400)) c = on ? "s" : "S";
+        if (i === 8 && (mode & 0x200)) c = on ? "t" : "T";
+        out += c;
+    }
+    return out;
+}
+
+function cpioTime(seconds) {
+    var text = Util.utc(seconds);
+    return text === undefined ? String(seconds) + " seconds since the Unix epoch" : text + " UTC";
+}
+
+function cpioHeaderNote(name, value, h) {
+    if (name === "magic") return h.binary ? "070707; old binary, " + (h.big ? "big" : "little") + " endian" :
+        h.odc ? "odc: ASCII octal" : h.crc ? "crc: ASCII hexadecimal with a byte-sum checksum" : "newc: ASCII hexadecimal";
+    if (name === "mode") return cpioMode(value) + "; octal 0" + value.toString(8);
+    if (name === "mtime") return cpioTime(value);
+    if (name === "mtime_high" || name === "mtime_low") return (name === "mtime_high" ? "High" : "Low") +
+        " word of mtime = " + h.mtime + "; " + cpioTime(h.mtime);
+    if (name === "filesize_high" || name === "filesize_low") return (name === "filesize_high" ? "High" : "Low") +
+        " word of filesize = " + h.filesize + " bytes";
+    if (name === "filesize") return value + " bytes";
+    if (name === "namesize") return value + " bytes, including the terminating NUL";
+    if (name === "check") return h.crc ? "Unsigned data-byte sum modulo 2^32 (not CRC-32)" :
+        value === 0 ? "Unused in newc; must be zero" : "Invalid: newc requires zero";
+    return undefined;
+}
+
+function cpioIsTrailer(nameOffset, namesize) {
+    // The pathname ends at its first NUL; the declared name area may include
+    // additional NUL bytes. Keep namesize unchanged for member alignment.
+    return namesize >= 11 && File.valid(nameOffset, namesize) && File.bytes(nameOffset, 11) === "TRAILER!!!\0";
+}
+
+function cpioHeaderRows(ds) {
+    var h, rows = [], i, at = 0, f;
+    if (ds.totalSize <= 0 || !File.valid(ds.offset, ds.totalSize)) return undefined;
+    h = cpioHeader(ds.offset);
+    if (!h || ds.totalSize < h.size) return undefined;
+    if (ds.name === "TRAILER") {
+        if (!cpioIsTrailer(ds.offset + h.size, h.namesize)) return undefined;
+    } else if (ds.name !== h.name) return undefined;
+    for (i = 0; i < h.fields.length; i++) {
+        f = h.fields[i];
+        // A numeric SPEC value is converted to its row's scalar type. Text
+        // fields therefore use a decoded decimal display string, preserving
+        // all 32 (newc) or 33 (odc) bits instead of narrowing to a character.
+        rows.push({ name: f[0], type: h.binary ? "uint16" : "char[" + f[1] + "]",
+            offset: at, size: f[1], role: f[2], value: h.binary ? h.values[i] : String(h.values[i]), endian: h.big ? BE : LE,
+            comment: cpioHeaderNote(f[0], h.values[i], h) });
+        at += f[1];
+    }
+    if (h.binary) {
+        rows.push({ name: "mtime", type: "uint32", offset: 16, size: 4, role: TIMESTAMP,
+            value: h.mtime, endian: h.big ? BE : LE, comment: cpioTime(h.mtime) + "; high word first" });
+        rows.push({ name: "filesize", type: "uint32", offset: 22, size: 4, role: SIZE,
+            value: h.filesize, endian: h.big ? BE : LE, comment: h.filesize + " bytes; high word first" });
+    }
+    return rows;
+}
+
+// A bounded UTF-8 check lets arbitrary Unix path bytes display without
+// making the host reject a record. Invalid sequences are escaped instead.
+function cpioUtf8(text) {
+    var i = 0, n = text.length, c, left, cp, min;
+    while (i < n) {
+        c = text.charCodeAt(i++);
+        if (c < 0x80) continue;
+        if (c >= 0xC2 && c <= 0xDF) { left = 1; cp = c & 31; min = 0x80; }
+        else if (c >= 0xE0 && c <= 0xEF) { left = 2; cp = c & 15; min = 0x800; }
+        else if (c >= 0xF0 && c <= 0xF4) { left = 3; cp = c & 7; min = 0x10000; }
+        else return false;
+        if (i + left > n) return false;
+        while (left-- > 0 && i < n) {
+            c = text.charCodeAt(i++);
+            if ((c & 0xC0) !== 0x80) return false;
+            cp = cp * 64 + (c & 63);
+        }
+        if (cp < min || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) return false;
+    }
+    return true;
+}
+
+function cpioNameText(ds) {
+    var n = Math.min(ds.totalSize, CPIO_MAX_NAME_TEXT), text, nul, utf8, out = "", i, c;
+    if (n <= 0 || !File.valid(ds.offset, n)) return "";
+    text = File.bytes(ds.offset, n);
+    nul = text.indexOf("\0");
+    if (nul >= 0) text = text.substring(0, nul);
+    utf8 = cpioUtf8(text);
+    for (i = 0; i < text.length; i++) {
+        c = text.charCodeAt(i);
+        if (c >= 0x20 && c !== 0x7F && (c < 0x80 || utf8)) out += text.charAt(i);
+        else out += "\\x" + (c < 16 ? "0" : "") + c.toString(16).toUpperCase();
+    }
+    return out;
+}
+
+function cpioNameFields(ds) {
+    var n = Math.min(ds.totalSize, CPIO_MAX_NAME_TEXT), f;
+    if (n <= 0 || !File.valid(ds.offset, ds.totalSize)) return undefined;
+    f = chars("name", n);
+    f.display = function (value, d) { return cpioNameText(d); };
+    f.utf8 = true;       // cpioNameText escapes every non-UTF-8 byte
+    f.comment = function (value, d) {
+        if (cpioIsTrailer(d.offset, d.totalSize)) return "End of archive";
+        if (d.totalSize > CPIO_MAX_NAME_TEXT) return "First " + CPIO_MAX_NAME_TEXT + " of " + d.totalSize + " name bytes";
+        return "NUL-terminated member name";
+    };
+    return layout([f]);
+}
+
+// Only a short prefix is decoded, even when record padding is very large.
+// This layout depends on sizes alone and its comment uses the current ds.
+function cpioPaddingFields(ds) {
+    var n = Math.min(ds.totalSize, 16), f;
+    if (n <= 0) return undefined;
+    f = bytes("padding", n, RESERVED);
+    f.hex = 16;
+    f.comment = function (value, d) { return d.totalSize + " padding byte(s)"; };
+    return layout([f]);
+}
+
+function cpioPad(size, alignment) { return (alignment - size % alignment) % alignment; }
+
+function scan() {
+    var total = File.size(), offset = 0, limit = Math.min(CPIO_MAX_MEMBERS, Math.floor(total / 26)),
+        i, h, nameOffset, validName, trailer, wanted, n;
+    // Reserve six occurrences for a complete member, including trailer fill,
+    // and leave the remainder available as a single RAW_DATA on any stop.
+    for (i = 0; i < limit && offset < total && Structs.count() <= CPIO_MAX_OCCURRENCES - 6; i++) {
+        h = cpioHeader(offset);
+        if (!h) break;
+        nameOffset = offset + h.size;
+        validName = h.namesize > 0 && File.valid(nameOffset, h.namesize) &&
+            File.u8(nameOffset + h.namesize - 1) === 0;
+        trailer = validName && cpioIsTrailer(nameOffset, h.namesize);
+        Structs.add(trailer ? "TRAILER" : h.name, offset, h.size, SPEC);
+        offset = nameOffset;
+        if (!validName) break;
+        Structs.add("NAME", offset, h.namesize, ENTRY);
+        offset += h.namesize;
+        wanted = cpioPad(h.size + h.namesize, h.alignment);
+        n = Math.min(wanted, total - offset);
+        if (n > 0) Structs.add("NAME_PADDING", offset, n);
+        offset += n;
+        if (n < wanted) break;
+        n = Math.min(h.filesize, total - offset);
+        if (n > 0) Structs.add("DATA", offset, n, RAW);
+        offset += n;
+        if (n < h.filesize) break;
+        wanted = cpioPad(h.filesize, h.alignment);
+        n = Math.min(wanted, total - offset);
+        if (n > 0) Structs.add("DATA_PADDING", offset, n);
+        offset += n;
+        if (n < wanted) break;
+        if (trailer) {
+            if (offset < total) Structs.add("TRAILING_PADDING", offset, total - offset);
+            offset = total;
+            break;
+        }
+    }
+    if (offset < total) Structs.raw(offset, total - offset);
+}

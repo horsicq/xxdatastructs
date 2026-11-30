@@ -1,0 +1,324 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// ARJ, including an archive following an SFX prefix. All words are little
+// endian: the header ID is stored as bytes 60 EA (the integer 0xEA60).
+// No reader fact tables or decompression are needed for the header walk.
+//
+//   u16 header ID, u16 basic header size
+//   basic header: first_header_size bytes of fixed fields, filename NUL,
+//                 comment NUL (the size excludes the prefix and CRC)
+//   u32 CRC-32 of the entire basic header
+//   extended headers: u16 data size, data, u32 CRC-32 of data; repeat
+//   u16 zero terminates the extended header chain
+//   compressed_size bytes of file data (local headers only)
+// A header ID followed by a zero basic size is the four-byte end marker.
+//
+// The common fixed area is 30 bytes. Later versions extend it to 34 bytes
+// in main headers and 46 bytes in file headers. Unknown fixed bytes and
+// bytes after the two strings remain visible. Timestamps are Unix seconds
+// for Unix / NeXT hosts and packed local DOS date/time for other hosts.
+// Header CRC failures are shown, without discarding the readable header.
+
+function fileTypes() { return ["ARJ"]; }
+
+var ARJ_MAX_OCCURRENCES = 262144;
+
+// ----------------------------------------------------------------- names
+
+var ARJ_HOSTS = { 0: "MS-DOS", 1: "PRIMOS", 2: "Unix", 3: "Amiga", 4: "Mac OS", 5: "OS/2",
+    6: "Apple GS", 7: "Atari ST", 8: "NeXT", 9: "VAX VMS", 10: "Windows 95", 11: "Windows 32-bit" };
+
+var ARJ_METHODS = { 0: "Stored", 1: "Compressed, method 1 (best)", 2: "Compressed, method 2",
+    3: "Compressed, method 3", 4: "Compressed, method 4 (fastest)", 8: "No data, no compression", 9: "No data" };
+
+var ARJ_FILE_TYPES = { 0: "Binary file", 1: "Text file", 2: "Archive comment (main header)",
+    3: "Directory", 4: "Volume label", 5: "Chapter label" };
+
+var ARJ_MAIN_FLAGS = [[0x01, "password protected"], [0x02, "old security envelope"],
+    [0x04, "continued in the next volume"], [0x08, "ARJ-PROTECT recovery data"],
+    [0x10, "path separator translation"], [0x20, "backup / chapters"],
+    [0x40, "security envelope"], [0x80, "alternate names"]];
+
+var ARJ_FILE_FLAGS = [[0x01, "encrypted (garbled)"], [0x04, "continued in the next volume"],
+    [0x08, "continued from the previous volume"], [0x10, "path separator translation"], [0x20, "backup / chapters"]];
+
+var ARJ_DOS_ATTRIBUTES = [[0x01, "read-only"], [0x02, "hidden"], [0x04, "system"],
+    [0x08, "volume label"], [0x10, "directory"], [0x20, "archive"]];
+
+// ----------------------------------------------------------------- catalog
+
+function structs() {
+    return [
+        { id: 1, name: "MAIN_HEADER", fields: arjHeaderFields, description: "Archive header, including the archive filename, comment and verified basic-header CRC-32." },
+        { id: 2, name: "LOCAL_FILE_HEADER", fields: arjHeaderFields, description: "One file or directory: flags, compression, sizes, timestamps, attributes, filename, comment and verified header CRC-32." },
+        { id: 3, name: "EXTENDED_HEADER", fields: arjExtendedFields, description: "An extended header: data size, uninterpreted data and verified data CRC-32." },
+        { id: 4, name: "EXTENDED_HEADER_END", fields: [u16("extended_header_size", SIZE, "Zero terminates the extended header chain")] },
+        { id: 5, name: "DATA", description: "Stored or compressed file data, possibly encrypted or continued in another volume." },
+        { id: 6, name: "END_OF_ARCHIVE", fields: [u16("header_id", ID, "ARJ signature, bytes 60 EA"),
+            u16("basic_header_size", SIZE, "Zero marks the end of this archive volume")] },
+        { id: 7, name: "SFX_PREFIX", description: "Bytes before the first verified main header, such as a self-extractor program." }
+    ];
+}
+
+// ------------------------------------------------------------- bounded reads
+
+// A complete basic header and its CRC, excluding extended headers. Callers
+// may pass arbitrary descriptors, so field and comment hooks use this too.
+function arjBasic(offset, limit) {
+    var size, first, total = File.size();
+    if (offset < 0 || limit > total || offset > limit - 4 || !File.valid(offset, 4)) return null;
+    if (File.u16(offset) !== 0xEA60) return null;
+    size = File.u16(offset + 2);
+    if (size < 30 || size + 8 > limit - offset || !File.valid(offset, size + 8)) return null;
+    first = File.u8(offset + 4);
+    if (first < 30 || first > size) return null;
+    return { offset: offset, size: size, first: first, end: offset + size + 8 };
+}
+
+// Only a verified main header may establish an SFX boundary. File size bounds
+// the search; every rejected signature advances by at least two bytes.
+function arjStart() {
+    return Format.memo("arj.start", function () {
+        var total = File.size(), pos = 0, found, h;
+        if (File.valid(0, 4) && File.u16(0) === 0xEA60 &&
+            (File.u16(2) === 0 || arjBasic(0, total))) return 0;
+        while (pos <= total - 4) {
+            found = File.find(pos, total - pos, "\x60\xEA");
+            if (found < 0) break;
+            h = arjBasic(found, total);
+            if (h && File.u8(found + 10) === 2 &&
+                (File.crc32(found + 4, h.size) >>> 0) === File.u32(found + 4 + h.size)) return found;
+            pos = found + 2;
+        }
+        return -1;
+    });
+}
+
+function arjDescriptorValid(ds) {
+    return ds && ds.offset >= 0 && ds.totalSize > 0 && File.valid(ds.offset, ds.totalSize);
+}
+
+// ------------------------------------------------------------- display hooks
+
+function arjFlagText(value, table) {
+    var out = [], known = 0, i;
+    for (i = 0; i < table.length; i++) {
+        known |= table[i][0];
+        if (value & table[i][0]) out.push(table[i][1]);
+    }
+    if (value & ~known) out.push("unknown bits " + Util.hex(value & ~known));
+    return out.length ? out.join(", ") : "None";
+}
+
+function arjMainFlags(v) { return arjFlagText(v, ARJ_MAIN_FLAGS); }
+function arjFileFlags(v) { return arjFlagText(v, ARJ_FILE_FLAGS); }
+function arjNextVolume(v) { return (v & 0x04) !== 0; }
+function arjPreviousVolume(v) { return (v & 0x08) !== 0; }
+function arjEncrypted(v) { return (v & 0x01) !== 0; }
+function arjPad2(v) { return v < 10 ? "0" + v : "" + v; }
+
+function arjUnixHost(ds) {
+    var host;
+    if (!arjDescriptorValid(ds) || ds.totalSize < 8) return false;
+    host = File.u8(ds.offset + 7);
+    return host === 2 || host === 8;
+}
+
+function arjTimeDisplay(v, ds) {
+    var text;
+    if (v === 0) return "0";
+    if (arjUnixHost(ds)) {
+        text = Util.utc(v);
+        return text === undefined ? "" + v : text;
+    }
+    return (1980 + (v >>> 25)) + "-" + arjPad2((v >>> 21) & 15) + "-" + arjPad2((v >>> 16) & 31) + " " +
+        arjPad2((v >>> 11) & 31) + ":" + arjPad2((v >>> 5) & 63) + ":" + arjPad2((v & 31) * 2);
+}
+
+function arjTimeComment(v, ds) {
+    var month, day, year, days;
+    if (v === 0) return "Not set";
+    if (arjUnixHost(ds)) return "Unix seconds since 1970-01-01 (UTC)";
+    year = 1980 + (v >>> 25);
+    month = (v >>> 21) & 15;
+    day = (v >>> 16) & 31;
+    days = [31, (year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0)) ? 29 : 28,
+        31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    if (month < 1 || month > 12 || day < 1 || day > days[month - 1] ||
+        ((v >>> 11) & 31) > 23 || ((v >>> 5) & 63) > 59 || (v & 31) > 29) return "Invalid DOS date/time";
+    return "DOS date/time (local time)";
+}
+
+function arjTimeField(name) {
+    var f = u32(name, TIMESTAMP, arjTimeComment);
+    f.display = arjTimeDisplay;
+    return f;
+}
+
+function arjModeComment(v, ds) {
+    var text = "", bits = "rwxrwxrwx", i;
+    if (!arjUnixHost(ds)) return arjFlagText(v, ARJ_DOS_ATTRIBUTES);
+    for (i = 0; i < 9; i++) text += (v & (0x100 >> i)) ? bits.charAt(i) : "-";
+    if (v & 0x800) text = text.substr(0, 2) + ((v & 0x40) ? "s" : "S") + text.substr(3);
+    if (v & 0x400) text = text.substr(0, 5) + ((v & 0x08) ? "s" : "S") + text.substr(6);
+    if (v & 0x200) text = text.substr(0, 8) + ((v & 0x01) ? "t" : "T");
+    return "Unix access mode 0" + v.toString(8) + " (" + text + ")";
+}
+
+function arjEntryPositionComment(v, ds) {
+    var h, n;
+    if (!arjDescriptorValid(ds)) return undefined;
+    h = arjBasic(ds.offset, ds.offset + ds.totalSize);
+    if (!h || h.first === h.size) return "Offset into the filename";
+    n = File.cstrSize(h.offset + 4 + h.first, h.size - h.first);
+    if (n < 0 || v >= n) return "Invalid entryname position in filename";
+    return "Filename byte offset of the entryname (after its directory path)";
+}
+
+function arjHeaderCrc(v, ds) {
+    var h, calculated;
+    if (!arjDescriptorValid(ds)) return undefined;
+    h = arjBasic(ds.offset, ds.offset + ds.totalSize);
+    if (!h) return undefined;
+    calculated = File.crc32(h.offset + 4, h.size) >>> 0;
+    return calculated === v ? "Verified (CRC-32 of the basic header)" : "CRC-32 mismatch; calculated " + Util.hex(calculated, 8);
+}
+
+function arjExtendedCrc(v, ds) {
+    var n, calculated;
+    if (!arjDescriptorValid(ds) || ds.totalSize < 7) return undefined;
+    n = File.u16(ds.offset);
+    if (n === 0 || n + 6 !== ds.totalSize) return undefined;
+    calculated = File.crc32(ds.offset + 2, n) >>> 0;
+    return calculated === v ? "Verified (CRC-32 of the extended header data)" : "CRC-32 mismatch; calculated " + Util.hex(calculated, 8);
+}
+
+function arjHexField(name, n, role) {
+    var f = bytes(name, n, role);
+    f.hex = 32;
+    return f;
+}
+
+// ------------------------------------------------------------- field layouts
+
+function arjHeaderFields(ds) {
+    var h, out, main, known, pos, end, n, f;
+    if (!arjDescriptorValid(ds)) return [];
+    h = arjBasic(ds.offset, ds.offset + ds.totalSize);
+    if (!h) return [];
+    main = ds.id === 1 || ds.name === "MAIN_HEADER";
+    out = [u16("header_id", ID, "ARJ signature, bytes 60 EA"), u16("basic_header_size", SIZE),
+        u8("first_header_size", SIZE, "Fixed bytes before the filename, relative to the basic header"),
+        u8("archiver_version"), u8("minimum_version"), u8("host_os", NONE, ARJ_HOSTS),
+        u8("arj_flags", FLAGS, main ? arjMainFlags : arjFileFlags),
+        u8(main ? "security_version" : "method", NONE, main ? undefined : ARJ_METHODS),
+        u8("file_type", NONE, ARJ_FILE_TYPES), u8(main ? "reserved" : "password_modifier", main ? RESERVED : NONE)];
+    if (main) {
+        out.push(arjTimeField("created"), arjTimeField("modified"), u32("archive_size", SIZE),
+            u32("security_envelope_position", OFFSET), u16("entryname_position", NONE, arjEntryPositionComment),
+            u16("security_envelope_size", SIZE), u8("encryption_version"), u8("last_chapter"));
+        known = 30;
+        if (h.first >= 31) { out.push(u8("arj_protection_factor")); known = 31; }
+        if (h.first >= 32) { out.push(u8("arj_flags2", FLAGS)); known = 32; }
+        if (h.first >= 34) { out.push(u16("reserved2", RESERVED)); known = 34; }
+    } else {
+        out.push(arjTimeField("modified"), u32("compressed_size", SIZE), u32("original_size", SIZE),
+            u32("file_crc32", CHECKSUM, "CRC-32 of the original file data"),
+            u16("entryname_position", NONE, arjEntryPositionComment), u16("file_access_mode", FLAGS, arjModeComment),
+            u16("host_data", NONE, "Low byte: first chapter; high byte: last chapter"));
+        known = 30;
+        if (h.first >= 34) { out.push(u32("extended_file_position", OFFSET, "Position in the original file for a continued volume")); known = 34; }
+        if (h.first >= 38) { out.push(arjTimeField("accessed")); known = 38; }
+        if (h.first >= 42) { out.push(arjTimeField("created")); known = 42; }
+        if (h.first >= 46) { out.push(u32("original_size_even_for_volumes", SIZE)); known = 46; }
+    }
+    if (h.first > known) out.push(arjHexField("unknown_fixed_data", h.first - known, NONE));
+    pos = 4 + h.first;
+    end = 4 + h.size;
+    if (pos < end) {
+        n = File.cstrSize(ds.offset + pos, end - pos);
+        out.push(at(pos, chars(n < 0 ? "filename_unterminated" : "filename", n < 0 ? end - pos : n)));
+        pos += n < 0 ? end - pos : n;
+    }
+    if (pos < end) {
+        n = File.cstrSize(ds.offset + pos, end - pos);
+        out.push(at(pos, chars(n < 0 ? "comment_unterminated" : "comment", n < 0 ? end - pos : n)));
+        pos += n < 0 ? end - pos : n;
+    }
+    if (pos < end) out.push(at(pos, arjHexField("basic_header_tail", end - pos, NONE)));
+    out.push(at(end, u32("header_crc32", CHECKSUM, arjHeaderCrc)));
+    f = at(8, u8("continued_to_next_volume"));
+    f.logical = arjNextVolume;
+    out.push(f);
+    if (!main) {
+        f = at(8, u8("continued_from_previous_volume"));
+        f.logical = arjPreviousVolume;
+        out.push(f);
+        f = at(8, u8("encrypted"));
+        f.logical = arjEncrypted;
+        out.push(f, at(32, u8("first_chapter")), at(33, u8("last_chapter")));
+    }
+    return layout(out);
+}
+
+function arjExtendedFields(ds) {
+    var n;
+    if (!arjDescriptorValid(ds) || ds.totalSize < 7) return [];
+    n = File.u16(ds.offset);
+    if (n === 0 || n + 6 !== ds.totalSize) return [];
+    return layout([u16("extended_header_size", SIZE), arjHexField("data", n, NONE),
+        u32("extended_header_crc32", CHECKSUM, arjExtendedCrc)]);
+}
+
+// ----------------------------------------------------------------- scan
+
+// Returns the first data byte, or -1 after emitting the remaining undecodable
+// bytes. Each iteration consumes at least two bytes and one occurrence.
+function arjScanExtended(offset, total) {
+    var n;
+    while (offset < total && Structs.count() < ARJ_MAX_OCCURRENCES - 3) {
+        if (!File.valid(offset, 2)) break;
+        n = File.u16(offset);
+        if (n === 0) {
+            Structs.add("EXTENDED_HEADER_END", offset, 2);
+            return offset + 2;
+        }
+        if (!File.valid(offset, n + 6)) break;
+        Structs.add("EXTENDED_HEADER", offset, n + 6);
+        offset += n + 6;
+    }
+    if (offset < total) Structs.raw(offset, total - offset);
+    return -1;
+}
+
+function scan() {
+    var total = File.size(), offset = arjStart(), main = true, h, data, packed, available;
+    if (offset < 0) {
+        if (total > 0) Structs.raw(0, total);
+        return;
+    }
+    if (offset > 0) Structs.add("SFX_PREFIX", 0, offset, RAW);
+    while (offset < total && Structs.count() < ARJ_MAX_OCCURRENCES - 3) {
+        if (File.valid(offset, 4) && File.u16(offset) === 0xEA60 && File.u16(offset + 2) === 0) {
+            Structs.add("END_OF_ARCHIVE", offset, 4, FOOTER);
+            offset += 4;
+            break;
+        }
+        h = arjBasic(offset, total);
+        if (!h) break;
+        Structs.add(main ? "MAIN_HEADER" : "LOCAL_FILE_HEADER", offset, h.size + 8);
+        data = arjScanExtended(h.end, total);
+        if (data < 0) return;
+        packed = main ? 0 : File.u32(offset + 16);
+        available = total - data;
+        if (packed > available) {
+            if (available > 0) Structs.raw(data, available);
+            return;
+        }
+        if (packed > 0) Structs.add("DATA", data, packed, RAW);
+        offset = data + packed;
+        main = false;
+    }
+    if (offset < total) Structs.raw(offset, total - offset);
+}

@@ -1,0 +1,297 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// Microsoft Cabinet (MSCF), little endian. Layout follows [MS-CAB]:
+//
+//   CFHEADER  36 bytes, optional reserve sizes + reserve, previous/next names
+//   CFFOLDER  cFolders entries of 8 + cbCFFolder bytes
+//   CFFILE    cFiles entries at coffFiles: 16 bytes + a NUL-terminated name
+//   CFDATA    cCFData blocks per folder at coffCabStart:
+//             8 bytes + cbCFData reserved bytes + cbData stored bytes
+//
+// Optional bytes belong to their enclosing structure. Folder offsets may be
+// out of order; walk them in physical order, bounded by the next folder.
+// Damaged or truncated regions and gaps remain RAW_DATA. No reader fact
+// tables, decompression, extraction, or checksum calculation are needed.
+// Limits: 65536 bytes per name, 262144 occurrences including gaps and tail.
+
+function fileTypes() { return ["CAB"]; }
+
+var CAB_MAX_NAME = 65536;
+var CAB_MAX_OCCURRENCES = 262144;
+
+var CAB_HEADER_FLAGS = [[0x0001, "PREV_CABINET"], [0x0002, "NEXT_CABINET"], [0x0004, "RESERVE_PRESENT"]];
+var CAB_ATTRIBUTES = [[0x0001, "READONLY"], [0x0002, "HIDDEN"], [0x0004, "SYSTEM"],
+    [0x0020, "ARCHIVE"], [0x0040, "EXECUTE"], [0x0080, "NAME_IS_UTF (UTF-8)"]];
+var CAB_METHODS = { 0: "NONE (stored)", 1: "MSZIP", 2: "QUANTUM", 3: "LZX" };
+var CAB_CONTINUATIONS = { 0xFFFD: "CONTINUED_FROM_PREV", 0xFFFE: "CONTINUED_TO_NEXT", 0xFFFF: "CONTINUED_PREV_AND_NEXT" };
+
+function structs() {
+    return [
+        { id: 1, name: "CFHEADER", aliases: ["cab_header"], fields: cabHeaderFields,
+            description: "Cabinet header, reserve sizes and bytes, and names of adjacent cabinets and disks." },
+        { id: 2, name: "CFFOLDER", aliases: ["cab_folder"], fields: cabFolderFields,
+            description: "A folder's first data block, block count, compression parameters and reserved bytes." },
+        { id: 3, name: "CFFILE", aliases: ["cab_file"], fields: cabFileFields,
+            description: "One file's unpacked size and folder offset, continuation marker, DOS timestamp, attributes and name." },
+        { id: 4, name: "CFDATA", aliases: ["cab_data"], fields: cabDataFields,
+            description: "A stored data block: checksum, compressed and unpacked sizes, reserved bytes and stored payload." }
+    ];
+}
+
+// ------------------------------------------------------------- comments
+
+function cabFlags(value, table) {
+    var out = [], known = 0, i, extra;
+    for (i = 0; i < table.length; i++) {
+        known |= table[i][0];
+        if (value & table[i][0]) out.push(table[i][1]);
+    }
+    extra = value & ~known;
+    if (extra) out.push("Unknown bits " + Util.hex(extra, 4));
+    return out.length ? out.join(", ") : "0";
+}
+
+function cabHeaderFlags(value) { return cabFlags(value, CAB_HEADER_FLAGS); }
+function cabAttributes(value) { return cabFlags(value, CAB_ATTRIBUTES); }
+
+function cabCompression(value) {
+    var method = value & 15, level = (value >>> 4) & 15, window = (value >>> 8) & 31,
+        out = CAB_METHODS[method] || ("Unknown method " + method), reserved;
+    if (method === 2 || method === 3) {
+        if (method === 2) out += ", level " + level + (level < 1 || level > 7 ? " (invalid)" : "");
+        out += ", window " + window + " bits (" + Math.pow(2, window) + " bytes)";
+        if (window < (method === 2 ? 10 : 15) || window > 21) out += " (invalid window)";
+    }
+    reserved = value & (method === 2 ? 0xE000 : (method === 3 ? 0xE0F0 : 0xFFF0));
+    if (reserved) out += ", reserved bits " + Util.hex(reserved, 4);
+    return out;
+}
+
+function cabFolderIndex(value) {
+    var h;
+    if (CAB_CONTINUATIONS[value]) return CAB_CONTINUATIONS[value];
+    h = cabHeader();
+    return "Folder " + value + (h && value >= h.cFolders ? " (out of range)" : "");
+}
+
+function cabZ2(value) { return value < 10 ? "0" + value : "" + value; }
+function cabDateDisplay(value) { return (1980 + (value >>> 9)) + "-" + cabZ2((value >>> 5) & 15) + "-" + cabZ2(value & 31); }
+function cabTimeDisplay(value) { return cabZ2(value >>> 11) + ":" + cabZ2((value >>> 5) & 63) + ":" + cabZ2((value & 31) * 2); }
+
+function cabDateComment(value) {
+    var year = 1980 + (value >>> 9), month = (value >>> 5) & 15, day = value & 31,
+        days = [31, (year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0)) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    if (value === 0) return "Not set";
+    return month < 1 || month > 12 || day < 1 || day > days[month - 1] ? "Invalid MS-DOS date" : "MS-DOS date (local time)";
+}
+
+function cabTimeComment(value) {
+    return (value >>> 11) > 23 || ((value >>> 5) & 63) > 59 || (value & 31) > 29 ? "Invalid MS-DOS time" : "MS-DOS time (local time, two-second resolution)";
+}
+
+function cabChecksum(value) { return value === 0 ? "Checksum not supplied" : undefined; }
+function cabUnpackedSize(value) { return value === 0 ? "Split block, continued in the next cabinet" : undefined; }
+function cabTextDisplay(value) { return "" + value; }
+
+// Reject invalid UTF-8 before asking the host to decode a NAME_IS_UTF name.
+function cabUtf8Valid(text) {
+    var i = 0, n = text.length, b, c, need, k;
+    while (i < n && i < CAB_MAX_NAME) {
+        b = text.charCodeAt(i) & 255;
+        need = b < 0x80 ? 0 : (b >= 0xC2 && b <= 0xDF ? 1 : (b >= 0xE0 && b <= 0xEF ? 2 : (b >= 0xF0 && b <= 0xF4 ? 3 : -1)));
+        if (need < 0 || i + need >= n) return false;
+        for (k = 1; k <= need; k++) if ((text.charCodeAt(i + k) & 0xC0) !== 0x80) return false;
+        c = text.charCodeAt(i + 1) & 255;
+        if (need === 2 && ((b === 0xE0 && c < 0xA0) || (b === 0xED && c > 0x9F))) return false;
+        if (need === 3 && ((b === 0xF0 && c < 0x90) || (b === 0xF4 && c > 0x8F))) return false;
+        i += need + 1;
+    }
+    return i === n;
+}
+
+// ------------------------------------------------------------- boundaries
+
+function cabRange(offset, size, end) {
+    return offset >= 0 && size >= 0 && offset <= end && size <= end - offset && File.valid(offset, size);
+}
+
+function cabStringSize(offset, end) {
+    var size = Math.min(CAB_MAX_NAME, end - offset);
+    return size > 0 && cabRange(offset, size, end) ? File.cstrSize(offset, size) : -1;
+}
+
+// Only header-derived information is memoized; no state survives a file.
+function cabHeader() {
+    return Format.memo("cab.header", function () {
+        var h, p = 36, size, i, names = [];
+        if (!File.valid(0, 36) || File.u32(0) !== 0x4643534D) return null;
+        h = { headerSize: 36, complete: false, reserveControl: false, headerReserve: 0,
+            folderReserve: 0, dataReserve: 0, strings: [], limit: File.size(),
+            cFolders: File.u16(26), cFiles: File.u16(28), flags: File.u16(30), coffFiles: File.u32(16) };
+        size = File.u32(8);
+        if (size < 36) { h.limit = 36; return h; }
+        h.limit = Math.min(size, h.limit);
+        if (h.flags & 4) {
+            if (!cabRange(p, 4, h.limit)) return h;
+            h.reserveControl = true;
+            h.headerReserve = File.u16(p);
+            h.folderReserve = File.u8(p + 2);
+            h.dataReserve = File.u8(p + 3);
+            p += 4;
+            h.headerSize = p;
+            if (!cabRange(p, h.headerReserve, h.limit)) return h;
+            p += h.headerReserve;
+            h.headerSize = p;
+        }
+        if (h.flags & 1) names.push("szCabinetPrev", "szDiskPrev");
+        if (h.flags & 2) names.push("szCabinetNext", "szDiskNext");
+        for (i = 0; i < names.length && p < h.limit; i++) {
+            size = cabStringSize(p, h.limit);
+            if (size < 1) return h;
+            h.strings.push({ name: names[i], offset: p, size: size });
+            p += size;
+            h.headerSize = p;
+        }
+        h.complete = h.strings.length === names.length;
+        return h;
+    });
+}
+
+function cabHexField(name, size, role) {
+    var f = bytes(name, size, role);
+    f.hex = 32;
+    return f;
+}
+
+// ------------------------------------------------------------- layouts
+
+function cabHeaderFields(ds) {
+    var h = cabHeader(), out, n, i, s;
+    if (!h || ds.offset !== 0 || ds.totalSize < 36 || !File.valid(0, ds.totalSize)) return [];
+    n = Math.min(ds.totalSize, h.headerSize);
+    out = [ chars("signature", 4, SIGNATURE), u32("reserved1", RESERVED), u32("cbCabinet", SIZE),
+        u32("reserved2", RESERVED), u32("coffFiles", OFFSET), u32("reserved3", RESERVED),
+        u8("versionMinor"), u8("versionMajor"), u16("cFolders", COUNT), u16("cFiles", COUNT),
+        u16("flags", FLAGS, cabHeaderFlags), u16("setID", ID), u16("iCabinet", ID) ];
+    if (h.reserveControl && n >= 40) {
+        out.push(u16("cbCFHeader", SIZE), u8("cbCFFolder", SIZE), u8("cbCFData", SIZE));
+        if (h.headerReserve > 0 && h.headerReserve <= n - 40) out.push(cabHexField("abReserve", h.headerReserve, RESERVED));
+    }
+    for (i = 0; i < h.strings.length; i++) {
+        s = h.strings[i];
+        if (s.offset + s.size <= n) out.push(at(s.offset, chars(s.name, s.size)));
+    }
+    return layout(out);
+}
+
+function cabFolderFields(ds) {
+    var h = cabHeader(), out, size;
+    if (!h) return [];
+    size = 8 + h.folderReserve;
+    if (ds.totalSize < size || !cabRange(ds.offset, size, h.limit)) return [];
+    out = [ u32("coffCabStart", OFFSET), u16("cCFData", COUNT), u16("typeCompress", FLAGS, cabCompression) ];
+    if (h.folderReserve > 0) out.push(cabHexField("abReserve", h.folderReserve, RESERVED));
+    return layout(out);
+}
+
+function cabFileFields(ds) {
+    var h = cabHeader(), out, size, name, f, date, time;
+    if (!h || ds.totalSize < 17 || !cabRange(ds.offset, ds.totalSize, h.limit)) return [];
+    size = cabStringSize(ds.offset + 16, ds.offset + ds.totalSize);
+    if (size < 1) return [];
+    date = u16("date", TIMESTAMP, cabDateComment);
+    date.display = cabDateDisplay;
+    time = u16("time", TIMESTAMP, cabTimeComment);
+    time.display = cabTimeDisplay;
+    out = [ u32("cbFile", SIZE), u32("uoffFolderStart", OFFSET), u16("iFolder", ID, cabFolderIndex),
+        date, time, u16("attribs", FLAGS, cabAttributes) ];
+    f = chars("szName", size);
+    if (File.u16(ds.offset + 14) & 0x80) {
+        name = File.bytes(ds.offset + 16, size - 1);
+        if (cabUtf8Valid(name)) { f.display = cabTextDisplay; f.utf8 = true; f.comment = "UTF-8 name"; }
+        else f.comment = "NAME_IS_UTF set, invalid UTF-8";
+    }
+    out.push(f);
+    return layout(out);
+}
+
+function cabDataFields(ds) {
+    var h = cabHeader(), out, size, stored;
+    if (!h) return [];
+    size = 8 + h.dataReserve;
+    if (ds.totalSize < size || !cabRange(ds.offset, size, h.limit)) return [];
+    stored = File.u16(ds.offset + 4);
+    if (size + stored > ds.totalSize || !cabRange(ds.offset, size + stored, h.limit)) return [];
+    out = [ u32("csum", CHECKSUM, cabChecksum), u16("cbData", SIZE), u16("cbUncomp", SIZE, cabUnpackedSize) ];
+    if (h.dataReserve > 0) out.push(cabHexField("abReserve", h.dataReserve, RESERVED));
+    if (stored > 0) out.push(cabHexField("ab", stored));
+    return layout(out);
+}
+
+// ------------------------------------------------------------- scanner
+
+// Emit in file order, filling gaps, and always leave room for one raw tail.
+function cabEmit(ctx, name, offset, size, entrySize, count) {
+    var needed = 1 + (offset > ctx.cursor ? 1 : 0);
+    if (offset < ctx.cursor || size <= 0 || !cabRange(offset, size, ctx.limit) ||
+            Structs.count() + needed > CAB_MAX_OCCURRENCES - 1) return false;
+    if (offset > ctx.cursor) Structs.raw(ctx.cursor, offset - ctx.cursor);
+    if (entrySize) Structs.table(name, offset, entrySize, count, ENTRY);
+    else Structs.add(name, offset, size, name === "CFHEADER" ? STRUCT : ENTRY);
+    ctx.cursor = offset + size;
+    return true;
+}
+
+function cabScanBody(h, ctx) {
+    var folderSize = 8 + h.folderReserve, folderStart = h.headerSize, folderBytes = folderSize * h.cFolders,
+        folderEnd = folderStart + folderBytes, folders = [], firstData = h.limit,
+        p, i, j, start, count, size, end, nameSize, fileEnd;
+    if (!h.complete || !cabRange(folderStart, folderBytes, h.limit)) return;
+    if (h.cFolders > 0 && !cabEmit(ctx, "CFFOLDER", folderStart, folderBytes, folderSize, h.cFolders)) return;
+    for (i = 0; i < h.cFolders && i < Math.floor(folderBytes / folderSize); i++) {
+        p = folderStart + i * folderSize;
+        start = File.u32(p);
+        count = File.u16(p + 4);
+        if (count > 0 && start >= folderEnd && cabRange(start, 8 + h.dataReserve, h.limit)) {
+            folders.push({ offset: start, count: count, index: i });
+            firstData = Math.min(firstData, start);
+        }
+    }
+    p = h.coffFiles;
+    fileEnd = folderEnd;
+    if (h.cFiles > 0 && p >= folderEnd && cabRange(p, h.cFiles * 17, firstData)) {
+        for (i = 0; i < h.cFiles && cabRange(p, 17, firstData); i++) {
+            nameSize = cabStringSize(p + 16, firstData);
+            if (nameSize < 1) break;
+            size = 16 + nameSize;
+            if (!cabEmit(ctx, "CFFILE", p, size)) return;
+            p += size;
+            fileEnd = p;
+        }
+    }
+    // Ties use the directory index, so malformed duplicate starts are deterministic.
+    folders.sort(function (a, b) { return a.offset === b.offset ? a.index - b.index : a.offset - b.offset; });
+    for (i = 0; i < folders.length && Structs.count() < CAB_MAX_OCCURRENCES - 1; i++) {
+        p = folders[i].offset;
+        if (p < fileEnd || p < ctx.cursor || (i > 0 && p === folders[i - 1].offset)) continue;
+        end = i + 1 < folders.length ? folders[i + 1].offset : h.limit;
+        for (j = 0; j < folders[i].count && cabRange(p, 8 + h.dataReserve, end); j++) {
+            size = 8 + h.dataReserve + File.u16(p + 4);
+            if (!cabRange(p, size, end)) break;
+            if (!cabEmit(ctx, "CFDATA", p, size)) return;
+            p += size;
+        }
+    }
+}
+
+function scan() {
+    var h = cabHeader(), ctx;
+    if (!h) return false;
+    ctx = { cursor: 0, limit: h.limit };
+    if (!cabEmit(ctx, "CFHEADER", 0, h.headerSize)) return false;
+    cabScanBody(h, ctx);
+    // Include bytes beyond cbCabinet too, without treating them as CAB blocks.
+    if (ctx.cursor < File.size() && Structs.count() < CAB_MAX_OCCURRENCES) Structs.raw(ctx.cursor, File.size() - ctx.cursor);
+    return true;
+}

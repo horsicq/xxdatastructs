@@ -1,0 +1,233 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// Plain MS-DOS MZ executables. The original DOS header ends at 0x1C:
+// e_res/e_oemid/e_oeminfo/e_res2/e_lfanew belong to the later 64-byte
+// extension used by NE/PE, not to every DOS executable. Bytes after 0x1C
+// may already be relocations, linker metadata or the load module.
+//
+// All extents come from the DOS header, without reader fact tables:
+//   header      e_cparhdr * 16 bytes, including the relocation table
+//   image       e_cp * 512, less the unused bytes of a non-full last page
+//   module      [header, image), the bytes DOS loads after the PSP
+//   overlay     [image, file size), possibly debug data or an appended archive
+//
+// IDs 1 and 2 describe the header and relocation entries; their legacy
+// mz_header/mz_relocation names remain aliases. New regions use IDs 3..5.
+// A relocation table is one occurrence, at most 65535 entries. There are
+// at most six occurrences in total, well below the 262144 host budget.
+
+function fileTypes() { return ["MSDOS"]; }
+
+// ---------------------------------------------------------------- catalog
+
+function structs() {
+    return [
+        { id: 1, name: "IMAGE_DOS_HEADER", aliases: ["mz_header"], fields: msdosHeaderFields, sizedFields: true,
+            description: "The original 28-byte MZ header. Sizes include the header; CS and SS are relative to the load segment." },
+        { id: 2, name: "DOS_RELOCATION", aliases: ["mz_relocation"], fields: [
+            u16("offset", VA, "Offset within the relocation segment; the addressed word receives the load segment"),
+            u16("segment", VA, msdosRelocationComment) ],
+            description: "A segment:offset address of a 16-bit word to relocate. On disk the offset precedes the segment." },
+        { id: 3, name: "DOS_LOAD_MODULE",
+            description: "Code and initialized data loaded by DOS: from e_cparhdr * 16 to the image end from e_cp/e_cblp, clipped to available bytes." },
+        { id: 4, name: "DOS_OVERLAY",
+            description: "Trailing bytes beyond the declared DOS image. They are not loaded initially and may contain overlays, debug information or an appended archive." },
+        { id: 5, name: "DOS_HEADER_DATA", fields: msdosHeaderDataFields, sizedFields: true,
+            description: "Header padding or linker/packer metadata, excluding the fixed header and complete relocation entries." }
+    ];
+}
+
+// Only complete words of a truncated header are decoded. This layout depends
+// solely on the occurrence size; the comments use the current file's memo.
+function msdosHeaderFields(ds) {
+    var fields = layout([
+        u16("e_magic", SIGNATURE, msdosMagicComment),
+        u16("e_cblp", NONE, msdosLastPageComment),
+        u16("e_cp", COUNT, msdosPagesComment),
+        u16("e_crlc", COUNT, msdosRelocationCountComment),
+        u16("e_cparhdr", COUNT, msdosHeaderSizeComment),
+        u16("e_minalloc", COUNT, msdosMinAllocComment),
+        u16("e_maxalloc", COUNT, msdosMaxAllocComment),
+        u16("e_ss", VA, msdosStackComment),
+        u16("e_sp", VA, msdosStackComment),
+        u16("e_csum", CHECKSUM, msdosChecksumComment),
+        u16("e_ip", VA, msdosEntryComment),
+        u16("e_cs", VA, msdosEntryComment),
+        u16("e_lfarlc", OFFSET, msdosRelocationOffsetComment),
+        u16("e_ovno", ID, msdosOverlayNumberComment)
+    ]), out = [], limit, i;
+    if (!ds || ds.totalSize < 2 || ds.entrySize < 2) return [];
+    limit = Math.min(28, ds.totalSize, ds.entrySize);
+    for (i = 0; i < fields.length && fields[i].offset + fields[i].size <= limit; i++) out.push(fields[i]);
+    return out;
+}
+
+function msdosHeaderDataFields(ds) {
+    var f;
+    if (!ds || ds.totalSize <= 0 || ds.entrySize <= 0) return [];
+    f = blob("Data", Math.min(ds.totalSize, ds.entrySize));
+    f.hex = 16;
+    f.comment = "Header bytes not decoded as complete relocation entries (padding or linker/packer metadata)";
+    return layout([f]);
+}
+
+// ---------------------------------------------------------------- helpers
+
+function msdosSignature(value) { return value === 0x5A4D || value === 0x4D5A; }
+
+function msdosInfo() {
+    return Format.memo("msdos.header", function () {
+        var n;
+        if (!File.valid(0, 28) || !msdosSignature(File.u16(0))) return null;
+        n = { size: File.size(), last: File.u16(2), pages: File.u16(4), relocations: File.u16(6),
+            header: File.u16(8) * 16, ss: File.u16(14), sp: File.u16(16), ip: File.u16(20),
+            cs: File.u16(22), reloc: File.u16(24) };
+        n.image = n.pages > 0 && n.last < 512 ? n.pages * 512 - (n.last ? 512 - n.last : 0) : -1;
+        n.layoutValid = n.header >= 28 && n.image >= n.header;
+        n.headerEnd = n.layoutValid ? Math.min(n.header, n.size) : 28;
+        n.imageEnd = n.layoutValid ? Math.min(n.image, n.size) : 28;
+        n.relocCount = 0;
+        if (n.layoutValid && n.relocations > 0 && n.reloc >= 28 && n.reloc < n.headerEnd) {
+            n.relocCount = Math.min(n.relocations, Math.floor((n.headerEnd - n.reloc) / 4));
+            if (!File.valid(n.reloc, n.relocCount * 4)) n.relocCount = 0;
+        }
+        n.extras = msdosExtras(n);
+        return n;
+    });
+}
+
+// Recognize markers only at their conventional header positions, never in
+// the program or inside even a damaged declared relocation table.
+function msdosExtraRange(n, offset, size) {
+    return n.layoutValid && offset >= 28 && offset + size <= n.headerEnd && File.valid(offset, size) &&
+        (n.relocations === 0 || offset + size <= n.reloc || offset >= n.reloc + n.relocations * 4);
+}
+
+function msdosExtras(n) {
+    var out = [], signature;
+    if (msdosExtraRange(n, 0x1E, 6) && File.bytes(0x1E, 6) === "PKLITE") out.push("PKLITE signature at 0x1E");
+    if (msdosExtraRange(n, 0x1C, 4)) {
+        signature = File.bytes(0x1C, 4);
+        if (signature === "LZ09" || signature === "LZ91") out.push("LZEXE " +
+            (signature === "LZ09" ? "0.90" : "0.91") + " signature at 0x1C");
+    }
+    if (msdosExtraRange(n, 0x1E, 1) && File.u8(0x1E) === 0xFB) out.push("Borland TLINK 0xFB marker at 0x1E");
+    return out.join("; ");
+}
+
+function msdosPair(segment, offset) {
+    return Util.hex(segment, 4).substr(2) + ":" + Util.hex(offset, 4).substr(2);
+}
+
+// ----------------------------------------------------------- field hooks
+
+function msdosMagicComment(value) {
+    var n = msdosInfo(), out = value === 0x4D5A ? "DOS signature (ZM, reversed MZ)" : "IMAGE_DOS_SIGNATURE (MZ)";
+    return out + (n && n.extras ? "; " + n.extras : "");
+}
+
+function msdosLastPageComment(value) {
+    if (value >= 512) return "Invalid final-page byte count: expected 0..511";
+    return value === 0 ? "Final 512-byte page is full (0 encodes 512 bytes)" : "Bytes used in the final 512-byte page";
+}
+
+function msdosPagesComment(value) {
+    var n = msdosInfo(), out = "512-byte pages in the DOS image, including the header";
+    if (value === 0) return out + "; invalid zero page count";
+    if (!n || n.image < 0) return out;
+    out += "; declared image size " + n.image + " bytes";
+    if (n.image > n.size) out += "; truncated by " + (n.image - n.size) + " bytes";
+    if (n.image < n.size) out += "; " + (n.size - n.image) + " trailing bytes";
+    return out;
+}
+
+function msdosRelocationCountComment(value) {
+    var n = msdosInfo(), out = value + " segment:offset relocation entries, 4 bytes each";
+    if (n && n.relocCount < value) out += "; only " + n.relocCount + " complete entries fit in the declared header and file";
+    return out;
+}
+
+function msdosHeaderSizeComment(value) {
+    var n = msdosInfo(), out = "Header size: " + value + " 16-byte paragraphs (" + (value * 16) + " bytes), including relocations";
+    if (value < 2) out += "; invalid size smaller than the 28-byte DOS header";
+    else if (n && n.image >= 0 && n.header > n.image) out += "; invalid header extends beyond the declared image";
+    else if (n && n.header > n.size) out += "; header is truncated";
+    else if (n && n.layoutValid) out += "; declared load module " + (n.image - n.header) + " bytes";
+    return out;
+}
+
+function msdosMinAllocComment(value) {
+    return "Minimum extra memory after the load module: " + value + " 16-byte paragraphs (" + (value * 16) + " bytes)";
+}
+
+function msdosMaxAllocComment(value) {
+    if (value === 0xFFFF) return "Maximum extra memory: 0xFFFF paragraphs requests all available memory";
+    return "Maximum extra memory after the load module: " + value + " 16-byte paragraphs (" + (value * 16) + " bytes)";
+}
+
+function msdosStackComment() {
+    var n = msdosInfo();
+    return "Initial stack SS:SP" + (n ? " = " + msdosPair(n.ss, n.sp) : "") + "; SS is relative to the load segment";
+}
+
+function msdosEntryComment() {
+    var n = msdosInfo();
+    return "Initial entry point CS:IP" + (n ? " = " + msdosPair(n.cs, n.ip) : "") + "; CS is relative to the load segment";
+}
+
+function msdosChecksumComment(value) {
+    return value === 0 ? "Zero checksum (usually unused)" :
+        "16-bit checksum: one's complement of the other DOS image words' sum; the 16-bit word sum including this field should be 0xFFFF";
+}
+
+function msdosRelocationOffsetComment(value) {
+    var n = msdosInfo(), out = "File offset of the relocation table";
+    if (!n) return out;
+    if (n.relocations === 0) return out + "; no entries declared";
+    if (value < 28) return out + "; invalid overlap with the fixed DOS header";
+    if (n.relocCount < n.relocations) return out + "; table extends beyond the declared header or available bytes";
+    return out + "; " + (n.relocations * 4) + " bytes";
+}
+
+function msdosOverlayNumberComment(value) {
+    return value === 0 ? "Main executable (overlay number 0)" : "Overlay number " + value;
+}
+
+function msdosRelocationComment(value, ds) {
+    var n = msdosInfo(), offset, target, out;
+    if (!ds || ds.totalSize < 4 || !File.valid(ds.offset, 4)) return "Segment relative to the load segment";
+    offset = File.u16(ds.offset);
+    target = value * 16 + offset;
+    out = "Relocation at " + msdosPair(value, offset) + "; load-module offset " + Util.hex(target, 5);
+    if (n && n.layoutValid) {
+        if (target + 2 <= n.image - n.header && File.valid(n.header + target, 2)) {
+            out += "; word at file offset " + Util.hex(n.header + target, 8);
+        } else out += "; target word is outside the available load module";
+    }
+    return out;
+}
+
+// ------------------------------------------------------------------- scan
+
+function scan() {
+    var size = File.size(), n, pos;
+    if (!File.valid(0, 2) || !msdosSignature(File.u16(0))) return false;
+    Structs.add("IMAGE_DOS_HEADER", 0, Math.min(28, size));
+    if (size <= 28) return true;
+    n = msdosInfo();
+    if (!n || !n.layoutValid) {
+        Structs.raw(28, size - 28);
+        return true;
+    }
+    pos = 28;
+    if (n.relocCount > 0 && File.valid(n.reloc, n.relocCount * 4)) {
+        if (n.reloc > pos) Structs.add("DOS_HEADER_DATA", pos, n.reloc - pos, RAW);
+        Structs.table("DOS_RELOCATION", n.reloc, 4, n.relocCount, ENTRY);
+        pos = n.reloc + n.relocCount * 4;
+    }
+    if (n.headerEnd > pos) Structs.add("DOS_HEADER_DATA", pos, n.headerEnd - pos, RAW);
+    if (n.imageEnd > n.header) Structs.add("DOS_LOAD_MODULE", n.header, n.imageEnd - n.header, RAW);
+    if (n.image < size) Structs.add("DOS_OVERLAY", n.image, size - n.image, RAW);
+    return true;
+}

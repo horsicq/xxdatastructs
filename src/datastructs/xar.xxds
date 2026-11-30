@@ -1,0 +1,197 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// XAR: a big-endian header, a zlib-compressed XML table of contents, then
+// the heap. Heap offsets in the XML are relative to the end of the packed
+// TOC. The TOC checksum occupies the start of the heap; the rest contains
+// stored or compressed member data. The script never decompresses the TOC.
+//
+// Header checksum ids: 0 NONE, 1 SHA1 (20 bytes), 2 MD5 (16 bytes), 3 OTHER.
+// OTHER puts a NUL-terminated algorithm name after the fixed 28-byte header,
+// inside header_size. Known digest names determine the heap checksum size;
+// an unknown name leaves the heap unsplit instead of guessing its length.
+//
+// Optional Format.table("entries") contract (not published by older readers):
+//   data, dataSize  absolute file offset and stored byte length of a member
+// Rows are range-checked, sorted and duplicates/overlaps skipped. Without
+// this table FILE_DATA covers all heap bytes after the known TOC checksum.
+//
+// Id 1 and name xar_header retain the existing schema header; append new ids.
+
+function fileTypes() { return ["XAR"]; }
+
+var XAR_CHECKSUM_NAMES = { 0: "NONE", 1: "SHA1", 2: "MD5", 3: "OTHER" };
+var XAR_DIGEST_SIZES = { md5: 16, sha1: 20, sha224: 28, sha256: 32, sha384: 48, sha512: 64 };
+var XAR_MAX_OCCURRENCES = 262144;
+// Each member can require one gap and one data occurrence; leave room for
+// the header, packed TOC, checksum, final gap and a conservative margin.
+var XAR_MAX_ENTRIES = 131064;
+var XAR_MAX_EXACT = 9007199254740991;
+
+function structs() {
+    return [
+        { id: 1, name: "xar_header", endian: BE, fields: xarHeaderFields,
+            description: "XAR header: magic, header size, version, packed and original TOC lengths, and the TOC checksum algorithm." },
+        { id: 2, name: "COMPRESSED_TOC",
+            description: "The zlib-compressed XML table of contents. Its decoded contents and member boundaries require the reader's decompressor." },
+        { id: 3, name: "TOC_CHECKSUM", fields: xarChecksumFields, sizedFields: true,
+            description: "TOC digest stored at the beginning of the heap. Its length is determined by the header's checksum algorithm." },
+        { id: 4, name: "FILE_DATA",
+            description: "Stored or compressed file data in the heap. Without reader TOC facts, all bytes after the TOC checksum are one data region." },
+        { id: 5, name: "HEAP_DATA",
+            description: "Unassigned heap bytes, or the unsplit heap when the TOC checksum length is unknown or its bytes are truncated." }
+    ];
+}
+
+function xarInteger(value) {
+    return typeof value === "number" && value >= 0 && value <= XAR_MAX_EXACT && Math.floor(value) === value;
+}
+
+// Never use an imprecise uint64 as a file offset or byte count.
+function xarLength(offset) {
+    var hi, lo;
+    if (!File.valid(offset, 8)) return -1;
+    hi = File.u64hi(offset, true);
+    lo = File.u64lo(offset, true);
+    return hi <= 0x1FFFFF ? hi * 4294967296 + lo : -1;
+}
+
+function xarChecksumName(value) {
+    var name = XAR_CHECKSUM_NAMES[value];
+    return name === undefined ? "Unknown checksum algorithm" : name;
+}
+
+// This memo contains only header-derived facts, never reader table rows.
+function xarHeader() {
+    return Format.memo("xar.header", function () {
+        var size, h, n, name, digest;
+        if (!File.valid(0, 28) || File.u32(0, true) !== 0x78617221) return null;
+        size = File.u16(4, true);
+        if (size < 28 || !File.valid(0, size)) return null;
+        h = { size: size, version: File.u16(6, true), packed: xarLength(8),
+            algorithm: File.u32(24, true), checksumSize: -1, heap: -1 };
+        if (h.algorithm === 0) h.checksumSize = 0;
+        if (h.algorithm === 1) h.checksumSize = 20;
+        if (h.algorithm === 2) h.checksumSize = 16;
+        if (h.algorithm === 3 && size > 28) {
+            n = File.cstrSize(28, size - 28);
+            if (n > 1 && n <= 129) {
+                h.checksumName = File.bytes(28, n - 1);
+                name = h.checksumName.toLowerCase();
+                // Names are strings from the file, so inherited object keys
+                // must not be mistaken for a digest size.
+                digest = XAR_DIGEST_SIZES[name];
+                if (typeof digest === "number") h.checksumSize = digest;
+            }
+        }
+        if (h.version === 1 && h.packed > 0 && File.valid(size, h.packed)) h.heap = size + h.packed;
+        return h;
+    });
+}
+
+function xarAlgorithmDisplay(value) {
+    var text = "" + value, nul = text.indexOf("\0");
+    if (nul >= 0) text = text.substring(0, nul);
+    return text.length > 128 ? text.substring(0, 128) + "..." : text;
+}
+
+// A caller can request a layout at an arbitrary descriptor: validate the
+// fixed header and every extension byte against that descriptor and file.
+function xarHeaderFields(ds) {
+    var fields, size, algorithm, remaining, n, extension;
+    if (!xarInteger(ds.offset) || !xarInteger(ds.totalSize) || ds.totalSize < 28 || !File.valid(ds.offset, 28)) return undefined;
+    fields = [ chars("signature", 4), u16("header_size", SIZE), u16("version", NONE, { 1: "XAR version 1" }),
+        u64("toc_packed_size", SIZE), u64("toc_original_size", SIZE), u32("checksum_algorithm", ID, xarChecksumName) ];
+    size = File.u16(ds.offset + 4, true);
+    if (size < 28 || size > ds.totalSize || !File.valid(ds.offset, size)) return layout(fields);
+    remaining = size - 28;
+    algorithm = File.u32(ds.offset + 24, true);
+    if (algorithm === 3 && remaining > 0) {
+        n = File.cstrSize(ds.offset + 28, remaining);
+        extension = chars("checksum_name", n > 0 ? n : remaining);
+        extension.display = xarAlgorithmDisplay;
+        extension.comment = n > 0 ? "Named checksum algorithm (OTHER)" : "Missing NUL terminator for checksum algorithm name";
+        fields.push(extension);
+        remaining -= extension.size;
+    }
+    if (remaining > 0) {
+        extension = bytes("header_extension", remaining, RESERVED);
+        extension.hex = 32;
+        fields.push(extension);
+    }
+    return layout(fields);
+}
+
+function xarDigestComment() {
+    var h = xarHeader();
+    return h ? "TOC checksum (" + (h.checksumName || xarChecksumName(h.algorithm)) + ")" : undefined;
+}
+
+function xarChecksumFields(ds) {
+    var f;
+    if (!xarInteger(ds.totalSize) || ds.totalSize < 1 || ds.totalSize > 64) return undefined;
+    f = bytes("digest", ds.totalSize, CHECKSUM);
+    f.hex = 64;
+    f.comment = xarDigestComment;
+    return layout([ f ]);
+}
+
+function xarAdd(name, offset, size, kind) {
+    if (!xarInteger(offset) || !xarInteger(size) || size === 0 || !File.valid(offset, size) || Structs.count() >= XAR_MAX_OCCURRENCES) return false;
+    Structs.add(name, offset, size, kind);
+    return true;
+}
+
+function xarEntryCompare(a, b) {
+    return a.offset === b.offset ? a.size - b.size : a.offset - b.offset;
+}
+
+function xarHeap(start, end) {
+    var rows, ranges = [], limit, i, row, cursor = start, range;
+    if (start >= end) return;
+    try { rows = Format.table("entries"); }
+    catch (unavailable) { rows = null; }
+    if (rows && xarInteger(rows.length)) {
+        limit = Math.min(rows.length, File.size(), XAR_MAX_ENTRIES);
+        for (i = 0; i < limit; i++) {
+            row = rows[i];
+            if (!row || !xarInteger(row.data) || !xarInteger(row.dataSize) || row.dataSize === 0) continue;
+            if (row.data < start || row.data >= end || row.dataSize > end - row.data || !File.valid(row.data, row.dataSize)) continue;
+            ranges.push({ offset: row.data, size: row.dataSize });
+        }
+    }
+    if (ranges.length === 0) {
+        xarAdd("FILE_DATA", start, end - start, RAW);
+        return;
+    }
+    Util.heapSort(ranges, 0, ranges.length, xarEntryCompare);
+    for (i = 0; i < ranges.length && i < XAR_MAX_ENTRIES && i < end - start; i++) {
+        range = ranges[i];
+        if (range.offset < cursor) continue;
+        xarAdd("HEAP_DATA", cursor, range.offset - cursor, RAW);
+        xarAdd("FILE_DATA", range.offset, range.size, RAW);
+        cursor = range.offset + range.size;
+    }
+    xarAdd("HEAP_DATA", cursor, end - cursor, RAW);
+}
+
+function scan() {
+    var h = xarHeader(), end = File.size(), start;
+    if (!h) return false;
+    xarAdd("xar_header", 0, h.size, STRUCT);
+    if (h.heap < 0) {
+        if (end > h.size && File.valid(h.size, end - h.size) && Structs.count() < XAR_MAX_OCCURRENCES) Structs.raw(h.size, end - h.size);
+        return;
+    }
+    xarAdd("COMPRESSED_TOC", h.size, h.packed, RAW);
+    start = h.heap;
+    if (h.checksumSize < 0 || h.checksumSize > end - start) {
+        xarAdd("HEAP_DATA", start, end - start, RAW);
+        return;
+    }
+    if (h.checksumSize > 0) {
+        xarAdd("TOC_CHECKSUM", start, h.checksumSize, STRUCT);
+        start += h.checksumSize;
+    }
+    xarHeap(start, end);
+}
