@@ -15,6 +15,8 @@
 //     signature     signature offset
 //     firstHeader   first block offset
 //
+// Without reader facts, validate each candidate's initial header and block chain.
+//
 // The block chain was verified by the reader (header CRCs included) before it
 // accepted the archive, so the walk here only measures the blocks.
 //
@@ -140,7 +142,86 @@ function structs() {
 }
 
 function rarArchive() {
-    return Format.table("archive")[0];
+    return Format.memo("rar.archive", function () {
+        var rows;
+        try { rows = Format.table("archive"); } catch (e) { rows = null; }
+        return rows && rows.length ? rows[0] : rarArchiveFallback();
+    });
+}
+
+function rarArchiveFallback() {
+    var total = File.size(), pos = 0, signature, version, width, guard = 0, budget = { left: 262144 };
+    while (pos + 7 <= total && guard++ < 4096 && budget.left > 0) {
+        signature = File.find(pos, total - pos, "Rar!\x1A\x07");
+        if (signature < 0 || !File.valid(signature, 7)) break;
+        version = File.u8(signature + 6);
+        width = version === 0 ? 7 : 8;
+        if ((version === 0 || version === 1) && File.valid(signature, width) &&
+            (version === 0 || File.u8(signature + 7) === 0)) {
+            version = version === 0 ? 4 : 5;
+            if (rarArchiveCandidate(version, signature + width, total, budget))
+                return { version: version, signature: signature, firstHeader: signature + width };
+        }
+        pos = signature + 1;
+    }
+    return { version: 0, signature: -1, firstHeader: -1 };
+}
+
+// Only accept a complete, CRC-checked chain beginning with a main/encryption header.
+// Old RAR archives can end at EOF without an end header; encrypted headers cannot be walked.
+// All candidates share the block budget so overlapping decoys cannot multiply the work.
+function rarArchiveCandidate(version, offset, total, budget) {
+    var first = true, block, crc, computed, position, limit, v, flags;
+    while (offset < total && budget.left > 0) {
+        budget.left--;
+        block = rarBlock(version, offset, total);
+        if (!block) return false;
+        if (version === 4) {
+            if (first && block.type !== 0x73) return false;
+            if (!first && block.type === 0x73) return false;
+            if (block.type === 0x73 && (block.headerSize < ((block.flags & 0x0200) ? 14 : 13) || block.dataSize !== 0)) return false;
+            crc = File.u16(offset);
+            computed = File.crc32(offset + 2, block.headerSize - 2) & 0xFFFF;
+            // Legacy file comments follow the name and have their own CRC.
+            if (computed !== crc && block.type === 0x74 && (block.flags & 0x0008)) {
+                if (block.headerSize < 32) return false;
+                position = 32 + ((block.flags & 0x0100) ? 8 : 0) + File.u16(offset + 26);
+                if (position > block.headerSize) return false;
+                computed = File.crc32(offset + 2, position - 2) & 0xFFFF;
+            }
+            // RAR 1.5-2.x main headers can exclude their embedded comment from the CRC.
+            if (computed !== crc && !(block.type === 0x73 && (block.flags & 0x0002) &&
+                (File.crc32(offset + 2, 11) & 0xFFFF) === crc)) return false;
+        } else {
+            if (first && block.type !== 1 && block.type !== 4) return false;
+            if (!first && (block.type === 1 || block.type === 4)) return false;
+            if (block.type === 1 || block.type === 4 || block.type === 5) {
+                if (block.dataSize !== 0) return false;
+                position = offset + block.bodyRel;
+                limit = block.data - block.extraSize;
+                v = rarVint(position, limit);
+                if (!v) return false;
+                position += v.width;
+                if (block.type === 1 && (v.value & 2)) {
+                    if (!rarVint(position, limit)) return false;
+                } else if (block.type === 4) {
+                    v = rarVint(position, limit);
+                    if (!v) return false;
+                    flags = v.value;
+                    position += v.width;
+                    if (limit - position < 17 + ((flags & 1) ? 12 : 0)) return false;
+                }
+            }
+            crc = File.u32(offset);
+            computed = File.crc32(offset + 4, block.headerSize - 4) >>> 0;
+            if (computed !== crc) return false;
+        }
+        if (version === 4 ? block.type === 0x7B || (block.type === 0x73 && (block.flags & 0x0080)) :
+            block.type === 5 || block.type === 4) return true;
+        offset = block.data + block.dataSize;
+        first = false;
+    }
+    return version === 4 && !first && offset === total;
 }
 
 function signatureFields(ds) {
@@ -881,7 +962,7 @@ function rar5MainRecord(b, prefix, type, block) {
 }
 
 // One extra record body (after its type field) of a file or service header.
-function rar5FileRecord(b, prefix, type, info) {
+function rar5FileRecord(b, prefix, type, info, service) {
     var flags, n, names = ["mtime", "ctime", "atime"], i;
     switch (type) {
         case 1:
@@ -928,6 +1009,13 @@ function rar5FileRecord(b, prefix, type, info) {
             if (flags & 4) bVint(b, prefix + "user_id", ID);
             if (flags & 8) bVint(b, prefix + "group_id", ID);
             break;
+        case 7:
+            // The record body is the service-specific data; STM stores its name as UTF-8.
+            n = b.limit - b.pos;
+            if (service && info.name === "STM") {
+                if (n > 0) bText(b, prefix + "stream_name", n, "UTF-8 stream name");
+            } else bRest(b, prefix + "sub_data", "Service-specific data");
+            break;
     }
 }
 
@@ -945,7 +1033,7 @@ function rar5Extra(b, block, info) {
         type = bVint(b, prefix + "type", ID, function (v) { return names[v]; });
         if (type >= 0) {
             if (block.type === 1) rar5MainRecord(b, prefix, type, block);
-            else if (block.type === 2 || block.type === 3) rar5FileRecord(b, prefix, type, info);
+            else if (block.type === 2 || block.type === 3) rar5FileRecord(b, prefix, type, info, block.type === 3);
         }
         if (!b.ok) { b.ok = true; if (b.pos > end) b.pos = end; }
         bRest(b, prefix + "data");

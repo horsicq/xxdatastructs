@@ -11,7 +11,8 @@ include("_sx_opticalfs_hfsplus");
 include("_sx_opticalfs_iso9660");
 include("_sx_opticalfs_udf");
 
-function fileTypes() { return ["ISO9660", "UDF", "HFSPLUS"]; }
+// ISO9660: served by the hand-written iso9660.xxds scripts.
+function fileTypes() { return ["UDF", "HFSPLUS"]; }
 
 var sx_opticalfs_layouts = [sxo_iso_directory_record, sxo_iso_path_table_l, sxo_iso_path_table_m,
     sxo_iso_primary_volume_descriptor, sxo_iso_supplementary_volume_descriptor, sxo_iso_boot_record,

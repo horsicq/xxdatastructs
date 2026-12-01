@@ -752,7 +752,8 @@ function emit(archive, entries) {
         }
     }
     if (cdEnd < 0 && archive.cd >= 0) cdEnd = archive.cd;
-    zip64 = zip64Record(loc, archive, cdEnd);
+    // Reuse the fallback decision, including an ambiguous (null) result.
+    zip64 = archive.fallbackZip64 !== undefined ? archive.fallbackZip64 : zip64Record(loc, archive, cdEnd);
     end = zip64 ? zip64.offset : (loc >= 0 ? loc : archive.eocd);
     if (cdEnd >= 0 && end > cdEnd && File.valid(cdEnd, end - cdEnd)) raw(cdEnd, end - cdEnd);
     if (zip64) {
@@ -787,9 +788,36 @@ function zip64At(offset, loc) {
     return { offset: offset, size: size + 12 };
 }
 
-function zip64Candidate(offset, loc, archive, cdEnd) {
-    var record = zip64At(offset, loc), stored, shift, cdSize, cdOffset, count, end, p, i, size;
+// Cache complete directory checks by physical range and count, including failures.
+// Distinct or overlapping ranges share a file-sized budget of header checks.
+function zip64Directory(offset, size, count, validation) {
+    var key = offset + ":" + size + ":" + count, cached = validation.directories[key],
+        p = offset, end = offset + size, i, length, valid = false;
+    if (cached !== undefined) return cached;
+    for (i = 0; i < count && p + 46 <= end; i++) {
+        if (validation.remaining === 0) {
+            validation.exhausted = true;
+            return false;
+        }
+        validation.remaining--;
+        if (!File.valid(p, 46) || File.u32(p) !== 0x02014B50) break;
+        length = 46 + File.u16(p + 28) + File.u16(p + 30) + File.u16(p + 32);
+        if (length > end - p || !File.valid(p, length)) break;
+        p += length;
+    }
+    if (i === count) {
+        if (p + 6 <= end && File.u32(p) === 0x05054B50) p += 6 + File.u16(p + 4);
+        valid = p === end;
+    }
+    validation.directories[key] = valid;
+    return valid;
+}
+
+function zip64Candidate(offset, loc, archive, cdEnd, validation) {
+    var record = zip64At(offset, loc), stored, shift, cdSize, cdOffset, count, end, p;
     if (!record) return null;
+    // Reject conflicting EOCD values before any potentially long directory walk.
+    if (!archive && !zip64MatchesEocd(offset, loc)) return null;
     stored = zipSafe64(loc + 8);
     cdSize = zipSafe64(offset + 40);
     cdOffset = zipSafe64(offset + 48);
@@ -806,22 +834,33 @@ function zip64Candidate(offset, loc, archive, cdEnd) {
     } else {
         // Without reader facts, authenticate the complete directory before this record.
         if ((count === 0 && end !== offset) || count > Math.floor(cdSize / 46)) return null;
-        for (i = 0; i < count && p + 46 <= end; i++) {
-            if (!File.valid(p, 46) || File.u32(p) !== 0x02014B50) return null;
-            size = 46 + File.u16(p + 28) + File.u16(p + 30) + File.u16(p + 32);
-            if (size > end - p || !File.valid(p, size)) return null;
-            p += size;
-        }
-        if (i !== count) return null;
-        if (p + 6 <= end && File.u32(p) === 0x05054B50) p += 6 + File.u16(p + 4);
-        if (p !== end) return null;
+        if (!zip64Directory(p, cdSize, count, validation)) return null;
     }
     record.shift = shift;
+    // An empty directory provides no physical directory to prefer over another candidate.
+    record.directoryEnd = count > 0 ? end : -1;
     return record;
 }
 
+function zip64MatchesEocd(offset, loc) {
+    var eocd = loc + 20, value;
+    if (!File.valid(eocd, 22) || File.u32(eocd) !== 0x06054B50) return false;
+    value = File.u16(eocd + 4);
+    if (value !== 0xFFFF && value !== File.u32(offset + 16)) return false;
+    value = File.u16(eocd + 6);
+    if (value !== 0xFFFF && value !== File.u32(offset + 20)) return false;
+    value = File.u16(eocd + 8);
+    if (value !== 0xFFFF && value !== zipSafe64(offset + 24)) return false;
+    value = File.u16(eocd + 10);
+    if (value !== 0xFFFF && value !== zipSafe64(offset + 32)) return false;
+    value = File.u32(eocd + 12);
+    if (value !== SENTINEL32 && value !== zipSafe64(offset + 40)) return false;
+    value = File.u32(eocd + 16);
+    return value === SENTINEL32 || value === zipSafe64(offset + 48);
+}
+
 function zip64Record(loc, archive, cdEnd) {
-    var offset, record, p;
+    var offset, record, p, selected = null, ambiguous = false, directoryEnd = -1, validation;
     if (loc < 0 || !File.valid(loc, 20) || File.u32(loc) !== 0x07064B50) return null;
     offset = zipSafe64(loc + 8);
     if (offset < 0) return null;
@@ -830,19 +869,34 @@ function zip64Record(loc, archive, cdEnd) {
         record = zip64Candidate(archive.zip64Eocd, loc, archive, cdEnd);
         if (record) return record;
     }
-    record = zip64Candidate(offset, loc, archive, cdEnd);
-    if (record) return record;
+    // One complete directory fits this budget; candidate floods cannot multiply it.
+    if (!archive) validation = { directories: {}, remaining: Math.floor(loc / 46), exhausted: false };
     // A self-extractor may retain archive-relative offsets. Find the shifted
     // record, then validate the same shift against its central directory.
-    p = offset + 1;
+    p = offset;
     while (p <= loc - 56) {
         p = File.find(p, loc - p, "PK\x06\x06");
         if (p < 0 || p > loc - 56) break;
-        record = zip64Candidate(p, loc, archive, cdEnd);
-        if (record) return record;
+        record = zip64Candidate(p, loc, archive, cdEnd, validation);
+        // An unchecked candidate must not resolve ambiguity in favor of an earlier one.
+        if (validation && validation.exhausted) return null;
+        if (record) {
+            if (archive) return record;
+            // Prefer the last complete directory before the locator, with all
+            // non-sentinel EOCD values agreeing. A stored offset is not a tie-breaker.
+            if (record.directoryEnd >= directoryEnd) {
+                if (!selected || record.directoryEnd > directoryEnd) {
+                    selected = record;
+                    directoryEnd = record.directoryEnd;
+                    ambiguous = false;
+                } else {
+                    ambiguous = true;
+                }
+            }
+        }
         p++;
     }
-    return null;
+    return ambiguous ? null : selected;
 }
 
 function lastEocd() {
@@ -889,7 +943,8 @@ function scanWithoutTables() {
     if (count < 0 || cdSize < 0 || cdOffset < 0 || cdSize > end) return false;
     shift = record ? record.shift : end - cdSize - cdOffset;
     if (shift < 0) shift = 0;
-    archive = { cd: cdOffset + shift, eocd: eocd, zip64Eocd: zip64, zip64EocdSize: record ? record.size : 0, prefix: shift };
+    archive = { cd: cdOffset + shift, eocd: eocd, zip64Eocd: zip64, zip64EocdSize: record ? record.size : 0,
+        prefix: shift, fallbackZip64: record };
     for (i = 0, p = archive.cd; i < count && entries.length < 65536; i++) {
         if (p + 46 > end || !File.valid(p, 46) || File.u32(p) !== 0x02014B50) break;
         size = 46 + File.u16(p + 28) + File.u16(p + 30) + File.u16(p + 32);

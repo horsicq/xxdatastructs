@@ -8,11 +8,8 @@ include("_sx");
 include("_sx_types");
 include("_sx_binary");
 
-function fileTypes() { return ["BIGF", "MINIDUMP", "SPARSE", "UIMAGE", "DTB", "TRX", "SEAMA", "UEFI_FV", "UEFI_CAPSULE", "GOB",
-    "HOG", "DXBC", "LINUX_ARM64", "LINUX_ZIMAGE", "QUAKE_PAK", "DOOM_WAD", "QUAKE_WAD2", "HALFLIFE_WAD3", "BUILD_GRP",
-    "CRI_AFS", "NINTENDO_U8", "UF2", "ANDROID_DTBO", "ANDROID_VBMETA", "LLVM_BITCODE_WRAPPER", "BTSNOOP", "SPIRV",
-    "NINTENDO_3DSX", "SONY_PSX_EXE", "TENSORFLOW_TFRECORD", "NINTENDO_DOL", "BINARY_PLIST", "LINUX_BTF",
-    "SQLITE_ROLLBACK_JOURNAL", "MYSQL_BINLOG", "LEVELDB_LOG", "ROCKSDB_BLOB", "CDB_DATABASE", "BFLT", "MENUET", "PLAN9_EXEC"]; }
+// MINIDUMP: served by the hand-written minidump.xxds scripts.
+function fileTypes() { return ["BIGF", "SPARSE", "UIMAGE", "DTB", "TRX", "SEAMA", "UEFI_FV", "UEFI_CAPSULE", "GOB", "HOG", "DXBC", "LINUX_ARM64", "LINUX_ZIMAGE", "QUAKE_PAK", "DOOM_WAD", "QUAKE_WAD2", "HALFLIFE_WAD3", "BUILD_GRP", "CRI_AFS", "NINTENDO_U8", "UF2", "ANDROID_DTBO", "ANDROID_VBMETA", "LLVM_BITCODE_WRAPPER", "BTSNOOP", "SPIRV", "NINTENDO_3DSX", "SONY_PSX_EXE", "TENSORFLOW_TFRECORD", "NINTENDO_DOL", "BINARY_PLIST", "LINUX_BTF", "SQLITE_ROLLBACK_JOURNAL", "MYSQL_BINLOG", "LEVELDB_LOG", "ROCKSDB_BLOB", "CDB_DATABASE", "BFLT", "MENUET", "PLAN9_EXEC"]; }
 
 var sx_binary_layouts = [sx_b_spirv_header_le, sx_b_spirv_instruction_le, sx_b_spirv_header_be, sx_b_spirv_instruction_be,
     sx_b_dxbc_header, sx_b_dxbc_chunk_offset, sx_b_dxbc_chunk_header, sx_b_llvm_bitcode_wrapper, sx_b_nintendo_3dsx_header,

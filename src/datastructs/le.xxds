@@ -4,7 +4,7 @@
 // LE / LX (linear executable). The header is at offset 0 when the file starts
 // with its signature, else at the offset stored at 0x3C of the MZ stub. Table
 // offsets in it are relative to that header, except e32_datapage, e32_nrestab
-// and e32_debuginfo which are relative to the file start. The reader rejects
+// and e32_debuginfo (also the LE e32_winresoff) which are relative to the file start. The reader rejects
 // files with a non-zero byte or word order and verifies that the object
 // table, the page map, the resource table, the non-resident names and the
 // debug data lie inside the file; everything else is range-checked here. The
@@ -14,7 +14,8 @@
 // (object table, object page map, resource table, resident names, entry
 // table, module directives), the fixup section (fixup page table, the fixup
 // records of every page, imported module and procedure names), the data
-// pages, the non-resident names and the debug data. Name tables, the entry
+// pages, the non-resident names, the debug data and the Windows VxD resource
+// area, including its version tree. Name tables, the entry
 // table and the fixup records are variable-length and are reported as
 // special (SPEC) structures decoded to rows.
 // Layouts follow IBM's "LX - Linear eXecutable Module Format Description"
@@ -26,6 +27,9 @@ var LE_MAX_ROWS = 6000;         // rows of one SPEC structure
 var LE_MAX_NAMES = 16384;       // entries walked in a name table
 var LE_MAX_PAGES = 65536;       // pages walked for fixups and data
 var LE_MAX_OCCURRENCES = 100000;
+var LE_MAX_VS_NODES = 1024;
+var LE_MAX_VS_KEY = 256;
+var LE_MAX_VS_TEXT = 1024;
 
 // ------------------------------------------------------------------ names
 
@@ -67,6 +71,21 @@ var LE_FIXUP_TARGETS = ["internal reference", "import by ordinal", "import by na
 
 var LE_DIRECTIVES = { 0x8001: "Verify record", 0x0002: "Language information", 0x0003: "Co-processor required",
     0x0004: "Thread state initialization", 0x0005: "C Set++ browse information" };
+
+var LE_VS_FILE_FLAGS = [[0x01, "VS_FF_DEBUG"], [0x02, "VS_FF_PRERELEASE"], [0x04, "VS_FF_PATCHED"],
+    [0x08, "VS_FF_PRIVATEBUILD"], [0x10, "VS_FF_INFOINFERRED"], [0x20, "VS_FF_SPECIALBUILD"]];
+var LE_VS_FILE_TYPES = { 0: "VFT_UNKNOWN", 1: "VFT_APP", 2: "VFT_DLL", 3: "VFT_DRV", 4: "VFT_FONT", 5: "VFT_VXD", 7: "VFT_STATIC_LIB" };
+var LE_VS_FILE_OS = { 0: "VOS_UNKNOWN", 0x10000: "VOS_DOS", 0x20000: "VOS_OS216", 0x30000: "VOS_OS232",
+    0x40000: "VOS_NT", 1: "VOS__WINDOWS16", 2: "VOS__PM16", 3: "VOS__PM32", 4: "VOS__WINDOWS32",
+    0x10001: "VOS_DOS_WINDOWS16", 0x10004: "VOS_DOS_WINDOWS32", 0x20002: "VOS_OS216_PM16",
+    0x30003: "VOS_OS232_PM32", 0x40004: "VOS_NT_WINDOWS32" };
+
+// Windows-1252 bytes 0x80..0x9F. Zero marks an undefined byte; report bytes
+// rather than guessing a character. Bytes 0xA0..0xFF map directly to Unicode.
+var LE_VS_CP1252 = [0x20AC, 0, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021,
+    0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0, 0x017D, 0,
+    0, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014,
+    0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0, 0x017E, 0x0178];
 
 // ---------------------------------------------------------------- catalog
 
@@ -114,7 +133,9 @@ function structs() {
         { id: 15, name: "DOS_STUB", description: "The MS-DOS stub program (or DOS extender) between the MZ header and the linear header." },
         { id: 16, name: "LINEAR_MODULE_DIRECTIVE",
             description: "One module format directive: its number, the length of its data and where the data is.", fields: [
-            u16("directive", ID, leDirectiveComment), u16("length", SIZE), u32("offset", OFFSET) ] }
+            u16("directive", ID, leDirectiveComment), u16("length", SIZE), u32("offset", OFFSET) ] },
+        { id: 17, name: "WINDOWS_VXD_RESOURCE", specHandle: leWinResourceRows,
+            description: "The file range e32_winresoff/e32_winreslen describes. Its VS_VERSIONINFO tree, fixed version, strings and translations are decoded as rows." }
     ];
 }
 
@@ -195,6 +216,12 @@ function leInfo() {
     // The end of the fixup section: the fixup page table, the fixup records and the two import name tables.
     x.headerSize = leHeaderSize(x);
     x.fixupEnd = x.fpagetabRel >= x.headerSize ? Math.min(x.size, x.fpagetab + x.fixupsize) : 0;
+    x.winres = null;
+    if (!x.lx && x.headerSize >= 0xC4) {
+        var winresoff = File.u32(h + 0xB8), winreslen = File.u32(h + 0xBC);
+        if (winresoff >= h + x.headerSize && winreslen > 0 && File.valid(winresoff, winreslen))
+            x.winres = { start: winresoff, end: winresoff + winreslen };
+    }
     return x;
 }
 
@@ -400,6 +427,8 @@ function leFixupPageComment(value, ds) {
 
 function leDirectiveComment(value) {
     var name = LE_DIRECTIVES[value];
+    // IBM LX, Module Format Directives: resident data offsets (bit 15 set)
+    // are relative to the module format directives table.
     return (name === undefined ? "Directive" : name) + ((value & 0x8000) ? " (resident: the offset is from the directive table)"
         : " (non-resident: the offset is from the file start)");
 }
@@ -640,33 +669,204 @@ function leFixupRows(ds) {
     return rows.length ? rows : undefined;
 }
 
+// --------------------------------------------------------- VxD resources
+
+// Win16 VERSIONINFO uses two WORDs and ANSI strings; Win32 adds wType and
+// uses UTF-16. Both align values and children on DWORDs from the root.
+function leVsAlign(base, offset) { return base + Math.ceil((offset - base) / 4) * 4; }
+
+function leVsKey(start, end, wide) {
+    var p = start, step = wide ? 2 : 1, text = "", code, i;
+    for (i = 0; i < LE_MAX_VS_KEY && p + step <= end; i++, p += step) {
+        code = wide ? File.u16(p) : File.u8(p);
+        if (code === 0) return { end: p + step, text: text };
+        text += code < 0x80 ? String.fromCharCode(code) : "?";
+    }
+    return null;
+}
+
+// SPEC string values are UTF-8, including surrogate pairs in UTF-16 input.
+// ANSI values use the StringTable's code page, never the host's locale.
+// Unsupported code pages and undefined bytes return no decoded string.
+function leVsText(start, size, wide, codePage) {
+    var out = "", p = start, end = start + size, step = wide ? 2 : 1, code, low, i;
+    if (!wide && codePage !== 1252 && codePage !== 20127) return undefined;
+    for (i = 0; i < LE_MAX_VS_TEXT && p + step <= end; i++, p += step) {
+        code = wide ? File.u16(p) : File.u8(p);
+        if (code === 0) break;
+        if (!wide && code >= 0x80) {
+            if (codePage === 20127) return undefined;
+            if (code < 0xA0) {
+                code = LE_VS_CP1252[code - 0x80];
+                if (code === 0) return undefined;
+            }
+        }
+        if (wide && code >= 0xD800 && code <= 0xDBFF && p + 4 <= end) {
+            low = File.u16(p + 2);
+            if (low >= 0xDC00 && low <= 0xDFFF) { code = 0x10000 + (code - 0xD800) * 1024 + low - 0xDC00; p += 2; }
+        }
+        if (code >= 0xD800 && code <= 0xDFFF) code = 0xFFFD;
+        if (code < 0x80) out += String.fromCharCode(code);
+        else if (code < 0x800) out += String.fromCharCode(0xC0 | (code >> 6), 0x80 | (code & 63));
+        else if (code < 0x10000) out += String.fromCharCode(0xE0 | (code >> 12), 0x80 | ((code >> 6) & 63), 0x80 | (code & 63));
+        else out += String.fromCharCode(0xF0 | (code >> 18), 0x80 | ((code >> 12) & 63), 0x80 | ((code >> 6) & 63), 0x80 | (code & 63));
+    }
+    return out;
+}
+
+function leVsByteText(start, size) {
+    var out = "bytes:", digits = "0123456789ABCDEF", n = Math.min(size, LE_MAX_VS_TEXT), i, code;
+    for (i = 0; i < n; i++) {
+        code = File.u8(start + i);
+        out += " " + digits.charAt(code >> 4) + digits.charAt(code & 15);
+    }
+    return out + (n < size ? " ..." : "");
+}
+
+function leVsStringRow(walk, name, start, size, wide, codePage) {
+    var text, comment;
+    if (size <= 0 || walk.rows.length >= LE_MAX_ROWS) return;
+    text = leVsText(start, size, wide, codePage);
+    if (text === undefined) {
+        if (codePage === null || codePage === undefined) comment = "no valid StringTable code page";
+        else if (codePage === 1252 || codePage === 20127) comment = "invalid code page " + codePage + " sequence";
+        else comment = "unsupported code page " + codePage;
+        leRow(walk.rows, name, "uint8[]", start - walk.start, size, NONE, leVsByteText(start, size), "Undecoded bytes (" + comment + ")");
+        return;
+    }
+    leRow(walk.rows, name, wide ? "wchar16[]" : "char[]", start - walk.start, size, STRING, text);
+    walk.rows[walk.rows.length - 1].utf8 = true;
+}
+
+function leVsVersion(ms, ls) { return (ms >>> 16) + "." + (ms & 0xFFFF) + "." + (ls >>> 16) + "." + (ls & 0xFFFF); }
+
+function leVsFixedRows(walk, o) {
+    var names = ["dwSignature", "dwStrucVersion", "dwFileVersionMS", "dwFileVersionLS", "dwProductVersionMS", "dwProductVersionLS",
+        "dwFileFlagsMask", "dwFileFlags", "dwFileOS", "dwFileType", "dwFileSubtype", "dwFileDateMS", "dwFileDateLS"],
+        i, value, role, comment;
+    for (i = 0; i < names.length && walk.rows.length < LE_MAX_ROWS; i++) {
+        value = File.u32(o + i * 4);
+        role = NONE;
+        comment = undefined;
+        if (i === 0) { role = SIGNATURE; comment = "VS_FFI_SIGNATURE"; }
+        else if (i === 1) { role = ID; if (value === 0x10000) comment = "VS_FFI_STRUCVERSION (1.0)"; }
+        else if (i === 2 || i === 4) comment = leVsVersion(value, File.u32(o + i * 4 + 4));
+        else if (i === 6 || i === 7) { role = FLAGS; comment = leFlagsText(value, LE_VS_FILE_FLAGS, 8); }
+        else if (i === 8) { role = ID; comment = LE_VS_FILE_OS[value]; }
+        else if (i === 9) { role = ID; comment = LE_VS_FILE_TYPES[value]; }
+        else if (i === 10) { role = ID; if (File.u32(o + 36) === 5) comment = "VxD device identifier"; }
+        leRow(walk.rows, "VS_FIXEDFILEINFO." + names[i], "uint32", o + i * 4 - walk.start, 4, role,
+            role & (SIGNATURE | ID | FLAGS) ? Util.hex(value, 8) : value, comment);
+    }
+}
+
+// Returns the node length, or zero to stop. Child ranges must fit their
+// parent; unknown keys are skipped by length, never searched for signatures.
+function leVsNode(walk, base, o, limit, wide, depth, parent, prefix, codePage) {
+    var header = wide ? 6 : 4, length, end, valueLength, type = 0, key, name, label, value, valueBytes, child, used, next, i, translation;
+    if (depth > 3 || walk.nodes >= LE_MAX_VS_NODES || walk.rows.length > LE_MAX_ROWS - 32 || o + header > limit) return 0;
+    walk.nodes++;
+    length = File.u16(o);
+    if (length < header || length > limit - o) return 0;
+    end = o + length;
+    valueLength = File.u16(o + 2);
+    if (wide) type = File.u16(o + 4);
+    key = leVsKey(o + header, end, wide);
+    if (!key) return 0;
+    if (depth === 0) name = key.text === "VS_VERSION_INFO" ? "VS_VERSIONINFO" : "";
+    else if (depth === 1) name = key.text === "StringFileInfo" ? "VS_STRINGFILEINFO" : (key.text === "VarFileInfo" ? "VS_VARFILEINFO" : "");
+    else if (parent === "VS_STRINGFILEINFO") name = "VS_STRINGTABLE";
+    else if (parent === "VS_STRINGTABLE") name = "VS_STRING";
+    else if (parent === "VS_VARFILEINFO" && key.text === "Translation") name = "VS_VAR";
+    else name = "";
+    if (!name) return length;
+    if (name === "VS_STRINGTABLE") codePage = /^[0-9A-Fa-f]{8}$/.test(key.text) ? parseInt(key.text.substr(4), 16) : null;
+    label = prefix + name + ".";
+    leRow(walk.rows, label + "wLength", "uint16", o - walk.start, 2, SIZE, length);
+    leRow(walk.rows, label + "wValueLength", "uint16", o + 2 - walk.start, 2, SIZE, valueLength,
+        wide && type === 1 && name === "VS_STRING" ? "UTF-16 code units, including the NUL" : "Bytes");
+    if (wide) leRow(walk.rows, label + "wType", "uint16", o + 4 - walk.start, 2, ID, type,
+        type === 0 ? "Binary data" : (type === 1 ? "Text" : undefined));
+    leVsStringRow(walk, label + "szKey", o + header, key.end - o - header, wide, name === "VS_STRING" ? codePage : 20127);
+    value = leVsAlign(base, key.end);
+    valueBytes = wide && type === 1 && name === "VS_STRING" ? valueLength * 2 : valueLength;
+    if (value > end || valueBytes > end - value) return length;
+    if (name === "VS_VERSIONINFO" && valueBytes >= 52 && File.u32(value) === 0xFEEF04BD) leVsFixedRows(walk, value);
+    else if (name === "VS_STRING") leVsStringRow(walk, label + "Value", value, valueBytes, wide, codePage);
+    else if (name === "VS_VAR") {
+        for (i = 0; i < Math.floor(valueBytes / 4) && i < 64 && walk.rows.length < LE_MAX_ROWS; i++) {
+            translation = File.u32(value + i * 4);
+            leRow(walk.rows, label + "Translation[" + i + "]", "uint32", value + i * 4 - walk.start, 4, ID, Util.hex(translation, 8),
+                "Language " + Util.hex(translation & 0xFFFF, 4) + ", code page " + (translation >>> 16));
+        }
+    }
+    if (name === "VS_STRING" || name === "VS_VAR") return length;
+    child = leVsAlign(base, value + valueBytes);
+    for (i = 0; i < LE_MAX_VS_NODES && child + header <= end && walk.nodes < LE_MAX_VS_NODES && walk.rows.length <= LE_MAX_ROWS - 32; i++) {
+        used = leVsNode(walk, base, child, end, wide, depth + 1, name, label + "[" + i + "] ", codePage);
+        if (used <= 0) break;
+        next = leVsAlign(base, child + used);
+        if (next <= child) break;
+        child = next;
+    }
+    return length;
+}
+
+function leWinResourceRows(ds) {
+    var o = ds.offset, end = o + ds.totalSize, root = o, key, wide = false, length,
+        walk = { start: o, nodes: 0, rows: [] };
+    if (ds.totalSize < 4 || !File.valid(o, ds.totalSize)) return undefined;
+    // A Win16 .res record can prefix the VERSIONINFO: ordinal type and name,
+    // memory flags and a DWORD payload length. Accept RT_VERSION only.
+    if (ds.totalSize >= 12 && File.u8(o) === 0xFF && File.u16(o + 1) === 16 && File.u8(o + 3) === 0xFF) {
+        length = File.u32(o + 8);
+        if (length < 4 || length > end - o - 12) return undefined;
+        leRow(walk.rows, "Resource.Type", "uint16", 1, 2, ID, 16, "RT_VERSION");
+        leRow(walk.rows, "Resource.Name", "uint16", 4, 2, ID, File.u16(o + 4));
+        leRow(walk.rows, "Resource.MemoryFlags", "uint16", 6, 2, FLAGS, Util.hex(File.u16(o + 6), 4));
+        leRow(walk.rows, "Resource.DataSize", "uint32", 8, 4, SIZE, length);
+        root = o + 12;
+        end = root + length;
+    }
+    key = leVsKey(root + 4, end, false);
+    if (!key || key.text !== "VS_VERSION_INFO") {
+        key = leVsKey(root + 6, end, true);
+        if (!key || key.text !== "VS_VERSION_INFO") return walk.rows.length ? walk.rows : undefined;
+        wide = true;
+    }
+    leVsNode(walk, root, root, end, wide, 0, "", "", null);
+    return walk.rows.length ? walk.rows : undefined;
+}
+
 // ---------------------------------------------------------------- scanning
 
-function leAdd(name, offset, size, kind) {
+function leAdd(name, offset, size, kind, ranges) {
     var available = File.size();
     if (offset < 0 || offset >= available || size <= 0 || size > available - offset) return false;
     if (Structs.count() >= LE_MAX_OCCURRENCES) return false;
     Structs.add(name, offset, size, kind);
+    if (ranges) ranges.push({ start: offset, end: offset + size });
     return true;
 }
 
-function leTable(name, offset, entrySize, count) {
+function leTable(name, offset, entrySize, count, ranges) {
     var available = File.size();
     if (count <= 0 || offset < 0 || offset >= available || count * entrySize > available - offset) return false;
     if (Structs.count() >= LE_MAX_OCCURRENCES) return false;
     Structs.table(name, offset, entrySize, count, ENTRY);
+    if (ranges) ranges.push({ start: offset, end: offset + entrySize * count });
     return true;
 }
 
 // The fixup section: the page table, the records of every page that has some, and the two import name tables.
-function leFixups(x) {
+function leFixups(x, ranges) {
     var count = x.mpages, i, from, to, size, limit;
-    if (x.fpagetabRel >= x.headerSize && count !== 0 && count < LE_MAX_PAGES && leTable("LINEAR_FIXUP_PAGE_TABLE", x.fpagetab, 4, count + 1) &&
+    if (x.fpagetabRel >= x.headerSize && count !== 0 && count < LE_MAX_PAGES && leTable("LINEAR_FIXUP_PAGE_TABLE", x.fpagetab, 4, count + 1, ranges) &&
         x.frectabRel >= x.headerSize) {
         from = File.u32(x.fpagetab);
         for (i = 0; i < count; i++) {
             to = File.u32(x.fpagetab + (i + 1) * 4);
-            if (to > from && to <= x.fixupEnd - x.frectab) leAdd("LINEAR_FIXUP_RECORDS", x.frectab + from, to - from, SPEC);
+            if (to > from && to <= x.fixupEnd - x.frectab) leAdd("LINEAR_FIXUP_RECORDS", x.frectab + from, to - from, SPEC, ranges);
             if (to >= from) from = to;
         }
     }
@@ -674,10 +874,34 @@ function leFixups(x) {
     if (x.impmodRel >= x.headerSize && x.impmodcnt !== 0 && x.impmod < x.size) {
         if (x.impprocRel > x.impmodRel && x.impproc < limit) limit = x.impproc;
         size = leModuleTableSize(x, limit);
-        if (size > 0) leAdd("LINEAR_IMPORT_MODULE_TABLE", x.impmod, size, SPEC);
+        if (size > 0) leAdd("LINEAR_IMPORT_MODULE_TABLE", x.impmod, size, SPEC, ranges);
     }
     // The procedure names have no stored size: they run to the end of the fixup section.
-    if (x.impprocRel >= x.headerSize && x.fixupEnd > x.impproc) leAdd("LINEAR_IMPORT_PROCEDURE_TABLE", x.impproc, x.fixupEnd - x.impproc, SPEC);
+    if (x.impprocRel >= x.headerSize && x.fixupEnd > x.impproc) leAdd("LINEAR_IMPORT_PROCEDURE_TABLE", x.impproc, x.fixupEnd - x.impproc, SPEC, ranges);
+}
+
+function leWinResourceFree(x, ranges) {
+    var r = x.winres, i;
+    if (!r) return false;
+    for (i = 0; i < ranges.length && i < LE_MAX_OCCURRENCES; i++)
+        if (r.start < ranges[i].end && ranges[i].start < r.end) return false;
+    if (x.nrestab >= x.h + x.headerSize && x.cbnrestab > 0 && File.valid(x.nrestab, x.cbnrestab) &&
+        r.start < x.nrestab + x.cbnrestab && x.nrestab < r.end) return false;
+    if (x.debuginfo >= x.h + x.headerSize && x.debuglen > 0 && File.valid(x.debuginfo, x.debuglen) &&
+        r.start < x.debuginfo + x.debuglen && x.debuginfo < r.end) return false;
+    return true;
+}
+
+// Preserve both sides of a raw range containing resources. The resource
+// area itself is one SPEC occurrence, so its decoded nodes never overlap.
+function leRawWithoutWinResource(x, name, start, end) {
+    var r = x.winres;
+    if (end <= start) return;
+    if (r && start < r.end && r.start < end) {
+        if (start < r.start) leRawWithoutWinResource(x, name, start, r.start);
+        if (r.end < end) leRawWithoutWinResource(x, name, r.end, end);
+    } else if (name) leAdd(name, start, end - start, RAW);
+    else if (Structs.count() < LE_MAX_OCCURRENCES && File.valid(start, end - start)) Structs.raw(start, end - start);
 }
 
 // The page data: from e32_datapage to the end of the last page that has file data, cut at the next structure.
@@ -712,39 +936,42 @@ function leDataPages(x) {
     if (formatSize > 0 && end > formatSize) end = formatSize;
     if (x.nrestab > start && x.nrestab < end) end = x.nrestab;
     if (x.debuglen !== 0 && x.debuginfo > start && x.debuginfo < end) end = x.debuginfo;
-    if (end > start) leAdd("LINEAR_DATA_PAGES", start, end - start, RAW);
+    leRawWithoutWinResource(x, "LINEAR_DATA_PAGES", start, end);
 }
 
 function scan() {
-    var x = leInfo(), header, lx = isLx(), size, limit, formatSize, available = File.size();
+    var x = leInfo(), header, lx = isLx(), size, limit, formatSize, available = File.size(), ranges;
     if (!x) return false;
+    ranges = x.winres ? [] : null;
     header = x.h;
-    if (header !== 0) leAdd("IMAGE_DOS_HEADER", 0, 64, STRUCT);
-    if (header > 64) leAdd("DOS_STUB", 64, header - 64, RAW);
-    leAdd("LINEAR_EXECUTABLE_HEADER", header, x.headerSize, STRUCT);
+    if (header !== 0) leAdd("IMAGE_DOS_HEADER", 0, 64, STRUCT, ranges);
+    if (header > 64) leAdd("DOS_STUB", 64, header - 64, RAW, ranges);
+    leAdd("LINEAR_EXECUTABLE_HEADER", header, x.headerSize, STRUCT, ranges);
     // The reader checked these three tables; a table that does not fit the file is skipped all the same.
-    if (x.objtab >= header + x.headerSize) leTable("LINEAR_OBJECT_TABLE", x.objtab, 24, x.objcnt);
-    if (x.objmap >= header + x.headerSize) leTable("LINEAR_PAGE_MAP", x.objmap, lx ? 8 : 4, x.mpages);
-    if (x.rsrctab >= header + x.headerSize) leTable("LINEAR_RESOURCE_TABLE", x.rsrctab, 14, x.rsrccnt);
+    if (x.objtab >= header + x.headerSize) leTable("LINEAR_OBJECT_TABLE", x.objtab, 24, x.objcnt, ranges);
+    if (x.objmap >= header + x.headerSize) leTable("LINEAR_PAGE_MAP", x.objmap, lx ? 8 : 4, x.mpages, ranges);
+    if (x.rsrctab >= header + x.headerSize) leTable("LINEAR_RESOURCE_TABLE", x.rsrctab, 14, x.rsrccnt, ranges);
 
     // The resident names run to their zero terminator, at most to the entry table.
     if (x.restabRel >= x.headerSize && x.restab < available) {
         limit = x.enttab > x.restab ? Math.min(x.enttab, available) : available;
         size = leNameTableSize(x.restab, limit);
-        if (size > 0) leAdd("RESIDENT_NAME_TABLE", x.restab, size, SPEC);
+        if (size > 0) leAdd("RESIDENT_NAME_TABLE", x.restab, size, SPEC, ranges);
     }
     if (x.enttabRel >= x.headerSize && x.enttab < available) {
         limit = x.fpagetab > x.enttab ? Math.min(x.fpagetab, available) : available;
         size = leEntryTableSize(x.enttab, limit);
-        if (size > 0) leAdd("LINEAR_ENTRY_TABLE", x.enttab, size, SPEC);
+        if (size > 0) leAdd("LINEAR_ENTRY_TABLE", x.enttab, size, SPEC, ranges);
     }
-    if (x.dirtabRel >= x.headerSize && x.dircnt !== 0 && x.dircnt < 4096) leTable("LINEAR_MODULE_DIRECTIVE", header + x.dirtabRel, 8, x.dircnt);
+    if (x.dirtabRel >= x.headerSize && x.dircnt !== 0 && x.dircnt < 4096) leTable("LINEAR_MODULE_DIRECTIVE", header + x.dirtabRel, 8, x.dircnt, ranges);
 
-    leFixups(x);
+    leFixups(x, ranges);
+    if (x.winres && !leWinResourceFree(x, ranges)) x.winres = null;
     leDataPages(x);
 
     if (x.nrestab >= header + x.headerSize && x.cbnrestab !== 0) leAdd("NONRESIDENT_NAME_TABLE", x.nrestab, x.cbnrestab, SPEC);
     if (x.debuginfo >= header + x.headerSize && x.debuglen !== 0) leAdd("DEBUG_DATA", x.debuginfo, x.debuglen, RAW);
+    if (x.winres) leAdd("WINDOWS_VXD_RESOURCE", x.winres.start, x.winres.end - x.winres.start, SPEC);
     formatSize = Format.size();
-    if (formatSize > 0 && formatSize < available) Structs.raw(formatSize, available - formatSize);
+    if (formatSize > 0 && formatSize < available) leRawWithoutWinResource(x, "", formatSize, available);
 }
