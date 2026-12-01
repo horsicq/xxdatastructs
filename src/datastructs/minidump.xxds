@@ -1,0 +1,681 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// Windows minidumps (MDMP), little endian, with four-byte structure packing.
+// RVAs in this format are file offsets, not addresses in the dumped process.
+// No reader fact tables are required. Format.memo keeps only header/directory
+// facts; all payload reads are independently bounded.
+//
+// Ids 1 and 2 retain the header/directory slots; new ids are appended. Lower
+// case aliases retain the names used by the generic minidump schema.
+// MINIDUMP_MODULE is its 24-byte prefix, followed by VS_FIXEDFILEINFO and
+// MINIDUMP_MODULE_AUXILIARY. SYSTEM_INFO similarly ends before its CPU union.
+// This makes their embedded structures visible without overlapping ranges.
+// Metadata wins over linked records, which win over raw payloads. Shared
+// references are emitted once; overlapping memory payloads are split into
+// uncovered ranges. Limits bound both traversal and the occurrence list.
+
+function fileTypes() { return ["MINIDUMP"]; }
+
+var MD_MAX_ITEMS = 262144;
+var MD_MAX_STREAMS = 4096;
+var MD_MAX_WALK = 131072;
+var MD_MAX_TEXT = 2048;
+var MD_MAX_SAFE = 9007199254740991;
+
+var MD_STREAM_TYPES = {
+    0: "UnusedStream", 1: "ReservedStream0", 2: "ReservedStream1",
+    3: "ThreadListStream", 4: "ModuleListStream", 5: "MemoryListStream",
+    6: "ExceptionStream", 7: "SystemInfoStream", 8: "ThreadExListStream",
+    9: "Memory64ListStream", 10: "CommentStreamA", 11: "CommentStreamW",
+    12: "HandleDataStream", 13: "FunctionTableStream", 14: "UnloadedModuleListStream",
+    15: "MiscInfoStream", 16: "MemoryInfoListStream", 17: "ThreadInfoListStream",
+    18: "HandleOperationListStream", 19: "TokenStream", 20: "JavaScriptDataStream",
+    21: "SystemMemoryInfoStream", 22: "ProcessVmCountersStream", 23: "IptTraceStream",
+    24: "ThreadNamesStream", 0x8000: "ceStreamNull", 0xFFFF: "LastReservedStream"
+};
+
+var MD_DUMP_FLAGS = [
+    [1, "MiniDumpWithDataSegs"], [2, "MiniDumpWithFullMemory"],
+    [4, "MiniDumpWithHandleData"], [8, "MiniDumpFilterMemory"],
+    [0x10, "MiniDumpScanMemory"], [0x20, "MiniDumpWithUnloadedModules"],
+    [0x40, "MiniDumpWithIndirectlyReferencedMemory"], [0x80, "MiniDumpFilterModulePaths"],
+    [0x100, "MiniDumpWithProcessThreadData"], [0x200, "MiniDumpWithPrivateReadWriteMemory"],
+    [0x400, "MiniDumpWithoutOptionalData"], [0x800, "MiniDumpWithFullMemoryInfo"],
+    [0x1000, "MiniDumpWithThreadInfo"], [0x2000, "MiniDumpWithCodeSegs"],
+    [0x4000, "MiniDumpWithoutAuxiliaryState"], [0x8000, "MiniDumpWithFullAuxiliaryState"],
+    [0x10000, "MiniDumpWithPrivateWriteCopyMemory"], [0x20000, "MiniDumpIgnoreInaccessibleMemory"],
+    [0x40000, "MiniDumpWithTokenInformation"], [0x80000, "MiniDumpWithModuleHeaders"],
+    [0x100000, "MiniDumpFilterTriage"], [0x200000, "MiniDumpWithAvxXStateContext"],
+    [0x400000, "MiniDumpWithIptTrace"], [0x800000, "MiniDumpScanInaccessiblePartialPages"],
+    [0x1000000, "MiniDumpFilterWriteCombinedMemory"]
+];
+
+var MD_ARCH = { 0: "PROCESSOR_ARCHITECTURE_INTEL", 1: "MIPS", 2: "ALPHA", 3: "PPC",
+    4: "SHX", 5: "ARM", 6: "IA64", 7: "ALPHA64", 8: "MSIL", 9: "AMD64",
+    10: "IA32_ON_WIN64", 11: "NEUTRAL", 12: "ARM64", 13: "ARM32_ON_WIN64",
+    14: "IA32_ON_ARM64", 0xFFFF: "PROCESSOR_ARCHITECTURE_UNKNOWN" };
+var MD_PLATFORMS = { 0: "VER_PLATFORM_WIN32s", 1: "VER_PLATFORM_WIN32_WINDOWS", 2: "VER_PLATFORM_WIN32_NT",
+    3: "VER_PLATFORM_WIN32_CE", 0x8101: "Mac OS X", 0x8102: "iOS", 0x8201: "Linux",
+    0x8202: "Solaris", 0x8203: "Android", 0x8204: "PS3", 0x8205: "NaCl" };
+var MD_PRODUCTS = { 1: "VER_NT_WORKSTATION", 2: "VER_NT_DOMAIN_CONTROLLER", 3: "VER_NT_SERVER" };
+var MD_SUITES = [[1, "VER_SUITE_SMALLBUSINESS"], [2, "VER_SUITE_ENTERPRISE"], [4, "VER_SUITE_BACKOFFICE"],
+    [8, "VER_SUITE_COMMUNICATIONS"], [0x10, "VER_SUITE_TERMINAL"], [0x20, "VER_SUITE_SMALLBUSINESS_RESTRICTED"],
+    [0x40, "VER_SUITE_EMBEDDEDNT"], [0x80, "VER_SUITE_DATACENTER"], [0x100, "VER_SUITE_SINGLEUSERTS"],
+    [0x200, "VER_SUITE_PERSONAL"], [0x400, "VER_SUITE_BLADE"], [0x800, "VER_SUITE_EMBEDDED_RESTRICTED"],
+    [0x1000, "VER_SUITE_SECURITY_APPLIANCE"], [0x2000, "VER_SUITE_STORAGE_SERVER"],
+    [0x4000, "VER_SUITE_COMPUTE_SERVER"], [0x8000, "VER_SUITE_WH_SERVER"]];
+var MD_MISC_FLAGS = [[1, "MINIDUMP_MISC1_PROCESS_ID"], [2, "MINIDUMP_MISC1_PROCESS_TIMES"],
+    [4, "MINIDUMP_MISC1_PROCESSOR_POWER_INFO"], [0x10, "MINIDUMP_MISC3_PROCESS_INTEGRITY"],
+    [0x20, "MINIDUMP_MISC3_PROCESS_EXECUTE_FLAGS"], [0x40, "MINIDUMP_MISC3_TIMEZONE"],
+    [0x80, "MINIDUMP_MISC3_PROTECTED_PROCESS"], [0x100, "MINIDUMP_MISC4_BUILDSTRING"],
+    [0x200, "MINIDUMP_MISC5_PROCESS_COOKIE"]];
+var MD_THREAD_FLAGS = [[1, "MINIDUMP_THREAD_INFO_ERROR_THREAD"], [2, "MINIDUMP_THREAD_INFO_WRITING_THREAD"],
+    [4, "MINIDUMP_THREAD_INFO_EXITED_THREAD"], [8, "MINIDUMP_THREAD_INFO_INVALID_INFO"],
+    [0x10, "MINIDUMP_THREAD_INFO_INVALID_CONTEXT"], [0x20, "MINIDUMP_THREAD_INFO_INVALID_TEB"]];
+var MD_PROTECT = { 1: "PAGE_NOACCESS", 2: "PAGE_READONLY", 4: "PAGE_READWRITE", 8: "PAGE_WRITECOPY",
+    0x10: "PAGE_EXECUTE", 0x20: "PAGE_EXECUTE_READ", 0x40: "PAGE_EXECUTE_READWRITE", 0x80: "PAGE_EXECUTE_WRITECOPY" };
+var MD_EXCEPTION_CODES = { 0x80000001: "EXCEPTION_GUARD_PAGE", 0x80000003: "EXCEPTION_BREAKPOINT",
+    0x80000004: "EXCEPTION_SINGLE_STEP", 0xC0000005: "EXCEPTION_ACCESS_VIOLATION",
+    0xC0000006: "EXCEPTION_IN_PAGE_ERROR", 0xC0000008: "EXCEPTION_INVALID_HANDLE",
+    0xC000001D: "EXCEPTION_ILLEGAL_INSTRUCTION", 0xC0000025: "EXCEPTION_NONCONTINUABLE_EXCEPTION",
+    0xC000008C: "EXCEPTION_ARRAY_BOUNDS_EXCEEDED", 0xC000008D: "EXCEPTION_FLT_DENORMAL_OPERAND",
+    0xC000008E: "EXCEPTION_FLT_DIVIDE_BY_ZERO", 0xC000008F: "EXCEPTION_FLT_INEXACT_RESULT",
+    0xC0000090: "EXCEPTION_FLT_INVALID_OPERATION", 0xC0000091: "EXCEPTION_FLT_OVERFLOW",
+    0xC0000092: "EXCEPTION_FLT_STACK_CHECK", 0xC0000093: "EXCEPTION_FLT_UNDERFLOW",
+    0xC0000094: "EXCEPTION_INT_DIVIDE_BY_ZERO", 0xC0000095: "EXCEPTION_INT_OVERFLOW",
+    0xC0000096: "EXCEPTION_PRIV_INSTRUCTION", 0xC00000FD: "EXCEPTION_STACK_OVERFLOW",
+    0xC0000409: "STATUS_STACK_BUFFER_OVERRUN", 0xE06D7363: "Microsoft C++ exception" };
+
+function mdFlags(v, names, zero) {
+    var out = [], rest = v >>> 0, i;
+    for (i = 0; i < names.length; i++) {
+        if (v & names[i][0]) { out.push(names[i][1]); rest = (rest & ~names[i][0]) >>> 0; }
+    }
+    if (rest) out.push("Unknown flags " + Util.hex(rest));
+    return out.length ? out.join(" | ") : (zero || "None");
+}
+
+function mdFlagField(name, names) {
+    return u32(name, FLAGS, function (v) { return mdFlags(v, names); });
+}
+
+function mdLow(v) { return v & 0xFFFF; }
+function mdHigh(v) { return v >>> 16; }
+
+function mdDumpFlags(v, ds) {
+    var o = ds.offset + 24, text, hi;
+    if (!File.valid(o, 8)) return undefined;
+    text = mdFlags(File.u32(o), MD_DUMP_FLAGS, "MiniDumpNormal");
+    hi = File.u32(o + 4);
+    return hi ? text + " | Unknown high flags " + Util.hex(hi, 8) : text;
+}
+
+// Only use doubles for file offsets and lengths when their integer is exact.
+function mdU64(o) {
+    var hi, lo;
+    if (!File.valid(o, 8)) return -1;
+    hi = File.u64hi(o); lo = File.u64lo(o);
+    return hi > 0x1FFFFF ? -1 : hi * 4294967296 + lo;
+}
+
+function mdRange(o, n) {
+    return o >= 0 && n > 0 && o <= MD_MAX_SAFE && n <= MD_MAX_SAFE - o && File.valid(o, n);
+}
+
+function mdFacts() {
+    return Format.memo("minidump.directory.v1", function () {
+        var facts = { valid: false, streams: [] }, count, dir, bytes, i, p, o, n;
+        if (!File.valid(0, 32) || File.u32(0) !== 0x504D444D || (File.u32(4) & 0xFFFF) !== 0xA793) return facts;
+        count = File.u32(8); dir = File.u32(12); bytes = count * 12;
+        if (!count || dir < 32 || !mdRange(dir, bytes)) return facts;
+        facts.valid = true; facts.count = count; facts.dir = dir; facts.dirSize = bytes;
+        for (i = 0; i < count && i < MD_MAX_STREAMS; i++) {
+            p = dir + i * 12; n = File.u32(p + 4); o = File.u32(p + 8);
+            if (o >= 32 && mdRange(o, n) && (o + n <= dir || o >= dir + bytes)) {
+                facts.streams.push({ type: File.u32(p), offset: o, size: n });
+            }
+        }
+        return facts;
+    });
+}
+
+// UTF-16LE to UTF-8 bytes for display/spec rows. Replace unpaired surrogates;
+// bound the displayed prefix, while validating the complete stored string.
+function mdWide(o, n) {
+    var out = "", limit = Math.min(Math.floor(n / 2), MD_MAX_TEXT), i, a, b, code;
+    if (n < 0 || (n % 2) || !File.valid(o, n)) return undefined;
+    for (i = 0; i < limit; i++) {
+        a = File.u16(o + i * 2);
+        if (!a) break;
+        code = a;
+        if (a >= 0xD800 && a <= 0xDBFF) {
+            b = i + 1 < limit ? File.u16(o + (i + 1) * 2) : 0;
+            if (b >= 0xDC00 && b <= 0xDFFF) { code = 0x10000 + (a - 0xD800) * 1024 + b - 0xDC00; i++; }
+            else code = 0xFFFD;
+        } else if (a >= 0xDC00 && a <= 0xDFFF) code = 0xFFFD;
+        if (code < 0x80) out += String.fromCharCode(code);
+        else if (code < 0x800) out += String.fromCharCode(0xC0 | (code >> 6), 0x80 | (code & 63));
+        else if (code < 0x10000) out += String.fromCharCode(0xE0 | (code >> 12), 0x80 | ((code >> 6) & 63), 0x80 | (code & 63));
+        else out += String.fromCharCode(0xF0 | (code >> 18), 0x80 | ((code >> 12) & 63), 0x80 | ((code >> 6) & 63), 0x80 | (code & 63));
+    }
+    if (Math.floor(n / 2) > MD_MAX_TEXT && i === limit) out += "...";
+    return out;
+}
+
+function mdStringSize(o) {
+    var n;
+    if (o < 32 || !File.valid(o, 4)) return 0;
+    n = File.u32(o);
+    return n % 2 === 0 && mdRange(o, 4 + n) ? 4 + n : 0;
+}
+
+function mdStringComment(v) {
+    var n = mdStringSize(v);
+    // Comments are ordinary host text; use an ASCII escape for non-ASCII
+    // code units. The separate MINIDUMP_STRING shows the Unicode text.
+    var out = "", i, a, limit;
+    if (!n) return undefined;
+    limit = Math.min((n - 4) / 2, 160);
+    for (i = 0; i < limit; i++) {
+        a = File.u16(v + 4 + i * 2);
+        if (!a) break;
+        out += a >= 32 && a < 127 ? String.fromCharCode(a) : "\\u" + Util.hex(a, 4).substr(2);
+    }
+    return out + ((n - 4) / 2 > 160 && i === limit ? "..." : "");
+}
+
+function mdStringRows(ds) {
+    var o = ds.offset, n, rows;
+    if (ds.totalSize < 4 || !mdRange(o, ds.totalSize)) return undefined;
+    n = File.u32(o);
+    if (n % 2 || n > ds.totalSize - 4) return undefined;
+    rows = [{ name: "Length", type: "uint32", offset: 0, size: 4, role: SIZE, value: n }];
+    if (n) rows.push({ name: "Buffer", type: "uint8[" + n + "]", offset: 4, size: n,
+        role: STRING, value: mdWide(o + 4, n), utf8: true, comment: "UTF-16LE" });
+    return rows;
+}
+
+function mdCpuRows(ds) {
+    var o = ds.offset, a, f = mdFacts(), i, found = false, rows = [];
+    if (ds.totalSize < 24 || !mdRange(o, 24)) return undefined;
+    for (i = 0; i < f.streams.length; i++) {
+        if (f.streams[i].type === 7 && f.streams[i].offset + 32 === o && f.streams[i].size >= 56) { found = true; break; }
+    }
+    if (!found) return undefined;
+    a = File.u16(o - 32);
+    // Only PROCESSOR_ARCHITECTURE_INTEL uses the vendor/CPUID union member.
+    if (a === 0) {
+        rows.push({ name: "X86CpuInfo.VendorId", type: "char[12]", offset: 0, size: 12, role: STRING, value: File.bytes(o, 12) });
+        rows.push({ name: "X86CpuInfo.VersionInformation", type: "uint32", offset: 12, size: 4, role: ID, value: Util.hex(File.u32(o + 12), 8) });
+        rows.push({ name: "X86CpuInfo.FeatureInformation", type: "uint32", offset: 16, size: 4, role: FLAGS, value: Util.hex(File.u32(o + 16), 8) });
+        rows.push({ name: "X86CpuInfo.AMDExtendedCpuFeatures", type: "uint32", offset: 20, size: 4, role: FLAGS, value: Util.hex(File.u32(o + 20), 8) });
+    } else {
+        for (i = 0; i < 2; i++) rows.push({ name: "OtherCpuInfo.ProcessorFeatures[" + i + "]", type: "uint64", offset: i * 8, size: 8,
+            role: FLAGS, value: Util.hex(File.u64hi(o + i * 8), 8) + Util.hex(File.u64lo(o + i * 8), 8).substr(2) });
+        rows.push({ name: "Reserved", type: "uint8[8]", offset: 16, size: 8, role: RESERVED,
+            value: Util.hex(File.u64hi(o + 16), 8) + Util.hex(File.u64lo(o + 16), 8).substr(2) });
+    }
+    return rows;
+}
+
+function mdTimestamp(v) { return Util.utc(v); }
+
+function mdProtection(v) {
+    var out = [MD_PROTECT[v & 255] || Util.hex(v & 255)], rest = v & ~255;
+    if (rest) out.push(mdFlags(rest, [[0x100, "PAGE_GUARD"], [0x200, "PAGE_NOCACHE"],
+        [0x400, "PAGE_WRITECOMBINE"], [0x40000000, "PAGE_TARGETS_INVALID"]]));
+    return out.join(" | ");
+}
+
+function mdFileTime(v, ds, rel) {
+    var o = ds.offset + rel, hi, lo, seconds = 0, remainder = 0, current, i;
+    if (!File.valid(o, 8)) return undefined;
+    hi = File.u64hi(o); lo = File.u64lo(o);
+    if (!hi && !lo) return "Not set";
+    // Long division by 10,000,000 in base 65536 keeps the seconds exact,
+    // including FILETIMEs one tick before a second boundary.
+    for (i = 3; i >= 0; i--) {
+        current = remainder * 65536 + File.u16(o + i * 2);
+        seconds = seconds * 65536 + Math.floor(current / 10000000);
+        remainder = current % 10000000;
+    }
+    return Util.utc(seconds - 11644473600);
+}
+
+function mdGuid(v, ds) {
+    var o = ds.offset + 4, text, i;
+    if (!File.valid(o, 16)) return undefined;
+    text = Util.hex(File.u32(o), 8).substr(2) + "-" + Util.hex(File.u16(o + 4), 4).substr(2) + "-" + Util.hex(File.u16(o + 6), 4).substr(2) + "-";
+    for (i = 8; i < 16; i++) { if (i === 10) text += "-"; text += Util.hex(File.u8(o + i), 2).substr(2); }
+    return text;
+}
+
+function mdVersion(ds, rel) {
+    var o = ds.offset + rel, ms, ls;
+    if (!File.valid(o, 8)) return undefined;
+    ms = File.u32(o); ls = File.u32(o + 4);
+    return (ms >>> 16) + "." + (ms & 65535) + "." + (ls >>> 16) + "." + (ls & 65535);
+}
+
+function mdFields(ds) {
+    var f = [], n = Math.min(ds.entrySize, ds.totalSize), name = ds.name, i, x;
+    switch (name) {
+        case "MINIDUMP_HEADER":
+            x = u32("Version", ID); x.logical = mdLow;
+            f = [u32("Signature", SIGNATURE, "MDMP"), x];
+            x = at(4, u32("ImplementationVersion", ID)); x.logical = mdHigh;
+            f.push(x, u32("NumberOfStreams", COUNT), u32("StreamDirectoryRva", OFFSET), u32("CheckSum", CHECKSUM),
+                u32("TimeDateStamp", TIMESTAMP, mdTimestamp), u64("Flags", FLAGS, mdDumpFlags));
+            break;
+        case "MINIDUMP_DIRECTORY":
+            f = [u32("StreamType", ID, function (v) { return MD_STREAM_TYPES[v] || "Unknown/user-defined stream"; }),
+                u32("Location.DataSize", SIZE), u32("Location.Rva", OFFSET)]; break;
+        case "MINIDUMP_THREAD_LIST": case "MINIDUMP_THREAD_EX_LIST": f = [u32("NumberOfThreads", COUNT)]; break;
+        case "MINIDUMP_THREAD": case "MINIDUMP_THREAD_EX":
+            f = [u32("ThreadId", ID), u32("SuspendCount", COUNT), u32("PriorityClass"), u32("Priority"), u64("Teb", VA),
+                u64("Stack.StartOfMemoryRange", VA), u32("Stack.Memory.DataSize", SIZE), u32("Stack.Memory.Rva", OFFSET),
+                u32("ThreadContext.DataSize", SIZE), u32("ThreadContext.Rva", OFFSET)];
+            if (name === "MINIDUMP_THREAD_EX") f.push(u64("BackingStore.StartOfMemoryRange", VA),
+                u32("BackingStore.Memory.DataSize", SIZE), u32("BackingStore.Memory.Rva", OFFSET));
+            break;
+        case "MINIDUMP_MODULE_LIST": case "MINIDUMP_UNLOADED_MODULE_LIST":
+            if (name === "MINIDUMP_UNLOADED_MODULE_LIST") f.push(u32("SizeOfHeader", SIZE), u32("SizeOfEntry", SIZE));
+            f.push(u32("NumberOfModules", COUNT)); break;
+        case "MINIDUMP_MODULE": case "MINIDUMP_UNLOADED_MODULE":
+            f = [u64("BaseOfImage", VA), u32("SizeOfImage", SIZE), u32("CheckSum", CHECKSUM),
+                u32("TimeDateStamp", TIMESTAMP, mdTimestamp), u32("ModuleNameRva", OFFSET, mdStringComment)]; break;
+        case "MINIDUMP_MODULE_AUXILIARY":
+            f = [u32("CvRecord.DataSize", SIZE), u32("CvRecord.Rva", OFFSET), u32("MiscRecord.DataSize", SIZE),
+                u32("MiscRecord.Rva", OFFSET), u64("Reserved0", RESERVED), u64("Reserved1", RESERVED)]; break;
+        case "VS_FIXEDFILEINFO":
+            f = [u32("dwSignature", SIGNATURE, { 0xFEEF04BD: "VS_FFI_SIGNATURE" }), u32("dwStrucVersion", ID),
+                u32("dwFileVersionMS", NONE, function (v, d) { return mdVersion(d, 8); }), u32("dwFileVersionLS"),
+                u32("dwProductVersionMS", NONE, function (v, d) { return mdVersion(d, 16); }), u32("dwProductVersionLS"),
+                u32("dwFileFlagsMask", FLAGS), mdFlagField("dwFileFlags", [[1, "VS_FF_DEBUG"], [2, "VS_FF_PRERELEASE"],
+                    [4, "VS_FF_PATCHED"], [8, "VS_FF_PRIVATEBUILD"], [0x10, "VS_FF_INFOINFERRED"], [0x20, "VS_FF_SPECIALBUILD"]]),
+                u32("dwFileOS", ID, { 0: "VOS_UNKNOWN", 0x10001: "VOS_DOS_WINDOWS16", 0x10004: "VOS_DOS_WINDOWS32", 0x40004: "VOS_NT_WINDOWS32" }),
+                u32("dwFileType", ID, { 0: "VFT_UNKNOWN", 1: "VFT_APP", 2: "VFT_DLL", 3: "VFT_DRV", 4: "VFT_FONT", 5: "VFT_VXD", 7: "VFT_STATIC_LIB" }),
+                u32("dwFileSubtype", ID), u32("dwFileDateMS"), u32("dwFileDateLS")]; break;
+        case "MINIDUMP_MEMORY_LIST": f = [u32("NumberOfMemoryRanges", COUNT)]; break;
+        case "MINIDUMP_MEMORY_DESCRIPTOR":
+            f = [u64("StartOfMemoryRange", VA), u32("Memory.DataSize", SIZE), u32("Memory.Rva", OFFSET)]; break;
+        case "MINIDUMP_MEMORY64_LIST": f = [u64("NumberOfMemoryRanges", COUNT), u64("BaseRva", OFFSET)]; break;
+        case "MINIDUMP_MEMORY_DESCRIPTOR64": f = [u64("StartOfMemoryRange", VA), u64("DataSize", SIZE)]; break;
+        case "MINIDUMP_EXCEPTION_STREAM":
+            f = [u32("ThreadId", ID), u32("__alignment", RESERVED), u32("ExceptionRecord.ExceptionCode", ID, MD_EXCEPTION_CODES),
+                mdFlagField("ExceptionRecord.ExceptionFlags", [[1, "EXCEPTION_NONCONTINUABLE"], [2, "EXCEPTION_UNWINDING"],
+                    [4, "EXCEPTION_EXIT_UNWIND"], [8, "EXCEPTION_STACK_INVALID"], [0x10, "EXCEPTION_NESTED_CALL"],
+                    [0x20, "EXCEPTION_TARGET_UNWIND"], [0x40, "EXCEPTION_COLLIDED_UNWIND"]]),
+                u64("ExceptionRecord.ExceptionRecord", VA), u64("ExceptionRecord.ExceptionAddress", VA),
+                u32("ExceptionRecord.NumberParameters", COUNT, function (v) { return v > 15 ? "Invalid: exceeds EXCEPTION_MAXIMUM_PARAMETERS (15)" : undefined; }),
+                u32("ExceptionRecord.__unusedAlignment", RESERVED)];
+            for (i = 0; i < 15; i++) f.push(u64("ExceptionRecord.ExceptionInformation[" + i + "]", ID));
+            f.push(u32("ThreadContext.DataSize", SIZE), u32("ThreadContext.Rva", OFFSET)); break;
+        case "MINIDUMP_SYSTEM_INFO":
+            f = [u16("ProcessorArchitecture", ID, MD_ARCH), u16("ProcessorLevel"), u16("ProcessorRevision", ID),
+                u8("NumberOfProcessors", COUNT), u8("ProductType", ID, MD_PRODUCTS), u32("MajorVersion"), u32("MinorVersion"),
+                u32("BuildNumber"), u32("PlatformId", ID, MD_PLATFORMS), u32("CSDVersionRva", OFFSET, mdStringComment),
+                field("SuiteMask", "uint16", 2, FLAGS, function (v) { return mdFlags(v, MD_SUITES); }), u16("Reserved2", RESERVED)]; break;
+        case "MINIDUMP_MISC_INFO": return mdMiscFields(ds);
+        case "MINIDUMP_HANDLE_DATA_STREAM":
+            f = [u32("SizeOfHeader", SIZE), u32("SizeOfDescriptor", SIZE), u32("NumberOfDescriptors", COUNT), u32("Reserved", RESERVED)]; break;
+        case "MINIDUMP_HANDLE_DESCRIPTOR":
+            f = [u64("Handle", ID), u32("TypeNameRva", OFFSET, mdStringComment), u32("ObjectNameRva", OFFSET, mdStringComment),
+                mdFlagField("Attributes", [[1, "OBJ_PROTECT_CLOSE"], [2, "OBJ_INHERIT"], [4, "OBJ_AUDIT_OBJECT_CLOSE"]]),
+                u32("GrantedAccess", FLAGS), u32("HandleCount", COUNT), u32("PointerCount", COUNT)];
+            if (n >= 40) f.push(u32("ObjectInfoRva", OFFSET), u32("Reserved0", RESERVED));
+            break;
+        case "MINIDUMP_HANDLE_OBJECT_INFORMATION":
+            f = [u32("NextInfoRva", OFFSET), u32("InfoType", ID, { 0: "MiniHandleObjectInformationNone", 1: "MiniThreadInformation1",
+                2: "MiniMutantInformation1", 3: "MiniMutantInformation2", 4: "MiniProcessInformation1", 5: "MiniProcessInformation2", 6: "MiniEventInformation1", 7: "MiniSectionInformation1", 8: "MiniSemaphoreInformation1" }), u32("SizeOfInfo", SIZE)]; break;
+        case "MINIDUMP_THREAD_INFO_LIST": case "MINIDUMP_MEMORY_INFO_LIST":
+            f = [u32("SizeOfHeader", SIZE), u32("SizeOfEntry", SIZE), name === "MINIDUMP_MEMORY_INFO_LIST" ? u64("NumberOfEntries", COUNT) : u32("NumberOfEntries", COUNT)]; break;
+        case "MINIDUMP_THREAD_INFO":
+            f = [u32("ThreadId", ID), mdFlagField("DumpFlags", MD_THREAD_FLAGS), u32("DumpError", ID), u32("ExitStatus", ID),
+                u64("CreateTime", TIMESTAMP, function (v, d) { return mdFileTime(v, d, 16); }),
+                u64("ExitTime", TIMESTAMP, function (v, d) { return mdFileTime(v, d, 24); }),
+                u64("KernelTime", NONE, "100-nanosecond units"), u64("UserTime", NONE, "100-nanosecond units"),
+                u64("StartAddress", VA), u64("Affinity", FLAGS)]; break;
+        case "MINIDUMP_MEMORY_INFO":
+            f = [u64("BaseAddress", VA), u64("AllocationBase", VA), u32("AllocationProtect", FLAGS, mdProtection),
+                u32("__alignment1", RESERVED), u64("RegionSize", SIZE), u32("State", ID, { 0x1000: "MEM_COMMIT", 0x2000: "MEM_RESERVE", 0x10000: "MEM_FREE" }),
+                u32("Protect", FLAGS, mdProtection), u32("Type", ID, { 0: "None", 0x20000: "MEM_PRIVATE", 0x40000: "MEM_MAPPED", 0x1000000: "MEM_IMAGE" }), u32("__alignment2", RESERVED)]; break;
+        case "MINIDUMP_THREAD_NAME_LIST": f = [u32("NumberOfThreadNames", COUNT)]; break;
+        case "MINIDUMP_THREAD_NAME": f = [u32("ThreadId", ID), u64("RvaOfThreadName", OFFSET, function (v, d) { return mdStringComment(mdU64(d.offset + 4)); })]; break;
+        case "CODEVIEW_RSDS": case "CODEVIEW_NB10":
+            f = [u32("Signature", SIGNATURE, name === "CODEVIEW_RSDS" ? "RSDS" : "NB10")];
+            if (name === "CODEVIEW_RSDS") { x = bytes("Guid", 16, ID); x.display = mdGuid; f.push(x); }
+            else f.push(u32("Offset", OFFSET), u32("TimeDateStamp", TIMESTAMP, mdTimestamp));
+            f.push(u32("Age", COUNT));
+            i = name === "CODEVIEW_RSDS" ? 24 : 16;
+            if (n > i) f.push(chars("PdbFileName", n - i));
+            break;
+    }
+    f = layout(f);
+    x = [];
+    for (i = 0; i < f.length; i++) if (f[i].offset + f[i].size <= n) x.push(f[i]);
+    if (x.length) {
+        i = x[x.length - 1].offset + x[x.length - 1].size;
+        if (i < n) { f = at(i, bytes("ExtensionData", n - i)); f.hex = 16; x.push(f); }
+    }
+    return x;
+}
+
+function mdWideField(name, offset, size) {
+    var f = at(offset, bytes(name, size, STRING));
+    f.display = function (v, ds) { return mdWide(ds.offset + offset, size); }; f.utf8 = true;
+    return f;
+}
+
+// MISC_INFO versions 1..5 are prefixes of this layout (24/44/232/832/1364).
+// SizeOfInfo and the stream size both limit the occurrence. Flags1 indicates
+// which groups contain valid information, even when a later version exists.
+function mdMiscFields(ds) {
+    var n = Math.min(ds.entrySize, ds.totalSize), flags;
+    if (n < 8 || !File.valid(ds.offset, 8)) return [];
+    n = Math.min(n, File.u32(ds.offset));
+    if (n < 8) return [];
+    flags = File.u32(ds.offset + 4);
+    var f = [u32("SizeOfInfo", SIZE), mdFlagField("Flags1", MD_MISC_FLAGS), u32("ProcessId", ID),
+        u32("ProcessCreateTime", TIMESTAMP, mdTimestamp), u32("ProcessUserTime", NONE, "Seconds"), u32("ProcessKernelTime", NONE, "Seconds"),
+        u32("ProcessorMaxMhz"), u32("ProcessorCurrentMhz"), u32("ProcessorMhzLimit"),
+        u32("ProcessorMaxIdleState"), u32("ProcessorCurrentIdleState"),
+        u32("ProcessIntegrityLevel", ID, { 0: "Untrusted", 0x1000: "Low", 0x2000: "Medium", 0x2100: "Medium plus", 0x3000: "High", 0x4000: "System", 0x5000: "Protected" }),
+        mdFlagField("ProcessExecuteFlags", [[1, "MEM_EXECUTE_OPTION_DISABLE"], [2, "MEM_EXECUTE_OPTION_ENABLE"],
+            [4, "MEM_EXECUTE_OPTION_DISABLE_THUNK_EMULATION"], [8, "MEM_EXECUTE_OPTION_PERMANENT"],
+            [0x10, "MEM_EXECUTE_OPTION_EXECUTE_DISPATCH_ENABLE"], [0x20, "MEM_EXECUTE_OPTION_IMAGE_DISPATCH_ENABLE"]]),
+        u32("ProtectedProcess"), u32("TimeZoneId", ID, { 0: "TIME_ZONE_ID_UNKNOWN", 1: "TIME_ZONE_ID_STANDARD", 2: "TIME_ZONE_ID_DAYLIGHT", 0xFFFFFFFF: "TIME_ZONE_ID_INVALID" }),
+        i32("TimeZone.Bias", NONE, "Minutes"), mdWideField("TimeZone.StandardName", 64, 64)],
+        parts = ["Year", "Month", "DayOfWeek", "Day", "Hour", "Minute", "Second", "Milliseconds"], i, j, out = [], group = 0,
+        // Start offset and Flags1 validity bit for each successive group.
+        // XStateData has no Flags1 bit; its presence follows the version size.
+        groups = [[0, 0], [8, 1], [12, 2], [24, 4], [44, 0x10], [48, 0x20],
+            [52, 0x80], [56, 0x40], [232, 0x100], [832, 0], [1360, 0x200]];
+    for (i = 0; i < 8; i++) f.push(at(128 + i * 2, u16("TimeZone.StandardDate." + parts[i])));
+    f.push(at(144, i32("TimeZone.StandardBias", NONE, "Minutes")), mdWideField("TimeZone.DaylightName", 148, 64));
+    for (i = 0; i < 8; i++) f.push(at(212 + i * 2, u16("TimeZone.DaylightDate." + parts[i])));
+    f.push(at(228, i32("TimeZone.DaylightBias", NONE, "Minutes")), mdWideField("BuildString", 232, 520),
+        mdWideField("DbgBldStr", 752, 80), at(832, u32("XStateData.SizeOfInfo", SIZE)),
+        u32("XStateData.ContextSize", SIZE), u64("XStateData.EnabledFeatures", FLAGS));
+    for (j = 0; j < 64; j++) f.push(at(848 + j * 8, u32("XStateData.Features[" + j + "].Offset", OFFSET)), u32("XStateData.Features[" + j + "].Size", SIZE));
+    f.push(at(1360, u32("ProcessCookie", ID)));
+    f = layout(f);
+    for (i = 0; i < f.length; i++) {
+        while (group + 1 < groups.length && f[i].offset >= groups[group + 1][0]) group++;
+        if (f[i].offset + f[i].size <= n && (!groups[group][1] || (flags & groups[group][1]))) out.push(f[i]);
+    }
+    return out;
+}
+
+function structs() {
+    // Index + 1 is the public structure id: append names, never reorder.
+    var names = ["MINIDUMP_HEADER", "MINIDUMP_DIRECTORY", "MINIDUMP_THREAD_LIST", "MINIDUMP_THREAD",
+        "MINIDUMP_MODULE_LIST", "MINIDUMP_MODULE", "MINIDUMP_MEMORY_LIST", "MINIDUMP_MEMORY_DESCRIPTOR",
+        "MINIDUMP_MEMORY64_LIST", "MINIDUMP_MEMORY_DESCRIPTOR64", "MINIDUMP_EXCEPTION_STREAM", "MINIDUMP_SYSTEM_INFO",
+        "MINIDUMP_MISC_INFO", "MINIDUMP_HANDLE_DATA_STREAM", "MINIDUMP_HANDLE_DESCRIPTOR", "MINIDUMP_UNLOADED_MODULE_LIST",
+        "MINIDUMP_UNLOADED_MODULE", "MINIDUMP_THREAD_INFO_LIST", "MINIDUMP_THREAD_INFO", "MINIDUMP_MEMORY_INFO_LIST",
+        "MINIDUMP_MEMORY_INFO", "MINIDUMP_THREAD_NAME_LIST", "MINIDUMP_THREAD_NAME", "MINIDUMP_STRING", "CODEVIEW_RSDS",
+        "CODEVIEW_NB10", "MEMORY_DATA", "THREAD_CONTEXT", "STREAM_DATA", "MODULE_MISC_DATA", "MINIDUMP_HANDLE_OBJECT_INFORMATION",
+        "MINIDUMP_THREAD_EX_LIST", "MINIDUMP_THREAD_EX", "VS_FIXEDFILEINFO", "MINIDUMP_MODULE_AUXILIARY",
+        "MINIDUMP_CPU_INFORMATION", "STREAM_PADDING", "HANDLE_OBJECT_DATA"], out = [], i, entry;
+    for (i = 0; i < names.length; i++) {
+        entry = { id: i + 1, name: names[i] };
+        if (i === 23) entry.specHandle = mdStringRows;
+        else if (i === 35) entry.specHandle = mdCpuRows;
+        else if (i !== 26 && i !== 27 && i !== 28 && i !== 29 && i !== 36 && i !== 37) {
+            entry.fields = mdFields;
+            // MiscInfo's Flags1 makes its field list file-dependent.
+            if (i !== 12) entry.sizedFields = true;
+        }
+        if (i === 0) entry.aliases = ["minidump_header"];
+        if (i === 1) entry.aliases = ["minidump_directory"];
+        out.push(entry);
+    }
+    return out;
+}
+
+// All candidate arrays share a traversal budget. Tables stay compact here;
+// mdEmit budgets their individual entries and any split raw-data ranges.
+function mdCandidate(c, list, name, o, stride, count, kind, address) {
+    var n = stride * count;
+    if (c.items >= MD_MAX_ITEMS || stride <= 0 || count <= 0 || !mdRange(o, n)) return false;
+    list.push({ name: name, offset: o, size: n, stride: stride, count: count,
+        kind: kind || STRUCT, address: address === undefined ? -1 : address, sequence: c.items++ });
+    return true;
+}
+
+function mdData(c, name, o, n, address) { return mdCandidate(c, c.data, name, o, n, 1, RAW, address); }
+
+function mdString(c, o) {
+    var n = mdStringSize(o);
+    if (n) mdCandidate(c, c.links, "MINIDUMP_STRING", o, n, 1, SPEC);
+}
+
+function mdLocation(c, name, o, address) {
+    if (!File.valid(o, 8)) return;
+    mdData(c, name, File.u32(o + 4), File.u32(o), address);
+}
+
+function mdAddress(o) {
+    var n = mdU64(o);
+    return n < 0 ? MAPPED : n;
+}
+
+function mdCodeView(c, o, n) {
+    var sig, prefix, length;
+    if (o < 32 || n < 4 || !mdRange(o, n)) return;
+    sig = File.u32(o);
+    prefix = sig === 0x53445352 ? 24 : sig === 0x3031424E ? 16 : 0;
+    if (!prefix || n < prefix) { mdData(c, "STREAM_DATA", o, n); return; }
+    // Keep field rendering and unterminated filenames bounded. Remaining
+    // bytes are raw, even for a malicious multi-gigabyte CodeView location.
+    length = Math.min(n - prefix, MD_MAX_TEXT * 2);
+    if (length) { sig = File.cstrSize(o + prefix, length); if (sig > 0) length = sig; }
+    mdCandidate(c, c.links, prefix === 24 ? "CODEVIEW_RSDS" : "CODEVIEW_NB10", o, prefix + length, 1);
+    mdData(c, "STREAM_PADDING", o + prefix + length, n - prefix - length);
+}
+
+function mdObjectInfo(c, o) {
+    var seen = {}, i, n, next;
+    for (i = 0; i < 64 && c.walk < MD_MAX_WALK && o >= 32 && File.valid(o, 12); i++) {
+        if (seen[o]) break;
+        seen[o] = true; c.walk++;
+        n = File.u32(o + 8); next = File.u32(o);
+        if (!mdRange(o, 12 + n)) break;
+        mdCandidate(c, c.links, "MINIDUMP_HANDLE_OBJECT_INFORMATION", o, 12, 1);
+        mdData(c, "HANDLE_OBJECT_DATA", o + 12, n);
+        o = next;
+    }
+}
+
+// Validate the complete declared table against its stream before walking a
+// bounded prefix. Never borrow bytes from the following stream for a count.
+function mdTable(c, s, head, stride, count, headerName, entryName) {
+    var walk;
+    if (head < 4 || head > s.size || stride <= 0 || count < 0 || count > Math.floor((s.size - head) / stride)) return 0;
+    mdCandidate(c, c.meta, headerName, s.offset, head, 1);
+    walk = Math.min(count, MD_MAX_WALK - c.walk);
+    c.walk += walk;
+    if (entryName && walk) mdCandidate(c, c.meta, entryName, s.offset + head, stride, walk, ENTRY);
+    // Preserve table extensions/unwalked suffixes as data, not more records.
+    mdData(c, "STREAM_PADDING", s.offset + head + stride * walk, s.size - head - stride * walk);
+    return walk;
+}
+
+function mdStream(c, s) {
+    var o = s.offset, n = s.size, count, head, stride, walk, i, p, base, size, a;
+    switch (s.type) {
+        case 3: case 8:
+            if (n < 4) break;
+            count = File.u32(o); stride = s.type === 8 ? 64 : 48;
+            walk = mdTable(c, s, 4, stride, count, s.type === 8 ? "MINIDUMP_THREAD_EX_LIST" : "MINIDUMP_THREAD_LIST",
+                s.type === 8 ? "MINIDUMP_THREAD_EX" : "MINIDUMP_THREAD");
+            for (i = 0; i < walk; i++) {
+                p = o + 4 + i * stride;
+                mdLocation(c, "MEMORY_DATA", p + 32, mdAddress(p + 24));
+                mdLocation(c, "THREAD_CONTEXT", p + 40);
+                if (s.type === 8) mdLocation(c, "MEMORY_DATA", p + 56, mdAddress(p + 48));
+            }
+            break;
+        case 4:
+            if (n < 4) break;
+            count = File.u32(o); walk = mdTable(c, s, 4, 108, count, "MINIDUMP_MODULE_LIST", null);
+            for (i = 0; i < walk; i++) {
+                p = o + 4 + i * 108;
+                mdCandidate(c, c.meta, "MINIDUMP_MODULE", p, 24, 1, ENTRY);
+                mdCandidate(c, c.meta, "VS_FIXEDFILEINFO", p + 24, 52, 1);
+                mdCandidate(c, c.meta, "MINIDUMP_MODULE_AUXILIARY", p + 76, 32, 1);
+                mdString(c, File.u32(p + 20));
+                mdCodeView(c, File.u32(p + 80), File.u32(p + 76));
+                mdLocation(c, "MODULE_MISC_DATA", p + 84);
+            }
+            break;
+        case 5:
+            if (n < 4) break;
+            count = File.u32(o); walk = mdTable(c, s, 4, 16, count, "MINIDUMP_MEMORY_LIST", "MINIDUMP_MEMORY_DESCRIPTOR");
+            for (i = 0; i < walk; i++) { p = o + 4 + i * 16; mdLocation(c, "MEMORY_DATA", p + 8, mdAddress(p)); }
+            break;
+        case 9:
+            if (n < 16) break;
+            count = mdU64(o); base = mdU64(o + 8);
+            walk = mdTable(c, s, 16, 16, count, "MINIDUMP_MEMORY64_LIST", "MINIDUMP_MEMORY_DESCRIPTOR64");
+            for (i = 0; i < walk && base >= 0; i++) {
+                p = o + 16 + i * 16; size = mdU64(p + 8);
+                // Format.size() may stop at the directory/streams, before
+                // memory payloads. Validate against the opened file instead.
+                if (size < 0 || size > MD_MAX_SAFE - base || !File.valid(base, size)) break;
+                mdData(c, "MEMORY_DATA", base, size, mdAddress(p)); base += size;
+            }
+            break;
+        case 6:
+            if (n < 168) break;
+            mdCandidate(c, c.meta, "MINIDUMP_EXCEPTION_STREAM", o, 168, 1);
+            mdLocation(c, "THREAD_CONTEXT", o + 160);
+            mdData(c, "STREAM_PADDING", o + 168, n - 168); break;
+        case 7:
+            if (n < 56) break;
+            mdCandidate(c, c.meta, "MINIDUMP_SYSTEM_INFO", o, 32, 1);
+            mdCandidate(c, c.meta, "MINIDUMP_CPU_INFORMATION", o + 32, 24, 1, SPEC);
+            mdString(c, File.u32(o + 24)); mdData(c, "STREAM_PADDING", o + 56, n - 56); break;
+        case 15:
+            if (n < 8) break;
+            size = File.u32(o);
+            if (size < 8 || size > n) break;
+            mdCandidate(c, c.meta, "MINIDUMP_MISC_INFO", o, Math.min(size, 1364), 1);
+            mdData(c, "STREAM_PADDING", o + Math.min(size, 1364), n - Math.min(size, 1364)); break;
+        case 12: case 14: case 16: case 17:
+            if (n < (s.type === 12 || s.type === 16 ? 16 : 12)) break;
+            head = File.u32(o); stride = File.u32(o + 4); count = s.type === 16 ? mdU64(o + 8) : File.u32(o + 8);
+            size = s.type === 12 ? 32 : s.type === 14 ? 24 : s.type === 16 ? 48 : 64;
+            if (head < (s.type === 12 || s.type === 16 ? 16 : 12) || stride < size) break;
+            walk = mdTable(c, s, head, stride, count,
+                s.type === 12 ? "MINIDUMP_HANDLE_DATA_STREAM" : s.type === 14 ? "MINIDUMP_UNLOADED_MODULE_LIST" : s.type === 16 ? "MINIDUMP_MEMORY_INFO_LIST" : "MINIDUMP_THREAD_INFO_LIST",
+                s.type === 12 ? "MINIDUMP_HANDLE_DESCRIPTOR" : s.type === 14 ? "MINIDUMP_UNLOADED_MODULE" : s.type === 16 ? "MINIDUMP_MEMORY_INFO" : "MINIDUMP_THREAD_INFO");
+            if (s.type === 12 || s.type === 14) for (i = 0; i < walk; i++) {
+                p = o + head + i * stride;
+                if (s.type === 14) mdString(c, File.u32(p + 20));
+                else {
+                    mdString(c, File.u32(p + 8)); mdString(c, File.u32(p + 12));
+                    if (stride >= 40) mdObjectInfo(c, File.u32(p + 32));
+                }
+            }
+            break;
+        case 24:
+            if (n < 4) break;
+            count = File.u32(o); walk = mdTable(c, s, 4, 12, count, "MINIDUMP_THREAD_NAME_LIST", "MINIDUMP_THREAD_NAME");
+            for (i = 0; i < walk; i++) { a = mdU64(o + 8 + i * 12); if (a >= 0) mdString(c, a); }
+            break;
+    }
+    // This also covers invalid/unsupported streams. The final pass subtracts
+    // all accepted metadata, so only bytes not decoded above remain raw.
+    mdData(c, "STREAM_DATA", o, n);
+}
+
+function mdOrder(a, b) { return a.offset - b.offset || a.sequence - b.sequence; }
+
+function mdSelect(list) {
+    var out = [], end = -1, i, r;
+    list.sort(mdOrder);
+    for (i = 0; i < list.length; i++) {
+        r = list[i];
+        if (r.offset < end) continue;
+        out.push(r); end = r.offset + r.size;
+    }
+    return out;
+}
+
+// Linear merge: accept a linked structure only if its complete interval is
+// clear. No quadratic interval insertion when a file has many module names.
+function mdMerge(meta, links) {
+    var out = [], i = 0, j = 0, end = -1, r;
+    links.sort(mdOrder);
+    while (j < links.length) {
+        r = links[j++];
+        // Advance only to this link's start. A rejected long link must not
+        // consume later metadata and hide valid links before that metadata.
+        while (i < meta.length && meta[i].offset <= r.offset) {
+            out.push(meta[i]); end = meta[i].offset + meta[i].size; i++;
+        }
+        if (r.offset < end || (i < meta.length && meta[i].offset < r.offset + r.size)) continue;
+        out.push(r); end = r.offset + r.size;
+    }
+    while (i < meta.length) out.push(meta[i++]);
+    return out;
+}
+
+// Track individual entries even when the host counts a table as one group.
+// A table reduced to one entry must retain its stride, not its original size.
+function mdEmit(r, remaining) {
+    var count = Math.min(r.count, remaining, MD_MAX_ITEMS - Structs.count());
+    if (count <= 0) return 0;
+    if (count > 1) Structs.table(r.name, r.offset, r.stride, count, r.kind, r.address);
+    else Structs.add(r.name, r.offset, r.stride, r.kind, r.address);
+    return count;
+}
+
+// Sweep raw candidates against accepted records and earlier raw intervals.
+// Every boundary is visited a bounded number of times. Named payloads are
+// resolved before the fallback pass over stream padding and generic data.
+function mdCollectData(records, data) {
+    var i = 0, j, k, r, start, end, stop, covered = -1, address, out = [];
+    data.sort(mdOrder);
+    for (j = 0; j < data.length && out.length + records.length < MD_MAX_ITEMS; j++) {
+        r = data[j]; start = Math.max(r.offset, covered); end = r.offset + r.size;
+        if (start >= end) continue;
+        while (i < records.length && records[i].offset + records[i].size <= start) i++;
+        k = i;
+        while (start < end && out.length + records.length < MD_MAX_ITEMS) {
+            stop = k < records.length ? Math.min(end, records[k].offset) : end;
+            if (stop > start) {
+                address = r.address;
+                if (address >= 0) address = address <= MD_MAX_SAFE - (start - r.offset) ? address + start - r.offset : MAPPED;
+                out.push({ name: r.name, offset: start, size: stop - start, stride: stop - start,
+                    count: 1, kind: RAW, address: address, sequence: r.sequence });
+                start = stop;
+            }
+            if (start >= end) break;
+            start = Math.max(start, records[k].offset + records[k].size); k++;
+        }
+        covered = Math.max(covered, end);
+    }
+    return out;
+}
+
+function scan() {
+    var facts = mdFacts(), c = { meta: [], links: [], data: [], items: 0, walk: 0 }, i, records, payloads = [], fallback = [],
+        remaining = MD_MAX_ITEMS - Structs.count();
+    if (!facts.valid) return false;
+    mdCandidate(c, c.meta, "MINIDUMP_HEADER", 0, 32, 1);
+    mdCandidate(c, c.meta, "MINIDUMP_DIRECTORY", facts.dir, 12, facts.count, ENTRY);
+    for (i = 0; i < facts.streams.length && c.items < MD_MAX_ITEMS; i++) mdStream(c, facts.streams[i]);
+    records = mdMerge(mdSelect(c.meta), c.links);
+    for (i = 0; i < c.data.length; i++) {
+        if (c.data[i].name === "STREAM_DATA" || c.data[i].name === "STREAM_PADDING") fallback.push(c.data[i]);
+        else payloads.push(c.data[i]);
+    }
+    records = mdMerge(records, mdCollectData(records, payloads));
+    records = mdMerge(records, mdCollectData(records, fallback));
+    for (i = 0; i < records.length && remaining > 0; i++) remaining -= mdEmit(records[i], remaining);
+    return true;
+}

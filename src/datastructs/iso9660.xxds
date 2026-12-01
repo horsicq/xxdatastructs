@@ -1,0 +1,571 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// ISO 9660 / ECMA-119, Joliet, SUSP / Rock Ridge and El Torito.
+// Descriptor sectors are always 2048 bytes; extents and path tables use the
+// descriptor's logical block size. El Torito catalog LBAs use 2048 bytes.
+// Directory records and their padding follow 2048-byte logical sectors.
+// No reader fact tables are required. Format.memo holds only this file's plan.
+//
+// Both-endian 723/733 numbers occupy ONE field: logical returns the LE value,
+// and comment checks the BE copy. The raw bytes still contain both copies.
+// Root records are fields of the volume descriptor, not overlapping occurrences.
+// SUSP entries are fields of their directory record; CE areas are separate SPEC
+// occurrences. Continuations are followed with a bounded, shared visited set.
+// Only a valid SP in the root directory's first record enables SUSP for a tree,
+// either at the start of system use or after the standard 14-byte XA prefix.
+//
+// Limits: 256 descriptors, 8192 directories, 1024 CE areas (64 KiB each),
+// 4096 entries per boot catalog, 262144 walk steps, 120000 candidates. Sorting
+// removes aliases and overlaps before emission; at most 240001 occurrences
+// including RAW_DATA gaps. Invalid pointers never become reads or occurrences.
+
+function fileTypes() { return ["ISO9660"]; }
+
+var ISO_MAX_ITEMS = 120000;
+var ISO_MAX_STEPS = 262144;
+var ISO_DESCRIPTOR_TYPES = { 0: "Boot record", 1: "Primary volume descriptor", 2: "Supplementary volume descriptor",
+    3: "Volume partition descriptor", 255: "Volume descriptor set terminator" };
+var ISO_FILE_FLAGS = [[1, "Hidden"], [2, "Directory"], [4, "Associated file"], [8, "Record format"],
+    [16, "Protection"], [32, "Reserved bit 5"], [64, "Reserved bit 6"], [128, "Multiple extents"]];
+var ISO_PLATFORMS = { 0: "80x86", 1: "PowerPC", 2: "Macintosh", 239: "EFI" };
+var ISO_SUSP_NAMES = { SP: "SUSP indicator", CE: "Continuation area", PD: "Padding", ST: "SUSP terminator",
+    ER: "Extension reference", ES: "Extension selector", RR: "Rock Ridge flags", PX: "POSIX attributes",
+    PN: "POSIX device numbers", NM: "Alternate name", SL: "Symbolic link", TF: "Timestamps",
+    CL: "Relocated child directory", PL: "Relocated parent directory", RE: "Relocated directory", SF: "Sparse file" };
+
+// ----------------------------------------------------------------- catalog
+
+function structs() {
+    return [
+        { id: 1, name: "SYSTEM_AREA", description: "The first sixteen 2048-byte sectors, reserved for system use." },
+        { id: 2, name: "PRIMARY_VOLUME_DESCRIPTOR", fields: isoDescriptorFields },
+        { id: 3, name: "SUPPLEMENTARY_VOLUME_DESCRIPTOR", fields: isoDescriptorFields },
+        { id: 4, name: "BOOT_RECORD", fields: isoDescriptorFields },
+        { id: 5, name: "VOLUME_PARTITION_DESCRIPTOR", fields: isoDescriptorFields },
+        { id: 6, name: "VOLUME_DESCRIPTOR_SET_TERMINATOR", fields: isoDescriptorFields },
+        { id: 7, name: "VOLUME_DESCRIPTOR", fields: isoDescriptorFields },
+        { id: 8, name: "PATH_TABLE_L_ENTRY", fields: isoPathFields },
+        { id: 9, name: "PATH_TABLE_M_ENTRY", endian: BE, fields: isoPathFields },
+        { id: 10, name: "DIRECTORY_RECORD", fields: isoDirectoryFields },
+        { id: 11, name: "BOOT_CATALOG_VALIDATION_ENTRY", fields: isoBootFields },
+        { id: 12, name: "DEFAULT_BOOT_ENTRY", fields: isoBootFields },
+        { id: 13, name: "BOOT_SECTION_HEADER", fields: isoBootFields },
+        { id: 14, name: "SECTION_BOOT_ENTRY", fields: isoBootFields },
+        { id: 15, name: "BOOT_ENTRY_EXTENSION", fields: isoBootFields },
+        { id: 16, name: "SUSP_CONTINUATION_AREA", specHandle: isoContinuationRows }
+    ];
+}
+
+// --------------------------------------------------------------- field helpers
+
+function isoHexBytes(name, n, role) {
+    var f = bytes(name, n, role);
+    f.hex = 24;
+    return f;
+}
+
+function isoBoth(name, width, role, rel, meaning) {
+    var f = field(name, width === 2 ? "uint32" : "uint64", width * 2, role);
+    f.logical = function (v, ds) {
+        var o = ds.offset + rel;
+        if (!File.valid(o, width * 2)) return 0;
+        return width === 2 ? File.u16(o) : File.u32(o);
+    };
+    f.comment = function (v, ds) {
+        var o = ds.offset + rel, be;
+        if (!File.valid(o, width * 2)) return "Truncated both-endian number";
+        be = width === 2 ? File.u16(o + width, true) : File.u32(o + width, true);
+        return (v === be ? "LE/BE copies agree" : "LE/BE mismatch: BE copy = " + be) + (meaning ? "; " + meaning : "");
+    };
+    return at(rel, f);
+}
+
+function isoBE32(name, rel, comment) {
+    var f = u32(name, NONE, comment);
+    f.logical = function (v, ds) {
+        var o = ds.offset + rel;
+        return File.valid(o, 4) ? File.u32(o, true) : 0;
+    };
+    return at(rel, f);
+}
+
+function isoZ2(n) { return n < 10 ? "0" + n : "" + n; }
+
+function isoZone(q) {
+    var n = Math.abs(q) * 15;
+    return "UTC" + (q < 0 ? "-" : "+") + isoZ2(Math.floor(n / 60)) + ":" + isoZ2(n % 60) +
+        (q < -48 || q > 52 ? " (invalid offset)" : "");
+}
+
+function isoCalendarValid(y, m, d, h, min, s) {
+    var days = [31, (y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0)) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    return m >= 1 && m <= 12 && d >= 1 && d <= days[m - 1] && h < 24 && min < 60 && s < 60;
+}
+
+function isoDateText(o, n) {
+    var y, m, d, h, min, s, q, digits, text, i;
+    if (!File.valid(o, n) || (n !== 7 && n !== 17)) return "Truncated date";
+    q = File.i8(o + n - 1);
+    if (n === 17) {
+        digits = File.bytes(o, 16);
+        if (digits === "0000000000000000") return "Unspecified (0000000000000000; " + isoZone(q) + ")";
+        for (i = 0; i < 16; i++) if (digits.charCodeAt(i) < 48 || digits.charCodeAt(i) > 57) return "Invalid date digits";
+        y = Number(digits.substr(0, 4)); m = Number(digits.substr(4, 2)); d = Number(digits.substr(6, 2));
+        h = Number(digits.substr(8, 2)); min = Number(digits.substr(10, 2)); s = Number(digits.substr(12, 2));
+        text = digits.substr(0, 4) + "-" + digits.substr(4, 2) + "-" + digits.substr(6, 2) + " " +
+            digits.substr(8, 2) + ":" + digits.substr(10, 2) + ":" + digits.substr(12, 2) + "." + digits.substr(14, 2);
+    } else {
+        y = File.u8(o) + 1900; m = File.u8(o + 1); d = File.u8(o + 2);
+        h = File.u8(o + 3); min = File.u8(o + 4); s = File.u8(o + 5);
+        text = y + "-" + isoZ2(m) + "-" + isoZ2(d) + " " + isoZ2(h) + ":" + isoZ2(min) + ":" + isoZ2(s);
+    }
+    return text + " " + isoZone(q) + (isoCalendarValid(y, m, d, h, min, s) ? "" : " (invalid date)");
+}
+
+function isoDateField(name, rel, n) {
+    var f = field(name, n === 17 ? "char[17]" : "uint8[7]", n, TIMESTAMP);
+    f.display = function (v, ds) { return isoDateText(ds.offset + rel, n); };
+    return at(rel, f);
+}
+
+// UTF-8 byte strings are marked utf8 on the field; invalid UCS-2 surrogates
+// become U+FFFD. Only fixed-width, padded descriptor text is trimmed, after
+// decoding. Directory identifiers and SUSP text are length-delimited.
+// Neither decoded strings nor field closures retain file state.
+function isoText(o, n, joliet, identifier, padded) {
+    var s, out = "", i, c;
+    if (n < 1 || n > 4096 || !File.valid(o, n)) return "";
+    if (identifier && n === 1 && File.u8(o) < 2) return File.u8(o) === 0 ? "." : "..";
+    s = File.bytes(o, n);
+    if (!joliet) return padded ? s.replace(/[\x00 ]+$/, "") : s;
+    for (i = 0; i + 1 < n; i += 2) {
+        c = s.charCodeAt(i) * 256 + s.charCodeAt(i + 1);
+        if (c >= 0xD800 && c <= 0xDFFF) c = 0xFFFD;
+        if (c < 128) out += String.fromCharCode(c);
+        else if (c < 2048) out += String.fromCharCode(0xC0 | (c >>> 6), 0x80 | (c & 63));
+        else out += String.fromCharCode(0xE0 | (c >>> 12), 0x80 | ((c >>> 6) & 63), 0x80 | (c & 63));
+    }
+    return padded ? out.replace(/[\x00 ]+$/, "") : out;
+}
+
+function isoTextField(name, rel, n, joliet, identifier, padded) {
+    var f = chars(name, n);
+    f.display = function (v, ds) { return isoText(ds.offset + rel, n, joliet, identifier, padded); };
+    if (joliet) f.utf8 = true;
+    return at(rel, f);
+}
+
+function isoFlags(v) {
+    var out = [], i;
+    for (i = 0; i < ISO_FILE_FLAGS.length; i++) if (v & ISO_FILE_FLAGS[i][0]) out.push(ISO_FILE_FLAGS[i][1]);
+    return out.length ? out.join(", ") : "Ordinary file";
+}
+
+function isoJoliet(o) {
+    var s;
+    if (!File.valid(o, 91) || File.u8(o) !== 2) return false;
+    s = File.bytes(o + 88, 3);
+    return s === "%/@" || s === "%/C" || s === "%/E";
+}
+
+// ----------------------------------------------------------- volume descriptors
+
+function isoDescriptorFields(ds) {
+    var o = ds.offset, type, f, j, i, names, torito;
+    if (ds.totalSize < 2048 || !File.valid(o, 2048)) return [];
+    type = File.u8(o);
+    f = [u8("descriptor_type", ID, ISO_DESCRIPTOR_TYPES), chars("standard_identifier", 5, SIGNATURE), u8("descriptor_version", ID)];
+    if (type === 0) {
+        torito = isoText(o + 7, 32, false, false, true) === "EL TORITO SPECIFICATION";
+        f.push(chars("boot_system_identifier", 32), chars("boot_identifier", 32));
+        if (torito) f.push(u32("boot_catalog_lba", NONE, "2048-byte sectors from the start of the image"), isoHexBytes("boot_system_use", 1973));
+        else f.push(isoHexBytes("boot_system_use", 1977));
+    } else if (type === 1 || type === 2) {
+        j = isoJoliet(o);
+        f.push(u8(type === 2 ? "volume_flags" : "unused0", type === 2 ? FLAGS : RESERVED,
+            type === 2 ? "Bit 0: escape sequences are not registered" : undefined),
+            isoTextField("system_identifier", 8, 32, j, false, true), isoTextField("volume_identifier", 40, 32, j, false, true),
+            at(72, isoHexBytes("unused1", 8, RESERVED)), isoBoth("volume_space_size", 4, COUNT, 80, "Logical blocks"),
+            at(88, isoHexBytes(type === 2 ? "escape_sequences" : "unused2", 32, type === 2 ? ID : RESERVED)),
+            isoBoth("volume_set_size", 2, COUNT, 120), isoBoth("volume_sequence_number", 2, NONE, 124),
+            isoBoth("logical_block_size", 2, SIZE, 128), isoBoth("path_table_size", 4, SIZE, 132),
+            at(140, u32("type_l_path_table_lba", NONE, "Logical block number")), u32("optional_type_l_path_table_lba", NONE, "Zero when absent"));
+        f.push(isoBE32("type_m_path_table_lba", 148, "Logical block number"),
+            isoBE32("optional_type_m_path_table_lba", 152, "Zero when absent"));
+        isoRecordFields(f, ds, 156, 34, j, "root_", false);
+        names = ["volume_set_identifier", "publisher_identifier", "data_preparer_identifier", "application_identifier"];
+        for (i = 0; i < names.length; i++) f.push(isoTextField(names[i], 190 + i * 128, 128, j, false, true));
+        names = ["copyright_file_identifier", "abstract_file_identifier", "bibliographic_file_identifier"];
+        for (i = 0; i < names.length; i++) f.push(isoTextField(names[i], 702 + i * 37, 37, j, false, true));
+        names = ["creation_datetime", "modification_datetime", "expiration_datetime", "effective_datetime"];
+        for (i = 0; i < names.length; i++) f.push(isoDateField(names[i], 813 + i * 17, 17));
+        f.push(at(881, u8("file_structure_version", ID)), u8("reserved0", RESERVED),
+            isoHexBytes("application_use", 512), isoHexBytes("reserved1", 653, RESERVED));
+    } else if (type === 3) {
+        f.push(u8("unused0", RESERVED), chars("system_identifier", 32), chars("partition_identifier", 32),
+            isoBoth("partition_location", 4, NONE, 72, "Logical block number"), isoBoth("partition_size", 4, COUNT, 80, "Logical blocks"),
+            at(88, isoHexBytes("system_use", 1960)));
+    } else {
+        f.push(isoHexBytes(type === 255 ? "reserved" : "descriptor_data", 2041, type === 255 ? RESERVED : NONE));
+    }
+    return layout(f);
+}
+
+// --------------------------------------------------------- directory / path data
+
+function isoRecordFields(f, ds, rel, n, joliet, prefix, susp) {
+    var o = ds.offset + rel, length, nameLength, end, skip = 0, info;
+    if (n < 34 || rel + n > ds.totalSize || !File.valid(o, n)) return;
+    length = File.u8(o); nameLength = File.u8(o + 32);
+    f.push(at(rel, u8(prefix + "record_length", SIZE)), u8(prefix + "extended_attribute_length", COUNT, "Logical blocks before the file data"),
+        isoBoth(prefix + "extent_lba", 4, NONE, rel + 2, "Logical block number; add extended attribute length for the data"),
+        isoBoth(prefix + "data_length", 4, SIZE, rel + 10), isoDateField(prefix + "recording_datetime", rel + 18, 7),
+        at(rel + 25, u8(prefix + "file_flags", FLAGS, isoFlags)), u8(prefix + "file_unit_size", COUNT, "Logical blocks; zero for no interleaving"),
+        u8(prefix + "interleave_gap_size", COUNT, "Logical blocks"), isoBoth(prefix + "volume_sequence_number", 2, NONE, rel + 28),
+        at(rel + 32, u8(prefix + "file_identifier_length", SIZE)));
+    end = 33 + nameLength + (nameLength % 2 === 0 ? 1 : 0);
+    if (!nameLength || length > n || length < end) {
+        if (n > 33) f.push(at(rel + 33, isoHexBytes(prefix + "malformed_identifier", n - 33)));
+        return;
+    }
+    f.push(isoTextField(prefix + "file_identifier", rel + 33, nameLength, joliet, true));
+    if (nameLength % 2 === 0) f.push(at(rel + 33 + nameLength, u8(prefix + "identifier_padding", RESERVED)));
+    if (susp && end < length) {
+        info = isoPlan().records["r" + ds.offset];
+        if (!info || !info.susp) {
+            f.push(at(rel + end, isoHexBytes(prefix + "system_use", length - end)));
+            return;
+        }
+        skip = info.skip;
+        if (skip > 0 && skip <= length - end) f.push(at(rel + end, isoHexBytes("system_use_skip", skip)));
+        else skip = 0;
+        isoSuspFields(f, ds, rel + end + skip, length - end - skip, "");
+    }
+}
+
+function isoDirectoryFields(ds) {
+    var n, info, f = [];
+    if (ds.totalSize < 34 || !File.valid(ds.offset, 34)) return f;
+    n = File.u8(ds.offset);
+    if (n < 34 || n > ds.totalSize || !File.valid(ds.offset, n)) return f;
+    info = isoPlan().records["r" + ds.offset];
+    isoRecordFields(f, ds, 0, n, info ? info.joliet : false, "", true);
+    return layout(f);
+}
+
+function isoPathFields(ds) {
+    var n, size, info, f;
+    if (ds.totalSize < 8 || !File.valid(ds.offset, 8)) return [];
+    n = File.u8(ds.offset); size = 8 + n + (n & 1);
+    if (!n || size > ds.totalSize || !File.valid(ds.offset, size)) return [];
+    info = isoPlan().paths["p" + ds.offset];
+    f = [u8("directory_identifier_length", SIZE), u8("extended_attribute_length", COUNT, "Logical blocks"),
+        u32("extent_lba", NONE, "Logical block number"), u16("parent_directory_number", NONE, "One-based path table index"),
+        isoTextField("directory_identifier", 8, n, info ? info.joliet : false, true)];
+    if (n & 1) f.push(at(8 + n, u8("identifier_padding", RESERVED)));
+    return layout(f);
+}
+
+// ---------------------------------------------------------- SUSP / Rock Ridge
+
+function isoSuspEntry(o, remaining) {
+    var sig, n;
+    if (remaining < 4 || !File.valid(o, 4)) return null;
+    sig = File.bytes(o, 2); n = File.u8(o + 2);
+    if (!/^[A-Z][A-Z]$/.test(sig) || n < 4 || n > remaining || !File.valid(o, n)) return null;
+    return { sig: sig, size: n };
+}
+
+// Return the root's prefix size, or -1 when no valid SP establishes SUSP.
+// XA reserves fourteen bytes with its signature at bytes 6..7; arbitrary
+// application data elsewhere in system use must not enable SUSP.
+function isoSuspRootSkip(o, n) {
+    var e = isoSuspEntry(o, n);
+    if (e && e.sig === "SP" && e.size === 7 && File.u8(o + 3) === 1 && File.u16(o + 4) === 0xEFBE) return 0;
+    // XA ownership bytes can resemble SP; try XA unless the entire SP is valid.
+    if (n < 21 || !File.valid(o, 14) || File.bytes(o + 6, 2) !== "XA") return -1;
+    e = isoSuspEntry(o + 14, n - 14);
+    if (!e || e.sig !== "SP" || e.size !== 7 || File.u8(o + 17) !== 1 || File.u16(o + 18) !== 0xEFBE) return -1;
+    return 14;
+}
+
+function isoSuspFields(f, ds, rel, n, prefix) {
+    var p = 0, i, e, start, q, flags, width, j, k, labels, lens, atRel, used;
+    for (i = 0; i < 128 && p + 4 <= n; i++) {
+        e = isoSuspEntry(ds.offset + rel + p, n - p);
+        if (!e) break;
+        start = rel + p; q = prefix + "susp[" + i + "]."; used = 4;
+        f.push(at(start, field(q + "signature", "char[2]", 2, SIGNATURE, ISO_SUSP_NAMES[e.sig])),
+            u8(q + "length", SIZE), u8(q + "version", ID));
+        if (File.u8(ds.offset + start + 3) === 1) {
+            if (e.sig === "SP" && e.size >= 7) {
+                f.push(at(start + 4, u16(q + "check_bytes", SIGNATURE, "0xEFBE identifies SUSP")), u8(q + "skip_bytes", SIZE)); used = 7;
+            } else if ((e.sig === "PX" && e.size >= 36) || (e.sig === "PN" && e.size >= 20) ||
+                (e.sig === "CE" && e.size >= 28) || ((e.sig === "CL" || e.sig === "PL") && e.size >= 12)) {
+                labels = e.sig === "PX" ? ["mode", "link_count", "uid", "gid", "serial_number"] :
+                    e.sig === "PN" ? ["device_high", "device_low"] : e.sig === "CE" ? ["continuation_lba", "continuation_offset", "continuation_length"] : ["directory_lba"];
+                for (j = 0; j < labels.length && 4 + (j + 1) * 8 <= e.size; j++)
+                    f.push(isoBoth(q + labels[j], 4, e.sig === "PX" && j === 0 ? FLAGS : NONE, start + 4 + j * 8));
+                used = 4 + j * 8;
+            } else if (e.sig === "ES" && e.size >= 5) {
+                f.push(at(start + 4, u8(q + "extension_sequence_number", NONE, "Selects a declared extension by sequence number"))); used = 5;
+            } else if ((e.sig === "NM" || e.sig === "SL" || e.sig === "TF" || e.sig === "RR") && e.size >= 5) {
+                flags = File.u8(ds.offset + start + 4);
+                f.push(at(start + 4, u8(q + "flags", FLAGS, e.sig === "NM" ? "Bits: 0 continues, 1 current directory, 2 parent directory" : undefined))); used = 5;
+                if (e.sig === "NM" && e.size > 5) {
+                    f.push(isoTextField(q + "alternate_name", start + 5, e.size - 5, false, false)); used = e.size;
+                } else if (e.sig === "TF") {
+                    width = (flags & 128) ? 17 : 7; atRel = start + 5;
+                    labels = ["creation", "modification", "access", "attributes", "backup", "expiration", "effective"];
+                    for (j = 0; j < 7; j++) if ((flags & (1 << j)) && atRel + width <= start + e.size) {
+                        f.push(isoDateField(q + labels[j], atRel, width)); atRel += width;
+                    }
+                    used = atRel - start;
+                } else if (e.sig === "SL") {
+                    atRel = start + 5;
+                    for (j = 0; j < 64 && atRel + 2 <= start + e.size; j++) {
+                        k = File.u8(ds.offset + atRel + 1);
+                        if (atRel + 2 + k > start + e.size) break;
+                        f.push(at(atRel, u8(q + "component[" + j + "].flags", FLAGS, "Bits: 0 continues, 1 current, 2 parent, 3 root, 4 volume root, 5 host")),
+                            u8(q + "component[" + j + "].length", SIZE));
+                        if (k) f.push(isoTextField(q + "component[" + j + "].name", atRel + 2, k, false, false));
+                        atRel += 2 + k;
+                    }
+                    used = atRel - start;
+                }
+            } else if (e.sig === "ER" && e.size >= 8) {
+                lens = [File.u8(ds.offset + start + 4), File.u8(ds.offset + start + 5), File.u8(ds.offset + start + 6)];
+                f.push(at(start + 4, u8(q + "identifier_length", SIZE)), u8(q + "description_length", SIZE),
+                    u8(q + "source_length", SIZE), u8(q + "extension_version", ID)); used = 8;
+                labels = ["identifier", "description", "source"];
+                for (j = 0; j < 3 && used + lens[j] <= e.size; j++) {
+                    if (lens[j]) f.push(isoTextField(q + labels[j], start + used, lens[j], false, false));
+                    used += lens[j];
+                }
+            }
+        }
+        if (used < e.size) f.push(at(start + used, isoHexBytes(q + "data", e.size - used)));
+        p += e.size;
+        if (e.sig === "ST") break;
+    }
+    if (p < n) f.push(at(rel + p, isoHexBytes(prefix + "system_use", n - p)));
+}
+
+// Continuations need SPEC because their fields decode the SUSP entries as one
+// area. Use the same checked field layouts and convert their values to rows.
+function isoContinuationRows(ds) {
+    var f = [], rows = [], i, x, o, v, text;
+    if (ds.totalSize < 4 || ds.totalSize > 65536 || !File.valid(ds.offset, ds.totalSize)) return rows;
+    isoSuspFields(f, ds, 0, ds.totalSize, ""); f = layout(f);
+    for (i = 0; i < f.length; i++) {
+        x = f[i]; o = ds.offset + x.offset;
+        if (x.offset < 0 || x.size > ds.totalSize - x.offset || !File.valid(o, x.size)) continue;
+        // A both-endian number's logical decoder reads its checked 32-bit
+        // copy directly; there is no need to read the packed 64-bit scalar.
+        v = x.logical ? x.logical(0, ds) : x.type === "uint8" ? File.u8(o) : x.type === "uint16" ? File.u16(o) :
+            x.type === "uint32" ? File.u32(o) : File.bytes(o, x.size);
+        text = x.display ? x.display(v, ds) : v;
+        if (typeof text === "string" && !x.display && x.hex) text = "SUSP data (" + x.size + " bytes)";
+        rows.push({ name: x.name, type: x.type, offset: x.offset, size: x.size, role: x.role, value: text,
+            comment: typeof x.comment === "function" ? x.comment(v, ds) : x.comment, utf8: x.utf8 === true });
+    }
+    return rows;
+}
+
+// --------------------------------------------------------------- El Torito
+
+function isoBootChecksum(v, ds) {
+    var sum = 0, i;
+    if (ds.totalSize < 32 || !File.valid(ds.offset, 32)) return "Truncated validation entry";
+    for (i = 0; i < 16; i++) sum = (sum + File.u16(ds.offset + i * 2)) & 65535;
+    return sum === 0 ? "Valid: sum of all 16 little-endian words is zero" : "Checksum mismatch: word sum = " + Util.hex(sum, 4);
+}
+
+function isoBootMedia(v) {
+    var media = { 0: "No emulation", 1: "1.2 MB diskette", 2: "1.44 MB diskette", 3: "2.88 MB diskette", 4: "Hard disk" };
+    return (media[v & 15] || "Unknown media") + ((v & 32) ? "; extension follows" : "") +
+        ((v & 64) ? "; ATAPI driver" : "") + ((v & 128) ? "; SCSI driver" : "");
+}
+
+function isoBootFields(ds) {
+    var f, id = ds.id;
+    if (ds.totalSize < 32 || !File.valid(ds.offset, 32)) return [];
+    if (id === 11 || ds.name === "BOOT_CATALOG_VALIDATION_ENTRY") {
+        f = [u8("header_id", ID, { 1: "Validation entry" }), u8("platform_id", ID, ISO_PLATFORMS), u16("reserved", RESERVED),
+            chars("manufacturer_identifier", 24), u16("checksum", CHECKSUM, isoBootChecksum), u8("key_byte_55", SIGNATURE), u8("key_byte_aa", SIGNATURE)];
+        f[5].comment = function (v) { return v === 0x55 ? "Valid signature byte" : "Invalid signature byte; expected 0x55"; };
+        f[6].comment = function (v) { return v === 0xAA ? "Valid signature byte" : "Invalid signature byte; expected 0xAA"; };
+    } else if (id === 13 || ds.name === "BOOT_SECTION_HEADER") {
+        f = [u8("header_indicator", ID, { 144: "More sections follow", 145: "Final section" }),
+            u8("platform_id", ID, ISO_PLATFORMS), u16("section_entry_count", COUNT), chars("identifier", 28)];
+    } else if (id === 15 || ds.name === "BOOT_ENTRY_EXTENSION") {
+        f = [u8("extension_indicator", ID, { 68: "Section entry extension" }), u8("flags", FLAGS, "Bit 5: another extension follows"), isoHexBytes("selection_criteria", 30)];
+    } else {
+        f = [u8("boot_indicator", ID, { 0: "Not bootable", 136: "Bootable" }), u8("boot_media_type", FLAGS, isoBootMedia),
+            u16("load_segment", NONE, "Zero uses segment 0x07C0"), u8("system_type", ID), u8("unused0", RESERVED),
+            u16("sector_count", COUNT, "512-byte virtual sectors loaded initially"), u32("load_rba", NONE, "2048-byte sectors from the start of the image")];
+        if (id === 14 || ds.name === "SECTION_BOOT_ENTRY") f.push(u8("selection_criteria_type", ID), isoHexBytes("selection_criteria", 19));
+        else f.push(isoHexBytes("unused1", 20, RESERVED));
+    }
+    return layout(f);
+}
+
+// ------------------------------------------------------------ bounded discovery
+
+function isoPlan() { return Format.memo("iso9660.plan.v1", isoMakePlan); }
+
+function isoMakePlan() {
+    var plan = { items: [], records: {}, paths: {} }, volumes = [], catalogs = [], dirs = [], continuations = [];
+    var seenDirs = {}, seenPaths = {}, seenCatalogs = {}, seenCE = {}, steps = 0, size = File.size(), dataStart = 32768;
+    var i, j, o, type, name, v, block, limit, n, p, e, k, key, rec, skip, sys, ce, seq, root, rootSkip;
+
+    function room() { return plan.items.length < ISO_MAX_ITEMS && steps < ISO_MAX_STEPS; }
+    function add(id, atOffset, length, priority, kind) {
+        if (!room() || length <= 0 || !File.valid(atOffset, length)) return false;
+        plan.items.push({ id: id, offset: atOffset, size: length, priority: priority, kind: kind || STRUCT });
+        return true;
+    }
+    function enqueueDirectory(atOffset, length, volume) {
+        var dirKey = "d" + atOffset;
+        if (!room() || dirs.length >= 8192 || seenDirs[dirKey] || length < 34 || atOffset < dataStart ||
+            length > volume.limit - atOffset || !File.valid(atOffset, length)) return;
+        seenDirs[dirKey] = true;
+        dirs.push({ offset: atOffset, size: length, volume: volume });
+    }
+    function findContinuations(atOffset, length, volume) {
+        var pos = 0, count, entry, atCE, ceLength, ceKey;
+        if (!volume.susp) return;
+        for (count = 0; count < 128 && pos + 4 <= length && room(); count++) {
+            steps++;
+            entry = isoSuspEntry(atOffset + pos, length - pos);
+            if (!entry) break;
+            if (entry.sig === "CE" && entry.size >= 28 && File.u8(atOffset + pos + 3) === 1) {
+                atCE = File.u32(atOffset + pos + 4) * volume.block + File.u32(atOffset + pos + 12);
+                ceLength = File.u32(atOffset + pos + 20); ceKey = "c" + atCE;
+                if (!seenCE[ceKey] && continuations.length < 1024 && atCE >= dataStart && ceLength >= 4 && ceLength <= 65536 &&
+                    ceLength <= volume.limit - atCE && File.valid(atCE, ceLength)) {
+                    seenCE[ceKey] = true;
+                    continuations.push({ offset: atCE, size: ceLength, volume: volume });
+                }
+            }
+            pos += entry.size;
+            if (entry.sig === "ST") break;
+        }
+    }
+
+    add(1, 0, Math.min(size, 32768), 100, RAW);
+    for (i = 0; i < 256 && room(); i++) {
+        o = 32768 + i * 2048;
+        if (!File.valid(o, 2048) || File.bytes(o + 1, 5) !== "CD001") break;
+        steps++; type = File.u8(o);
+        dataStart = o + 2048;
+        name = type === 1 ? 2 : type === 2 ? 3 : type === 0 ? 4 : type === 3 ? 5 : type === 255 ? 6 : 7;
+        add(name, o, 2048, 100);
+        if (type === 0 && isoText(o + 7, 32, false, false, true) === "EL TORITO SPECIFICATION") catalogs.push(File.u32(o + 71) * 2048);
+        if (type === 1 || type === 2) {
+            block = File.u16(o + 128);
+            if (block >= 512 && block <= 32768 && (block & (block - 1)) === 0 && File.u32(o + 80) > 0) {
+                limit = Math.min(size, File.u32(o + 80) * block);
+                // IMAPI discs can leave the descriptor sequence at zero while
+                // the root and all child records correctly use sequence one.
+                volumes.push({ offset: o, block: block, limit: limit, joliet: isoJoliet(o), root: -1, susp: false, suspSkip: 0,
+                    sequence: File.u16(o + 124) || File.u16(o + 184) });
+            }
+        }
+        if (type === 255) break;
+    }
+
+    for (i = 0; i < catalogs.length && room(); i++) {
+        o = catalogs[i]; key = "b" + o;
+        if (seenCatalogs[key] || o < dataStart || !File.valid(o, 32) || File.u8(o) !== 1) continue;
+        seenCatalogs[key] = true; add(11, o, 32, 90);
+        if (!File.valid(o + 32, 32)) continue;
+        add(12, o + 32, 32, 90); p = o + 64; n = 2;
+        while (n < 4096 && room() && File.valid(p, 32)) {
+            steps++; type = File.u8(p);
+            if (type !== 0x90 && type !== 0x91) break;
+            add(13, p, 32, 90); k = File.u16(p + 2); p += 32; n++;
+            if (k > 4096 - n || !File.valid(p, k * 32)) break;
+            for (j = 0; j < k && n < 4096 && room() && File.valid(p, 32); j++) {
+                steps++; rec = File.u8(p);
+                if (rec !== 0 && rec !== 0x88 && rec !== 0x44) break;
+                add(rec === 0x44 ? 15 : 14, p, 32, 90); p += 32; n++;
+            }
+            if (j !== k || type === 0x91) break;
+        }
+    }
+
+    for (i = 0; i < volumes.length && room(); i++) {
+        v = volumes[i]; o = v.offset; n = File.u32(o + 132);
+        for (j = 0; j < 4 && room(); j++) {
+            p = File.u32(o + 140 + j * 4, j >= 2) * v.block; key = "p" + p;
+            if (!p || p < dataStart || n < 10 || seenPaths[key] || n > v.limit - p || !File.valid(p, n)) continue;
+            seenPaths[key] = true; limit = p + n;
+            while (p + 8 <= limit && room()) {
+                steps++; k = File.u8(p); e = 8 + k + (k & 1);
+                if (!k || e > limit - p || !File.valid(p, e)) break;
+                add(j < 2 ? 8 : 9, p, e, 70, ENTRY); plan.paths["p" + p] = { joliet: v.joliet }; p += e;
+            }
+        }
+        root = o + 156;
+        if (File.u8(root) === 34 && File.u8(root + 32) === 1 && (File.u8(root + 25) & 2) &&
+            File.u8(root + 26) === 0 && File.u8(root + 27) === 0 && File.u16(root + 28) === v.sequence) {
+            v.root = (File.u32(root + 2) + File.u8(root + 1)) * v.block;
+            enqueueDirectory(v.root, File.u32(root + 10), v);
+        }
+    }
+
+    for (i = 0; i < dirs.length && room(); i++) {
+        v = dirs[i].volume; o = dirs[i].offset; limit = o + dirs[i].size; p = o;
+        while (p < limit && room()) {
+            steps++; n = File.u8(p);
+            if (!n) { p += Math.min(2048 - (p % 2048), limit - p); continue; }
+            if (n < 34 || n > limit - p || n > 2048 - (p % 2048) || !File.valid(p, n)) break;
+            k = File.u8(p + 32); sys = 33 + k + (k % 2 === 0 ? 1 : 0);
+            if (!k || sys > n) break;
+            skip = v.susp && p !== v.root ? Math.min(v.suspSkip, n - sys) : 0;
+            // The root's SP can follow XA. Only that root prefix is skipped
+            // here; later records use SP's advertised skip count instead.
+            if (p === v.root && k === 1 && File.u8(p + 33) === 0) {
+                rootSkip = isoSuspRootSkip(p + sys, n - sys);
+                if (rootSkip >= 0) {
+                    v.susp = true;
+                    v.suspSkip = File.u8(p + sys + rootSkip + 6);
+                    skip = rootSkip;
+                }
+            }
+            add(10, p, n, 60, ENTRY); plan.records["r" + p] = { joliet: v.joliet, susp: v.susp, skip: skip };
+            if (v.susp && n > sys + skip) findContinuations(p + sys + skip, n - sys - skip, v);
+            if ((File.u8(p + 25) & 2) && !(k === 1 && File.u8(p + 33) < 2) && File.u8(p + 26) === 0 &&
+                File.u8(p + 27) === 0 && File.u16(p + 28) === v.sequence) {
+                seq = (File.u32(p + 2) + File.u8(p + 1)) * v.block;
+                enqueueDirectory(seq, File.u32(p + 10), v);
+            }
+            p += n;
+        }
+    }
+    for (i = 0; i < continuations.length && room(); i++) {
+        ce = continuations[i]; add(16, ce.offset, ce.size, 50, SPEC);
+        findContinuations(ce.offset, ce.size, ce.volume);
+    }
+    return plan;
+}
+
+// ------------------------------------------------------------------- emission
+
+function scan() {
+    var items = isoPlan().items, order = [], i, item, cursor = 0, size = File.size();
+    for (i = 0; i < items.length; i++) order.push(i);
+    Util.heapSort(order, 0, order.length, function (a, b) {
+        return items[a].offset - items[b].offset || items[b].priority - items[a].priority || a - b;
+    });
+    for (i = 0; i < order.length && Structs.count() < 262142; i++) {
+        item = items[order[i]];
+        if (item.offset < cursor || !File.valid(item.offset, item.size)) continue;
+        if (item.offset > cursor) Structs.raw(cursor, item.offset - cursor);
+        Structs.add(item.id, item.offset, item.size, item.kind); cursor = item.offset + item.size;
+    }
+    if (cursor < size && Structs.count() < 262144) Structs.raw(cursor, size - cursor);
+    return true;
+}
