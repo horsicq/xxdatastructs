@@ -1,0 +1,31 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// MacPaint documents: an optional 128-byte MacBinary header (type "PNTG" at 65), a 512-byte
+// header (u32 big endian version, 38 fill patterns of 8 bytes, padding), then 720 PackBits
+// compressed scan lines of 72 bytes (576 x 720, set bit = black).
+
+function fileTypes() { return ["APPLE_MACPAINT"]; }
+
+function structs() {
+    return [
+        { id: 1, name: "MACBINARY_HEADER", description: "MacBinary header of a file copied from a Mac.", fields: [
+            u8("version"), u8("name_length", SIZE), chars("name", 63), chars("file_type", 4, SIGNATURE), chars("creator", 4) ] },
+        { id: 2, name: "MACPAINT_HEADER", endian: BE, description: "Version and fill patterns.", fields: [
+            u32("version"), bytes("patterns", 304), bytes("padding", 204, RESERVED) ] },
+        { id: 3, name: "BITMAP", description: "PackBits compressed scan lines." }
+    ];
+}
+
+function scan() {
+    var n = File.size(), base = 0;
+    if (n >= 128 + 512 && File.u8(0) === 0 && File.u8(1) >= 1 && File.u8(1) <= 63 &&
+        File.u8(65) === 0x50 && File.u8(66) === 0x4E && File.u8(67) === 0x54 && File.u8(68) === 0x47) {
+        Structs.add("MACBINARY_HEADER", 0, 128);
+        base = 128;
+    }
+    if (n < base + 512) return false;
+    Structs.add("MACPAINT_HEADER", base, 512);
+    if (n > base + 512) Structs.add("BITMAP", base + 512, n - base - 512);
+    return true;
+}

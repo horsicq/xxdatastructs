@@ -1,0 +1,36 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// GIMP pattern (.pat), big endian: header (size, version 1, size, bytes per pixel, magic 'GPAT'), the
+// NUL-terminated UTF-8 pattern name, then width * height * bytes of pixels (1 grey, 2 grey+alpha, 3 RGB,
+// 4 RGBA). Id 0x6006001D is the schema engine's; new ones 0x60060110 up.
+
+include("_image_common");
+
+function fileTypes() { return ["GIMP_PAT"]; }
+
+function structs() {
+    return [
+        { id: 0x6006001D, name: "gimp_pat_header", endian: BE, description: "Pattern header.",
+            fields: [ imgDesc(u32("header_size", SIZE), "Header size including the pattern name"), u32("version", ID),
+                u32("width"), u32("height"),
+                u32("bytes_per_pixel", SIZE, imgEnum({ 1: "Greyscale", 2: "Greyscale + alpha", 3: "RGB", 4: "RGBA" })),
+                chars("magic", 4, SIGNATURE) ] },
+        { id: 0x60060110, name: "gimp_pat_name", description: "Pattern name, UTF-8, NUL-terminated.",
+            fields: function (ds) { return layout([ imgTextField("name", ds.totalSize) ]); } },
+        { id: 0x60060111, name: "gimp_pat_pixels", description: "Pattern pixels, row by row." }
+    ];
+}
+
+function scan() {
+    var size = File.size(), hs, n;
+    if (size < 24) return false;
+    hs = File.u32(0, true);
+    Structs.add("gimp_pat_header", 0, 24);
+    if (hs > 24 && hs <= size) Structs.add("gimp_pat_name", 24, hs - 24);
+    if (hs < 24 || hs > size) return true;
+    n = File.u32(8, true) * File.u32(12, true) * File.u32(16, true);
+    if (n > 0) imgRaw(hs, n, "gimp_pat_pixels");
+    if (hs + n < size) Structs.raw(hs + n, size - hs - n);
+    return true;
+}

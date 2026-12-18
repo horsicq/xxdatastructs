@@ -1,0 +1,206 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// Text-header raster formats: Netpbm PBM/PGM/PPM (P1..P6) and PAM (P7), PFM/PHM float maps (PF, Pf, PH, Ph),
+// JPEG 2000 PGX ("PG ML +12 w h") and MTV ("w h"). Each image is a header structure whose fields are the
+// header tokens (magic, numbers, comments, separators) and a raster block; binary Netpbm/PAM files may
+// hold several images back to back. Only the header bytes are read, so files of any size are shown.
+
+include("_image_common");
+
+function fileTypes() { return ["PNM", "NETPBM_PFM", "JPEG2000_PGX", "MTV_IMAGE"]; }
+
+var PNM_MAGICS = { "P1": "PBM, ASCII", "P2": "PGM, ASCII", "P3": "PPM, ASCII", "P4": "PBM, binary", "P5": "PGM, binary",
+    "P6": "PPM, binary", "P7": "PAM", "PF": "PFM, RGB float32", "Pf": "PFM, greyscale float32", "PH": "PHM, RGB float16",
+    "Ph": "PHM, greyscale float16", "PG": "PGX" };
+var PAM_KEYS = { "WIDTH": "Width", "HEIGHT": "Height", "DEPTH": "Samples per pixel", "MAXVAL": "Maximum sample value",
+    "TUPLTYPE": "Tuple type", "ENDHDR": "End of header" };
+var HDR_LIMIT = 65536;
+
+function pnmSpace(c) { return c === 32 || c === 9 || c === 10 || c === 13 || c === 11 || c === 12; }
+
+// Tokenizes the header of one image at o. Returns { tokens: [[name, off, len, comment]], end, raster, bad }.
+function pnmParse(o) {
+    var size = File.size(), n = Math.min(size - o, HDR_LIMIT), t = File.bytes(o, n), p = 0, toks = [], r = {}, m, a,
+        line, sp, key, val, depth = 1, w = 0, h = 0, max = 0, sign, kind;
+    function tok(name, len, comment) { toks.push([name, o + p, len, comment]); p += len; }
+    function skip(comments) {
+        var s = p;
+        while (p < n && (pnmSpace(t.charCodeAt(p)) || (comments && t.charAt(p) === "#"))) {
+            if (t.charAt(p) === "#") {
+                if (p > s) { toks.push(["separator", o + s, p - s]); }
+                s = p;
+                while (p < n && t.charAt(p) !== "\n" && t.charAt(p) !== "\r") p++;
+                toks.push(["comment", o + s, p - s]);
+                s = p;
+            } else p++;
+        }
+        if (p > s) toks.push(["separator", o + s, p - s]);
+    }
+    function number(name, comment) {
+        var s = p;
+        if (p < n && (t.charAt(p) === "+" || t.charAt(p) === "-")) p++;
+        while (p < n && ((t.charAt(p) >= "0" && t.charAt(p) <= "9") || t.charAt(p) === "." || t.charAt(p) === "e" || t.charAt(p) === "E" ||
+            ((t.charAt(p) === "-" || t.charAt(p) === "+") && (t.charAt(p - 1) === "e" || t.charAt(p - 1) === "E")))) p++;
+        if (p === s) return null;
+        toks.push([name, o + s, p - s, comment]);
+        return t.substring(s, p);
+    }
+    m = t.substring(0, 2);
+    r.magic = m;
+    r.tokens = toks;
+    if (PNM_MAGICS[m] && m !== "PG") {
+        tok("magic", 2, PNM_MAGICS[m]);
+        if (m === "P7") {
+            while (p < n) {
+                skip(true);
+                a = p;
+                while (p < n && t.charAt(p) !== "\n") p++;
+                line = t.substring(a, p).replace(/\s+$/, "");
+                sp = line.search(/\s/);
+                key = sp < 0 ? line : line.substring(0, sp);
+                val = sp < 0 ? "" : line.substring(sp).replace(/^\s+/, "");
+                if (key === "WIDTH") w = parseInt(val, 10);
+                if (key === "HEIGHT") h = parseInt(val, 10);
+                if (key === "DEPTH") depth = parseInt(val, 10);
+                if (key === "MAXVAL") max = parseInt(val, 10);
+                toks.push([key ? key.toLowerCase() : "line", o + a, p - a, PAM_KEYS[key] || "Unknown header line"]);
+                if (p < n) { toks.push(["separator", o + p, 1]); p++; }
+                if (key === "ENDHDR") break;
+            }
+            if (p >= n && t.substring(a, a + 6) !== "ENDHDR") { r.bad = true; r.end = o + p; return r; }
+            kind = "binary";
+            r.rasterSize = w * h * depth * (max > 255 ? 2 : 1);
+        } else {
+            skip(true);
+            if (number("width") === null) { r.bad = true; r.end = o + p; return r; }
+            skip(true);
+            if (number("height") === null) { r.bad = true; r.end = o + p; return r; }
+            w = pnmTokValue(toks, "width", o, t);
+            h = pnmTokValue(toks, "height", o, t);
+            if (m.charAt(0) === "P" && "FfHh".indexOf(m.charAt(1)) >= 0) {
+                skip(true);
+                val = number("scale");
+                if (val === null) { r.bad = true; r.end = o + p; return r; }
+                sign = parseFloat(val);
+                toks[toks.length - 1][3] = (sign < 0 ? "Negative: little-endian samples" : "Positive: big-endian samples") +
+                    ", scale " + Math.abs(sign);
+                depth = m === "PF" || m === "PH" ? 3 : 1;
+                kind = "binary";
+                r.rasterSize = w * h * depth * (m === "PF" || m === "Pf" ? 4 : 2);
+            } else {
+                if (m !== "P1" && m !== "P4") {
+                    skip(true);
+                    if (number("maxval") === null) { r.bad = true; r.end = o + p; return r; }
+                    max = pnmTokValue(toks, "maxval", o, t);
+                    toks[toks.length - 1][3] = max > 255 ? "16-bit samples (big endian)" : "8-bit samples";
+                }
+                depth = m === "P3" || m === "P6" ? 3 : 1;
+                kind = m === "P1" || m === "P2" || m === "P3" ? "ascii" : "binary";
+                r.rasterSize = m === "P4" ? Math.ceil(w / 8) * h : w * h * depth * (max > 255 ? 2 : 1);
+            }
+            if (p < n && pnmSpace(t.charCodeAt(p))) {
+                if (t.charAt(p) === "\r" && p + 1 < n && t.charAt(p + 1) === "\n") toks.push(["separator", o + p, 2]), p += 2;
+                else toks.push(["separator", o + p, 1]), p++;
+            }
+        }
+    } else if (m === "PG") {
+        tok("magic", 2, "PGX");
+        skip(false);
+        a = p;
+        while (p < n && !pnmSpace(t.charCodeAt(p))) p++;
+        val = t.substring(a, p);
+        toks.push(["byte_order", o + a, p - a, val === "ML" ? "Big endian (most significant byte first)" :
+            val === "LM" ? "Little endian" : "Unknown"]);
+        skip(false);
+        sign = "+";
+        if (p < n && (t.charAt(p) === "+" || t.charAt(p) === "-")) { sign = t.charAt(p); toks.push(["sign", o + p, 1, sign === "-" ? "Signed samples" : "Unsigned samples"]); p++; skip(false); }
+        if (number("precision", "Bits per sample") === null) { r.bad = true; r.end = o + p; return r; }
+        depth = pnmTokValue(toks, "precision", o, t);
+        skip(false);
+        if (number("width") === null) { r.bad = true; r.end = o + p; return r; }
+        skip(false);
+        if (number("height") === null) { r.bad = true; r.end = o + p; return r; }
+        w = pnmTokValue(toks, "width", o, t);
+        h = pnmTokValue(toks, "height", o, t);
+        if (p < n && pnmSpace(t.charCodeAt(p))) { toks.push(["separator", o + p, 1]); p++; }
+        kind = "binary";
+        r.rasterSize = w * h * (depth <= 8 ? 1 : depth <= 16 ? 2 : 4);
+    } else {
+        // MTV: "width height\n" then RGB bytes.
+        skip(false);
+        if (number("width") === null) { r.bad = true; r.end = o + p; return r; }
+        skip(false);
+        if (number("height") === null) { r.bad = true; r.end = o + p; return r; }
+        w = pnmTokValue(toks, "width", o, t);
+        h = pnmTokValue(toks, "height", o, t);
+        if (p < n && pnmSpace(t.charCodeAt(p))) { toks.push(["separator", o + p, 1]); p++; }
+        kind = "binary";
+        r.rasterSize = w * h * 3;
+    }
+    r.end = o + p;
+    r.kind = kind;
+    return r;
+}
+
+function pnmTokValue(toks, name, o, t) {
+    var i;
+    for (i = toks.length - 1; i >= 0; i--) if (toks[i][0] === name) return parseFloat(t.substring(toks[i][1] - o, toks[i][1] - o + toks[i][2]));
+    return 0;
+}
+
+function pnmHeaderFields(ds) {
+    var r = Format.memo("pnm.header." + ds.offset, function () { return pnmParse(ds.offset); }), out = [], i, tk, f;
+    for (i = 0; i < r.tokens.length; i++) {
+        tk = r.tokens[i];
+        f = imgTextField(tk[0], tk[2], tk[0] === "magic" ? SIGNATURE : tk[0] === "separator" ? NONE : STRING);
+        if (tk[3]) f.comment = tk[3];
+        out.push(f);
+    }
+    return layout(out);
+}
+
+function structs() {
+    return [
+        { id: 0x60070100, name: "pnm_header", fields: pnmHeaderFields,
+            description: "Text header: each field is one token (magic, number, comment or whitespace separator)." },
+        { id: 0x60070101, name: "pnm_raster", description: "Binary samples (row by row; PFM rows bottom to top)." },
+        { id: 0x60070102, name: "pnm_ascii_raster", description: "ASCII samples separated by whitespace." }
+    ];
+}
+
+function scan() {
+    var size = File.size(), o = 0, r, images = 0, n;
+    if (size < 3) return false;
+    while (o < size && images < 1024 && Structs.count() < 250000) {
+        r = Format.memo("pnm.header." + o, function () { return pnmParse(o); });
+        if (r.bad || r.end <= o) {
+            if (!images) return false;
+            imgRaw(o, size - o);
+            return true;
+        }
+        Structs.add("pnm_header", o, r.end - o);
+        images++;
+        o = r.end;
+        if (r.kind === "ascii") {
+            if (o < size) Structs.add("pnm_ascii_raster", o, size - o, RAW);
+            return true;
+        }
+        if (!(r.rasterSize >= 0) || r.rasterSize > size) {
+            // Negative, non-numeric or oversized dimensions: the rest is shown as the raster.
+            if (o < size) Structs.add("pnm_raster", o, size - o, RAW);
+            return true;
+        }
+        n = Math.min(r.rasterSize, size - o);
+        if (n > 0) Structs.add("pnm_raster", o, n, RAW);
+        o += n;
+        n = o;
+        while (o < size && pnmSpace(File.u8(o))) o++;
+        if (o > n) Structs.raw(n, o - n);
+        if (o < size && (o + 3 > size || File.u8(o) !== 0x50 || r.magic === "PG" || !PNM_MAGICS[File.bytes(o, 2)])) {
+            Structs.raw(o, size - o);
+            return true;
+        }
+    }
+    return true;
+}

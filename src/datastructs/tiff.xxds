@@ -1,0 +1,22 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// TIFF and BigTIFF (TIFF 6.0, BigTIFF, Exif 2.32, DNG): header, every image file directory of the main
+// chain and of SubIFDs, Exif, GPS and Interoperability directories, out-of-line values decoded by type,
+// strips/tiles and JPEG thumbnails. The directory walk lives in _tiff_ifd.xxds (shared with jpeg/png).
+
+include("_image_common");
+include("_tiff_ifd");
+
+function fileTypes() { return ["TIFF"]; }
+
+function tiffBases() { return [{ base: 0, limit: File.size() }]; }
+
+function structs() { return tiffStructs(); }
+
+function scan() {
+    var w = tiffWalkOf(0);
+    if (!w) return false;
+    tiffScanWalk(w);
+    return Structs.count() > 0;
+}

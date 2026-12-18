@@ -1,0 +1,379 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// JPEG (ITU T.81 / ISO 10918-1) with JFIF, JFXX, Exif (TIFF directories through _tiff_ifd.xxds), XMP,
+// ICC_PROFILE, MPF, Adobe APP14, Photoshop APP13 and comments. Every marker segment is listed: frame headers
+// (SOF0..SOF15) with their component tables, quantization and Huffman tables, scan headers, restart
+// intervals, DNL, then the entropy-coded data split at RSTn markers. Images that follow the EOI marker
+// (MPO, Exif-less JPEG stacks) are walked as further images; other trailing bytes are raw data. A segment
+// that runs past the end of the file ends the walk; the rest is raw data.
+//
+// Ids 0x60010026..0x60010031 are those of the retired schema engine; new structures use 0x60010200 up.
+
+include("_image_common");
+include("_tiff_ifd");
+
+function fileTypes() { return ["JPEG"]; }
+
+var JPEG_MAX_SEGMENTS = 100000;
+var JPEG_MAX_IMAGES = 64;
+
+var JPEG_MARKERS = { 0x01: "TEM (temporary)", 0xC0: "SOF0 (baseline DCT)", 0xC1: "SOF1 (extended sequential DCT, Huffman)",
+    0xC2: "SOF2 (progressive DCT, Huffman)", 0xC3: "SOF3 (lossless, Huffman)", 0xC4: "DHT (define Huffman tables)",
+    0xC5: "SOF5 (differential sequential DCT, Huffman)", 0xC6: "SOF6 (differential progressive DCT, Huffman)",
+    0xC7: "SOF7 (differential lossless, Huffman)", 0xC8: "JPG (reserved for JPEG extensions)",
+    0xC9: "SOF9 (extended sequential DCT, arithmetic)", 0xCA: "SOF10 (progressive DCT, arithmetic)",
+    0xCB: "SOF11 (lossless, arithmetic)", 0xCC: "DAC (define arithmetic coding conditioning)",
+    0xCD: "SOF13 (differential sequential DCT, arithmetic)", 0xCE: "SOF14 (differential progressive DCT, arithmetic)",
+    0xCF: "SOF15 (differential lossless, arithmetic)", 0xD8: "SOI (start of image)", 0xD9: "EOI (end of image)",
+    0xDA: "SOS (start of scan)", 0xDB: "DQT (define quantization tables)", 0xDC: "DNL (define number of lines)",
+    0xDD: "DRI (define restart interval)", 0xDE: "DHP (define hierarchical progression)",
+    0xDF: "EXP (expand reference components)", 0xF7: "SOF55 (JPEG-LS)", 0xF8: "LSE (JPEG-LS extension)",
+    0xFE: "COM (comment)" };
+
+function jpegMarkerName(m) {
+    if (JPEG_MARKERS[m]) return JPEG_MARKERS[m];
+    if (m >= 0xD0 && m <= 0xD7) return "RST" + (m - 0xD0) + " (restart)";
+    if (m >= 0xE0 && m <= 0xEF) return "APP" + (m - 0xE0) + " (application segment)";
+    if (m >= 0xF0 && m <= 0xFD) return "JPG" + (m - 0xF0) + " (reserved)";
+    if (m >= 0x02 && m <= 0xBF) return "RES (reserved)";
+    return "Unknown marker";
+}
+
+function jpegMarkerComment(v) { return v >>> 8 === 0xFF ? jpegMarkerName(v & 255) : "Not a marker"; }
+
+// ------------------------------------------------------------- walk
+
+// Segments of every image: { offset, marker, length (-1 for standalone), end, app } and data spans.
+function jpegWalk() {
+    return Format.memo("jpeg.walk", function () {
+        var size = File.size(), at = 0, segs = [], images = 0, w = { segments: segs, end: 0, truncated: false }, m, n, end, app;
+        while (images < JPEG_MAX_IMAGES && at + 2 <= size && File.u16(at, true) === 0xFFD8) {
+            images++;
+            segs.push({ offset: at, marker: 0xD8, length: -1, end: at + 2, image: images });
+            at += 2;
+            for (;;) {
+                if (segs.length >= JPEG_MAX_SEGMENTS || at + 2 > size) { w.truncated = true; break; }
+                if (File.u8(at) !== 0xFF) { w.truncated = true; w.garbage = at; break; }
+                m = File.u8(at + 1);
+                if (m === 0xFF) { segs.push({ offset: at, marker: 0xFF, length: -1, end: at + 1, fill: true }); at += 1; continue; }
+                if (m === 0x01 || (m >= 0xD0 && m <= 0xD9)) {
+                    segs.push({ offset: at, marker: m, length: -1, end: at + 2 });
+                    at += 2;
+                    if (m === 0xD9) break;
+                    continue;
+                }
+                if (m === 0 || at + 4 > size) { w.truncated = true; break; }
+                n = File.u16(at + 2, true);
+                end = at + 2 + n;
+                if (n < 2 || end > size) { segs.push({ offset: at, marker: m, length: n, end: size, cut: true }); w.truncated = true; at = size; break; }
+                app = null;
+                if (m >= 0xE0 && m <= 0xEF) app = jpegAppId(at + 4, n - 2);
+                segs.push({ offset: at, marker: m, length: n, end: end, app: app });
+                at = end;
+                if (m === 0xDA) {
+                    var e = jpegEntropy(at, size);
+                    segs.push({ entropy: true, offset: at, end: e.end, rst: e.rst });
+                    at = e.end;
+                }
+            }
+            if (w.truncated) break;
+        }
+        w.end = at;
+        return w;
+    });
+}
+
+// Application segment identifier: the NUL-terminated (or fixed) text at the start of the data.
+function jpegAppId(o, n) {
+    var z = File.cstrSize(o, Math.min(n, 32));
+    if (z > 1) return File.bytes(o, z - 1);
+    if (n >= 5 && File.bytes(o, 5) === "Adobe") return "Adobe";
+    if (n >= 5 && File.bytes(o, 5) === "Ducky") return "Ducky";
+    return "";
+}
+
+// Entropy-coded data from o to the next marker that is not a stuffed 00 or RSTn; RSTn offsets collected.
+function jpegEntropy(o, size) {
+    var at = o, p, b, rst = [];
+    while (at < size) {
+        p = File.find(at, size - at, "\xFF");
+        if (p < 0 || p + 1 >= size) return { end: size, rst: rst };
+        b = File.u8(p + 1);
+        if (b === 0) { at = p + 2; continue; }
+        if (b >= 0xD0 && b <= 0xD7) {
+            if (rst.length < 200000) rst.push(p);
+            at = p + 2;
+            continue;
+        }
+        if (b === 0xFF) { at = p + 1; continue; }
+        return { end: p, rst: rst };
+    }
+    return { end: size, rst: rst };
+}
+
+function jpegSegAt(offset) {
+    return Format.memo("jpeg.byoffset", function () {
+        var s = jpegWalk().segments, m = {}, i;
+        for (i = 0; i < s.length; i++) if (!s[i].entropy) m[s[i].offset] = s[i];
+        return m;
+    })[offset];
+}
+
+// ------------------------------------------------------------- comments
+
+function jpegFrameComment(v, ds) {
+    var m = File.u8(ds.offset + 1);
+    return jpegMarkerName(m);
+}
+
+function jpegSampling(v) { return "H" + (v >>> 4) + " x V" + (v & 15); }
+
+function jpegComponentId(v) {
+    return { 1: "Y (JFIF)", 2: "Cb (JFIF)", 3: "Cr (JFIF)", 4: "I or K", 5: "Q", 82: "R", 71: "G", 66: "B" }[v];
+}
+
+function jpegTableSel(v) { return "DC table " + (v >>> 4) + ", AC table " + (v & 15); }
+
+function jpegPqTq(v) { return (v >>> 4 ? "16-bit" : "8-bit") + " precision, table " + (v & 15); }
+
+function jpegTcTh(v) { return (v >>> 4 ? "AC" : "DC") + " table " + (v & 15) + ((v >>> 4) > 1 ? " (invalid class)" : ""); }
+
+function jpegAhAl(v) { return "Ah " + (v >>> 4) + ", Al " + (v & 15); }
+
+function jpegDensityUnits(v) { return { 0: "No units (aspect ratio)", 1: "Dots per inch", 2: "Dots per cm" }[v]; }
+
+function jpegAdobeTransform(v) { return { 0: "Unknown (RGB or CMYK)", 1: "YCbCr", 2: "YCCK" }[v]; }
+
+function jpegPrecision(v, ds) {
+    var m = File.u8(ds.offset - 3);
+    return v === 8 || v === 12 || v === 16 || (m === 0xC3 || m === 0xF7) ? v + " bits per sample" : "Unusual precision";
+}
+
+// ------------------------------------------------------------- variable layouts
+
+function jpegHuffmanFields(ds) {
+    var out = [ imgDesc(u8("table_class_and_identifier", FLAGS, jpegTcTh), "Tc (0 DC, 1 AC) and Th (0..3)") ], i, n = 0;
+    if (!File.valid(ds.offset, 17)) return [];
+    for (i = 1; i <= 16; i++) {
+        out.push(u8("codes_of_length_" + i, COUNT));
+        n += File.u8(ds.offset + i);
+    }
+    if (n > 0 && 17 + n <= ds.totalSize) out.push(imgDesc(imgHexField("symbol_values", n), n + " symbols in order of increasing code length"));
+    return layout(out);
+}
+
+function jpegQuantFields(ds) {
+    var b = File.u8(ds.offset), f;
+    if (b >>> 4) {
+        if (ds.totalSize !== 129) return [];
+        f = field("quantization_values", "uint16[64]", 128);
+    } else {
+        if (ds.totalSize !== 65) return [];
+        f = bytes("quantization_values", 64);
+    }
+    f.description = "64 quantization step sizes in zig-zag order";
+    return layout([ imgDesc(u8("precision_and_identifier", FLAGS, jpegPqTq), "Pq (0 8-bit, 1 16-bit) and Tq (0..3)"), f ]);
+}
+
+function jpegCommentFields(ds) {
+    return layout([ u16("marker", ID, jpegMarkerComment), u16("segment_length", SIZE),
+        imgDesc(imgTextField("comment", ds.totalSize - 4), "Comment text") ]);
+}
+
+function jpegAppFields(ds) {
+    var s = jpegSegAt(ds.offset), out = [ u16("marker", ID, jpegMarkerComment), u16("segment_length", SIZE) ], id, z;
+    if (!s) return layout(out);
+    id = s.app || "";
+    z = File.cstrSize(ds.offset + 4, Math.min(ds.totalSize - 4, 32));
+    if (id === "Adobe" && ds.totalSize >= 16) {
+        out.push(chars("identifier", 5, SIGNATURE), u16("version"), u16("flags0", FLAGS), u16("flags1", FLAGS),
+            u8("color_transform", ID, jpegAdobeTransform));
+    } else if (id === "ICC_PROFILE" && ds.totalSize >= 18) {
+        out.push(chars("identifier", 12, SIGNATURE), u8("chunk_number"), u8("chunk_count", COUNT));
+    } else if (id === "JFXX" && ds.totalSize >= 10) {
+        out.push(chars("identifier", 5, SIGNATURE), u8("extension_code", ID, imgEnum({ 0x10: "Thumbnail coded using JPEG",
+            0x11: "Thumbnail stored using 1 byte/pixel (palette)", 0x13: "Thumbnail stored using 3 bytes/pixel (RGB)" })));
+    } else if (id === "Exif" && ds.totalSize >= 10) {
+        out.push(chars("identifier", 6, SIGNATURE));
+    } else if (id === "MPF" && ds.totalSize >= 8) {
+        out.push(chars("identifier", 4, SIGNATURE));
+    } else if (id === "http://ns.adobe.com/xap/1.0/" && z > 0) {
+        out.push(chars("identifier", z, SIGNATURE));
+        if (ds.totalSize > 4 + z) out.push(imgDesc(imgTextField("xmp_packet", ds.totalSize - 4 - z), "XMP metadata (XML, UTF-8)"));
+    } else if (z > 1) {
+        out.push(chars("identifier", z, SIGNATURE));
+    }
+    return layout(out);
+}
+
+// ------------------------------------------------------------- catalog
+
+function structs() {
+    var mk = imgDesc(u16("marker", ID, jpegMarkerComment), "0xFF followed by the marker code");
+    var len = imgDesc(u16("segment_length", SIZE), "Length of the segment including these two bytes, not the marker");
+    return [
+        { id: 0x60010026, name: "JPEG_MARKER", endian: BE, fields: [ mk ], description: "A standalone marker: SOI, EOI, RSTn or TEM." },
+        { id: 0x60010027, name: "JPEG_SEGMENT_HEADER", endian: BE, fields: [ mk, len ], description: "Marker and length of a marker segment." },
+        { id: 0x60010028, name: "JPEG_FRAME_HEADER", endian: BE, description: "Start of frame: coding process, precision, size and component count.",
+            fields: [ u16("marker", ID, jpegMarkerComment), u16("frame_header_length", SIZE),
+                u8("sample_precision", NONE, jpegPrecision), u16("number_of_lines", NONE, function (v) { return v === 0 ? "Defined later by a DNL marker" : undefined; }),
+                u16("samples_per_line"), u8("number_of_components", COUNT) ] },
+        { id: 0x60010029, name: "JPEG_FRAME_COMPONENT", endian: BE, description: "A component of the frame: id, sampling factors, quantization table.",
+            fields: [ u8("component_identifier", ID, jpegComponentId), u8("sampling_factors", FLAGS, jpegSampling),
+                u8("quantization_table_selector", ID) ] },
+        { id: 0x6001002A, name: "JPEG_SCAN_HEADER", endian: BE, description: "Start of scan: the components that this scan codes.",
+            fields: [ u16("marker", ID, jpegMarkerComment), u16("scan_header_length", SIZE), u8("number_of_components", COUNT) ] },
+        { id: 0x6001002B, name: "JPEG_SCAN_COMPONENT", endian: BE, description: "A scan component and its entropy coding tables.",
+            fields: [ u8("component_selector", ID, jpegComponentId), u8("entropy_coding_table_selectors", FLAGS, jpegTableSel) ] },
+        { id: 0x6001002C, name: "JPEG_SCAN_PARAMETERS", endian: BE, description: "Spectral selection and successive approximation of the scan.",
+            fields: [ u8("spectral_selection_start"), u8("spectral_selection_end"), u8("successive_approximation", FLAGS, jpegAhAl) ] },
+        { id: 0x6001002D, name: "JPEG_RESTART_INTERVAL", endian: BE, description: "Number of MCUs between RSTn markers.",
+            fields: [ mk, len, u16("restart_interval", COUNT, function (v) { return v === 0 ? "Restart markers disabled" : v + " MCUs"; }) ] },
+        { id: 0x6001002E, name: "JPEG_JFIF_APP0", endian: BE, description: "JFIF APP0 segment: version, density and thumbnail size.",
+            fields: [ mk, len, chars("identifier", 5, SIGNATURE), u8("version_major"), u8("version_minor"),
+                u8("density_units", ID, jpegDensityUnits), u16("x_density"), u16("y_density"), u8("x_thumbnail"), u8("y_thumbnail") ] },
+        { id: 0x6001002F, name: "JPEG_QUANTIZATION_TABLE8", endian: BE, fields: jpegQuantFields, description: "An 8-bit quantization table." },
+        { id: 0x60010030, name: "JPEG_QUANTIZATION_TABLE16", endian: BE, fields: jpegQuantFields, description: "A 16-bit quantization table." },
+        { id: 0x60010031, name: "JPEG_HUFFMAN_TABLE_HEADER", endian: BE, fields: jpegHuffmanFields,
+            description: "A Huffman table: class and id, code counts per length, symbol values." },
+        { id: 0x60010200, name: "JPEG_APP_SEGMENT", endian: BE, fields: jpegAppFields,
+            description: "Header of an application segment (APPn): its identifier and fixed fields." },
+        { id: 0x60010201, name: "JPEG_COMMENT", endian: BE, fields: jpegCommentFields, description: "A COM segment: free text." },
+        { id: 0x60010202, name: "JPEG_NUMBER_OF_LINES", endian: BE, description: "DNL: the number of lines, given after the first scan.",
+            fields: [ mk, len, u16("number_of_lines") ] },
+        { id: 0x60010203, name: "JPEG_ENTROPY_CODED_DATA", description: "Entropy-coded data of a scan (between markers)." },
+        { id: 0x60010204, name: "JPEG_SEGMENT_DATA", description: "Data of a marker segment without a decoded layout." },
+        { id: 0x60010205, name: "JPEG_ICC_PROFILE_DATA", description: "A piece of the embedded ICC profile (APP2 ICC_PROFILE)." },
+        { id: 0x60010206, name: "JPEG_THUMBNAIL_DATA", description: "Thumbnail pixels or JPEG stream of a JFIF/JFXX segment." },
+        { id: 0x60010207, name: "JPEG_FILL_BYTE", description: "A 0xFF fill byte before a marker." },
+        { id: 0x60010208, name: "JPEG_TRAILING_DATA", description: "Bytes after the last EOI marker that are not another JPEG image." },
+        { id: 0x60010209, name: "JPEG_TRUNCATED_SEGMENT", description: "The part of a marker segment present when it runs past the end of the file." },
+        { id: 0x6001020A, name: "JPEG_ARITHMETIC_CONDITIONING", endian: BE, description: "One DAC entry: table class and id, conditioning value.",
+            fields: [ u8("table_class_and_identifier", FLAGS, jpegTcTh), u8("conditioning_value") ] }
+    ].concat(tiffStructs());
+}
+
+// Exif APP1 ("Exif\0\0" then TIFF) and MPF APP2 ("MPF\0" then TIFF-like index).
+function tiffBases() {
+    var s = jpegWalk().segments, out = [], i;
+    for (i = 0; i < s.length && out.length < 64; i++) {
+        if (s[i].marker === 0xE1 && s[i].app === "Exif" && s[i].length >= 16) out.push({ base: s[i].offset + 10, limit: s[i].end });
+        if (s[i].marker === 0xE2 && s[i].app === "MPF" && s[i].length >= 14) out.push({ base: s[i].offset + 8, limit: s[i].end });
+    }
+    return out;
+}
+
+// ------------------------------------------------------------- scan
+
+function jpegScanSegment(s) {
+    var m = s.marker, o = s.offset, n = s.length, end = s.end, p, k, c, w, id;
+    if (s.cut) {
+        Structs.add("JPEG_SEGMENT_HEADER", o, Math.min(4, File.size() - o));
+        if (end > o + 4) Structs.add("JPEG_TRUNCATED_SEGMENT", o + 4, end - o - 4, RAW);
+        return;
+    }
+    if (m >= 0xC0 && m <= 0xCF && m !== 0xC4 && m !== 0xC8 && m !== 0xCC || m === 0xF7) {
+        c = n >= 8 ? File.u8(o + 9) : 0;
+        if (n === 8 + 3 * c && c > 0) {
+            Structs.add("JPEG_FRAME_HEADER", o, 10);
+            Structs.table("JPEG_FRAME_COMPONENT", o + 10, 3, c);
+            return;
+        }
+    } else if (m === 0xDA) {
+        c = n >= 6 ? File.u8(o + 4) : 0;
+        if (n === 6 + 2 * c && c > 0) {
+            Structs.add("JPEG_SCAN_HEADER", o, 5);
+            Structs.table("JPEG_SCAN_COMPONENT", o + 5, 2, c);
+            Structs.add("JPEG_SCAN_PARAMETERS", o + 5 + 2 * c, 3);
+            return;
+        }
+    } else if (m === 0xDD && n === 4) {
+        Structs.add("JPEG_RESTART_INTERVAL", o, 6);
+        return;
+    } else if (m === 0xDC && n === 4) {
+        Structs.add("JPEG_NUMBER_OF_LINES", o, 6);
+        return;
+    } else if (m === 0xFE) {
+        Structs.add("JPEG_COMMENT", o, n + 2);
+        return;
+    } else if (m === 0xDB || m === 0xC4) {
+        Structs.add("JPEG_SEGMENT_HEADER", o, 4);
+        p = o + 4;
+        while (p < end) {
+            if (m === 0xDB) {
+                k = File.u8(p) >>> 4 ? 129 : 65;
+                if (p + k > end || (File.u8(p) >>> 4) > 1) break;
+                Structs.add(k === 129 ? "JPEG_QUANTIZATION_TABLE16" : "JPEG_QUANTIZATION_TABLE8", p, k);
+            } else {
+                if (p + 17 > end) break;
+                for (k = 17, c = 1; c <= 16; c++) k += File.u8(p + c);
+                if (p + k > end) break;
+                Structs.add("JPEG_HUFFMAN_TABLE_HEADER", p, k);
+            }
+            p += k;
+        }
+        if (p < end) Structs.add("JPEG_SEGMENT_DATA", p, end - p, RAW);
+        return;
+    } else if (m === 0xCC && n >= 2) {
+        Structs.add("JPEG_SEGMENT_HEADER", o, 4);
+        if (n > 2 && (n - 2) % 2 === 0) Structs.table("JPEG_ARITHMETIC_CONDITIONING", o + 4, 2, (n - 2) / 2);
+        else if (n > 2) Structs.add("JPEG_SEGMENT_DATA", o + 4, n - 2, RAW);
+        return;
+    } else if (m === 0xE0 && s.app === "JFIF" && n >= 16) {
+        Structs.add("JPEG_JFIF_APP0", o, 18);
+        if (n > 16) Structs.add("JPEG_THUMBNAIL_DATA", o + 18, n - 16, RAW);
+        return;
+    } else if (m >= 0xE0 && m <= 0xEF) {
+        id = s.app || "";
+        k = jpegAppHeaderSize(s);
+        Structs.add("JPEG_APP_SEGMENT", o, k);
+        if (id === "Exif" || id === "MPF") {
+            w = tiffWalkOf(o + (id === "Exif" ? 10 : 8));
+            if (w) { tiffScanWalk(w); return; }
+        }
+        if (k < n + 2) Structs.add(id === "ICC_PROFILE" ? "JPEG_ICC_PROFILE_DATA" : id === "JFXX" ? "JPEG_THUMBNAIL_DATA" : "JPEG_SEGMENT_DATA",
+            o + k, n + 2 - k, RAW);
+        return;
+    }
+    Structs.add("JPEG_SEGMENT_HEADER", o, 4);
+    if (n > 2) Structs.add("JPEG_SEGMENT_DATA", o + 4, n - 2, RAW);
+}
+
+// Bytes of an APPn segment covered by JPEG_APP_SEGMENT (marker, length, identifier, fixed fields).
+function jpegAppHeaderSize(s) {
+    var n = s.length + 2, id = s.app || "", z;
+    if (id === "Adobe" && n >= 16) return 16;
+    if (id === "ICC_PROFILE" && n >= 18) return 18;
+    if (id === "JFXX" && n >= 10) return 10;
+    if (id === "Exif" && n >= 10) return 10;
+    if (id === "MPF" && n >= 8) return 8;
+    if (id === "http://ns.adobe.com/xap/1.0/") return n;
+    z = File.cstrSize(s.offset + 4, Math.min(s.length - 2, 32));
+    return z > 1 ? 4 + z : 4;
+}
+
+function scan() {
+    var w = jpegWalk(), s = w.segments, i, j, x, start, size = File.size();
+    if (!s.length) return false;
+    for (i = 0; i < s.length && Structs.count() < 250000; i++) {
+        x = s[i];
+        if (x.entropy) {
+            start = x.offset;
+            for (j = 0; j < x.rst.length && Structs.count() < 250000; j++) {
+                if (x.rst[j] > start) Structs.add("JPEG_ENTROPY_CODED_DATA", start, x.rst[j] - start, RAW);
+                Structs.add("JPEG_MARKER", x.rst[j], 2);
+                start = x.rst[j] + 2;
+            }
+            if (x.end > start) Structs.add("JPEG_ENTROPY_CODED_DATA", start, x.end - start, RAW);
+        } else if (x.fill) {
+            Structs.add("JPEG_FILL_BYTE", x.offset, 1, RAW);
+        } else if (x.length < 0) {
+            Structs.add("JPEG_MARKER", x.offset, 2);
+        } else {
+            jpegScanSegment(x);
+        }
+    }
+    if (w.end < size) Structs.add(w.truncated ? "JPEG_TRUNCATED_SEGMENT" : "JPEG_TRAILING_DATA", w.end, size - w.end, RAW);
+    return true;
+}

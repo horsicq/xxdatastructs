@@ -1,0 +1,37 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// Sega Dreamcast PVR texture (PVRT chunk): 16-byte header (data size, pixel format, texture layout, size)
+// and the texture data. Id 0x600B0039 is the schema engine's; new ones 0x600B0120 up.
+
+include("_image_common");
+
+function fileTypes() { return ["SEGA_PVR2"]; }
+
+var PVR2_PIXEL = { 0: "ARGB1555", 1: "RGB565", 2: "ARGB4444", 3: "YUV422", 4: "Bump map", 5: "4 bpp palette index",
+    6: "8 bpp palette index" };
+var PVR2_LAYOUT = { 1: "Square, twiddled", 2: "Square, twiddled, mipmaps", 3: "VQ", 4: "VQ, mipmaps",
+    5: "4-bit palettized, twiddled", 6: "4-bit palettized, twiddled, mipmaps", 7: "8-bit palettized, twiddled",
+    8: "8-bit palettized, twiddled, mipmaps", 9: "Rectangle", 10: "Rectangle, mipmaps", 11: "Rectangle, stride",
+    13: "Rectangle, twiddled", 16: "Small VQ", 17: "Small VQ, mipmaps", 18: "Square, twiddled, mipmaps (alt)" };
+
+function structs() {
+    return [
+        { id: 0x600B0039, name: "pvr2_header", description: "PVRT chunk header: data size, pixel format, layout and size.",
+            fields: [ chars("magic", 4, SIGNATURE), imgDesc(u32("data_size", SIZE), "Bytes after this field (8 header bytes + texture)"),
+                u8("pixel_format", ID, imgEnum(PVR2_PIXEL)), u8("data_format", ID, imgEnum(PVR2_LAYOUT)),
+                u16("reserved", RESERVED), u16("width"), u16("height") ] },
+        { id: 0x600B0120, name: "pvr2_texture_data", description: "Texture data in the layout given by data_format." }
+    ];
+}
+
+function scan() {
+    var size = File.size(), n, end;
+    if (size < 16) return false;
+    Structs.add("pvr2_header", 0, 16);
+    n = File.u32(4);
+    end = Math.min(size, 8 + n);
+    if (end > 16) Structs.add("pvr2_texture_data", 16, end - 16, RAW);
+    if (end < size && end >= 16) Structs.raw(end, size - end);
+    return true;
+}

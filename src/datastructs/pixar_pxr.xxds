@@ -1,0 +1,24 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// Pixar Image Computer pictures (.pxr): magic 80 E8 00 00, a 512-byte header (u16 little
+// endian height at 416, width at 418, channel/depth codes at 424/426), pixels at 1024.
+
+function fileTypes() { return ["PIXAR_PXR"]; }
+
+function structs() {
+    return [
+        { id: 1, name: "PXR_HEADER", description: "Picture header (fields at their known offsets).", fields: [
+            u32("magic", SIGNATURE), at(416, u16("height")), at(418, u16("width")),
+            at(424, u16("channel_code", NONE, { 14: "RGB", 8: "single channel" })), at(426, u16("depth_code", NONE, { 2: "8 bits" })) ] },
+        { id: 2, name: "PIXELS", description: "Dumped (uncompressed) pixel data." }
+    ];
+}
+
+function scan() {
+    var n = File.size();
+    if (n < 512) return false;
+    Structs.add("PXR_HEADER", 0, 512);
+    if (n > 1024) Structs.add("PIXELS", 1024, n - 1024);
+    return true;
+}

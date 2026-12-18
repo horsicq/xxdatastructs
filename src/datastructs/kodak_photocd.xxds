@@ -1,0 +1,33 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// Kodak Photo CD image packs (.pcd): "PCD_IPI" at 0x800 (image pack information), the
+// orientation byte at 0xE02, Base/16 (192 x 128) at 0x2000, Base/4 (384 x 256) at 0xB800 and
+// Base (768 x 512) at 0x30000, each PhotoYCC 4:2:0 (two Y rows, a C1 and a C2 half row);
+// 4Base / 16Base residuals follow.
+
+function fileTypes() { return ["KODAK_PHOTOCD"]; }
+
+function structs() {
+    return [
+        { id: 1, name: "IPI_HEADER", description: "Image pack information.", fields: [ chars("signature", 7, SIGNATURE), u8("version") ] },
+        { id: 2, name: "IMAGE_ATTRIBUTES", description: "Image attributes (orientation in the low 2 bits).", fields: [
+            u8("attributes", FLAGS, { 0: "landscape", 1: "rotated 90 degrees counter-clockwise", 2: "rotated 180 degrees", 3: "rotated 90 degrees clockwise" }) ] },
+        { id: 3, name: "BASE_16", description: "Base/16 image, 192 x 128 PhotoYCC 4:2:0." },
+        { id: 4, name: "BASE_4", description: "Base/4 image, 384 x 256 PhotoYCC 4:2:0." },
+        { id: 5, name: "BASE", description: "Base image, 768 x 512 PhotoYCC 4:2:0." },
+        { id: 6, name: "HIGH_RESOLUTION_DATA", description: "4Base / 16Base Huffman-coded residuals." }
+    ];
+}
+
+function scan() {
+    var n = File.size(), end = 0x30000 + 768 * 512 * 3 / 2;
+    if (n < 0x808) return false;
+    Structs.add("IPI_HEADER", 0x800, 8);
+    if (n > 0xE02) Structs.add("IMAGE_ATTRIBUTES", 0xE02, 1);
+    if (File.valid(0x2000, 192 * 128 * 3 / 2)) Structs.add("BASE_16", 0x2000, 192 * 128 * 3 / 2);
+    if (File.valid(0xB800, 384 * 256 * 3 / 2)) Structs.add("BASE_4", 0xB800, 384 * 256 * 3 / 2);
+    if (File.valid(0x30000, 768 * 512 * 3 / 2)) Structs.add("BASE", 0x30000, 768 * 512 * 3 / 2);
+    if (n > end) Structs.add("HIGH_RESOLUTION_DATA", end, n - end);
+    return true;
+}

@@ -1,0 +1,41 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// PIL / LabEye IM images: text header lines "Key: value" ("Image type:", "Image size (x*y):",
+// "Name:", "Lut:", ...) ended by 0x1A, padded to 512 bytes (or more); an optional 768-byte
+// palette ("Lut") follows the header; then the pixel data.
+
+function fileTypes() { return ["PIL_IM"]; }
+
+function structs() {
+    return [
+        { id: 1, name: "TEXT_HEADER", description: "Header lines up to the 0x1A terminator." },
+        { id: 2, name: "HEADER_LINE", description: "One header line.", fields: function (ds) {
+            return layout([ chars("line", ds.entrySize, STRING) ]); } },
+        { id: 3, name: "PADDING", description: "Header padding." },
+        { id: 4, name: "PALETTE", description: "768-byte palette: 256 red, 256 green, 256 blue values." },
+        { id: 5, name: "PIXELS", description: "Image data." }
+    ];
+}
+
+function scan() {
+    var n = File.size(), lim = Math.min(n, 65536), end = File.find(0, lim, [0x1A]), at = 0, nl, hdr, lut;
+    if (end < 0) return false;
+    hdr = Math.ceil((end + 1) / 512) * 512;
+    if (hdr > n) hdr = end + 1;
+    Structs.add("TEXT_HEADER", 0, end + 1);
+    while (at < end) {
+        nl = File.find(at, end - at, [0x0A]);
+        if (nl < 0) nl = end;
+        if (nl > at) Structs.add("HEADER_LINE", at, nl - at, ENTRY);
+        at = nl + 1;
+    }
+    if (hdr > end + 1) Structs.add("PADDING", end + 1, hdr - end - 1);
+    lut = File.find(0, end, [0x4C, 0x75, 0x74, 0x3A]) >= 0;
+    if (lut && File.valid(hdr, 768)) {
+        Structs.add("PALETTE", hdr, 768);
+        hdr += 768;
+    }
+    if (n > hdr) Structs.add("PIXELS", hdr, n - hdr);
+    return true;
+}

@@ -1,0 +1,44 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// Skin files of the MSKN family: a fixed signature ('KSLZ', '_MCT\0KSLZ' or 'KSMSSTL') followed by one zlib
+// stream that holds the skin (named entries: strings, 32-bit BGRA bitmaps, other objects). Only the wrapper
+// is visible without inflating: the signature, the zlib header (CMF/FLG) and the compressed stream, whose
+// last 4 bytes are the Adler-32 of the inflated data.
+
+include("_image_common");
+
+function fileTypes() { return ["MSKN1", "MSKN2", "MSKN3"]; }
+
+function msknSigSize() {
+    var size = File.size();
+    if (size >= 9 && File.bytes(0, 9) === "_MCT\0KSLZ") return 9;
+    if (size >= 7 && File.bytes(0, 7) === "KSMSSTL") return 7;
+    if (size >= 4 && File.bytes(0, 4) === "KSLZ") return 4;
+    return 0;
+}
+
+function structs() {
+    return [
+        { id: 0x60060230, name: "mskn_signature", description: "Wrapper signature of the skin file.",
+            fields: function (ds) { var f = bytes("signature", ds.totalSize, SIGNATURE); f.display = imgQuoted; return layout([ f ]); } },
+        { id: 0x60060231, name: "mskn_zlib_header", endian: BE, description: "zlib (RFC 1950) header of the compressed skin.",
+            fields: [ u8("cmf", FLAGS, function (v) { return "Method " + (v & 15) + ((v & 15) === 8 ? " (deflate)" : "") +
+                    ", window " + (1 << ((v >>> 4) + 8)) + " bytes"; }),
+                u8("flg", FLAGS, function (v, ds) { return "Level " + ["fastest", "fast", "default", "maximum"][v >>> 6] +
+                    (v & 0x20 ? ", preset dictionary" : "") + ((File.u8(ds.offset) * 256 + v) % 31 ? ", bad check bits" : ""); }) ] },
+        { id: 0x60060232, name: "mskn_deflate_data", description: "Deflate stream with the skin entries." },
+        { id: 0x60060233, name: "mskn_adler32", endian: BE, description: "Adler-32 of the inflated skin (if the stream ends the file).",
+            fields: [ u32("adler32", NONE) ] }
+    ];
+}
+
+function scan() {
+    var size = File.size(), n = msknSigSize();
+    if (!n || size < n + 6) return false;
+    Structs.add("mskn_signature", 0, n);
+    Structs.add("mskn_zlib_header", n, 2);
+    Structs.add("mskn_deflate_data", n + 2, size - n - 6, RAW);
+    Structs.add("mskn_adler32", size - 4, 4);
+    return true;
+}

@@ -1,0 +1,69 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// Multi-Picture Object files (CIPA DC-007): JPEG images one after another.  The first image's
+// APP2 "MPF\0" segment holds a TIFF-style header (byte order, 42, IFD offset) whose MP index IFD
+// has tag 0xB001 (number of images) and 0xB002 (MP entries: 16 bytes each, u32 attributes,
+// u32 size, u32 offset from the MPF header (0 for the first image), u16 x 2 dependent images).
+
+function fileTypes() { return ["CIPA_MPO"]; }
+
+function structs() {
+    return [
+        { id: 1, name: "APP2_MPF", endian: BE, description: "APP2 segment with the MP extension.", fields: [
+            u16("marker", SIGNATURE), u16("length", SIZE), chars("identifier", 4, SIGNATURE) ] },
+        { id: 2, name: "MPF_TIFF_HEADER_BE", endian: BE, description: "Byte order mark, 42 and the first IFD offset.", fields: [
+            chars("byte_order", 2, ID), u16("magic"), u32("ifd_offset", OFFSET) ] },
+        { id: 3, name: "MP_ENTRY_BE", endian: BE, description: "One image of the MP index.", fields: [
+            u32("attributes", FLAGS, function (v) { return { 0x030000: "baseline primary", 0x010001: "large thumbnail", 0x010002: "large thumbnail (full HD)",
+                0x020001: "multi-frame panorama", 0x020002: "multi-frame disparity", 0x020003: "multi-frame multi-angle" }[v & 0xFFFFFF]; }),
+            u32("size", SIZE), u32("offset", OFFSET), u16("dependent_1"), u16("dependent_2") ] },
+        { id: 5, name: "MPF_TIFF_HEADER_LE", endian: LE, description: "Byte order mark, 42 and the first IFD offset.", fields: [
+            chars("byte_order", 2, ID), u16("magic"), u32("ifd_offset", OFFSET) ] },
+        { id: 6, name: "MP_ENTRY_LE", endian: LE, description: "One image of the MP index.", fields: [
+            u32("attributes", FLAGS, function (v) { return { 0x030000: "baseline primary", 0x010001: "large thumbnail", 0x010002: "large thumbnail (full HD)",
+                0x020001: "multi-frame panorama", 0x020002: "multi-frame disparity", 0x020003: "multi-frame multi-angle" }[v & 0xFFFFFF]; }),
+            u32("size", SIZE), u32("offset", OFFSET), u16("dependent_1"), u16("dependent_2") ] },
+        { id: 4, name: "IMAGE", description: "One JPEG image of the file." }
+    ];
+}
+
+function rd(o, sz, be) { return sz === 2 ? File.u16(o, be) : File.u32(o, be); }
+
+function scan() {
+    var n = File.size(), at = 2, m, len, base, be, ifd, cnt, i, tag, count, val, images = [], k;
+    if (n < 4 || File.u16(0, true) !== 0xFFD8) return false;
+    while (at + 4 <= n) {
+        m = File.u16(at, true);
+        if ((m & 0xFF00) !== 0xFF00 || m === 0xFFDA) break;
+        len = File.u16(at + 2, true);
+        if (len < 2 || !File.valid(at + 2, len)) break;
+        if (m === 0xFFE2 && len >= 16 && File.bytes(at + 4, 4) === "MPF\0") {
+            base = at + 8;
+            be = File.bytes(base, 2) === "MM";
+            Structs.add("APP2_MPF", at, 8);
+            Structs.add(be ? "MPF_TIFF_HEADER_BE" : "MPF_TIFF_HEADER_LE", base, 8);
+            ifd = base + File.u32(base + 4, be);
+            if (!File.valid(ifd, 2)) break;
+            cnt = File.u16(ifd, be);
+            for (i = 0; i < cnt && i < 64; i++) {
+                if (!File.valid(ifd + 2 + 12 * i, 12)) break;
+                tag = File.u16(ifd + 2 + 12 * i, be);
+                count = File.u32(ifd + 6 + 12 * i, be);
+                val = File.u32(ifd + 10 + 12 * i, be);
+                if (tag === 0xB002 && count % 16 === 0 && count <= 16 * 64 && File.valid(base + val, count)) {
+                    Structs.table(be ? "MP_ENTRY_BE" : "MP_ENTRY_LE", base + val, 16, count / 16, ENTRY);
+                    for (k = 0; k < count / 16; k++)
+                        images.push([File.u32(base + val + 16 * k + 8, be), File.u32(base + val + 16 * k + 4, be)]);
+                }
+            }
+            break;
+        }
+        at += 2 + len;
+    }
+    for (k = 0; k < images.length; k++) {
+        var off = images[k][0] ? base + images[k][0] : 0;
+        if (images[k][1] && File.valid(off, images[k][1])) Structs.add("IMAGE", off, images[k][1], ENTRY);
+    }
+    return true;
+}

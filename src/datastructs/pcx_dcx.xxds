@@ -1,0 +1,33 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// DCX multi-page PCX (little endian): u32 0x3ADE68B1, up to 1023 u32 page offsets ended by 0,
+// then the pages, each a PCX file.
+
+function fileTypes() { return ["PCX_DCX"]; }
+
+function structs() {
+    return [
+        { id: 1, name: "DCX_MAGIC", description: "DCX signature.", fields: [ u32("magic", SIGNATURE) ] },
+        { id: 2, name: "PAGE_OFFSET", description: "Offset of one PCX page (0 ends the list).", fields: [ u32("offset", OFFSET) ] },
+        { id: 3, name: "PCX_PAGE", description: "One page: a complete PCX image." }
+    ];
+}
+
+function scan() {
+    var n = File.size(), offs = [], i, off, end, j;
+    if (n < 8 || File.u32(0) !== 0x3ADE68B1) return false;
+    Structs.add("DCX_MAGIC", 0, 4);
+    for (i = 0; i < 1023 && File.valid(4 + 4 * i, 4); i++) {
+        off = File.u32(4 + 4 * i);
+        if (!off) break;
+        offs.push(off);
+    }
+    Structs.table("PAGE_OFFSET", 4, 4, Math.min(offs.length + 1, 1023), ENTRY);
+    for (i = 0; i < offs.length; i++) {
+        end = n;
+        for (j = 0; j < offs.length; j++) if (offs[j] > offs[i] && offs[j] < end) end = offs[j];
+        if (offs[i] < n) Structs.add("PCX_PAGE", offs[i], end - offs[i]);
+    }
+    return true;
+}

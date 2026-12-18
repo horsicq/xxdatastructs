@@ -1,0 +1,158 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// DirectDraw Surface (.dds): 'DDS ' + DDS_HEADER (124 bytes with the DDS_PIXELFORMAT), the optional
+// DDS_HEADER_DXT10 when the FourCC is 'DX10', then the surfaces: for each array element / cube face the
+// main image and its mipmaps. Surface sizes are computed from the format (block compressed or bits per
+// pixel); when they do not fit the file the data is shown as one block.
+// Ids 0x60060004/5 are those of the schema engine; new ones 0x60060200 up.
+
+include("_image_common");
+
+function fileTypes() { return ["DDS"]; }
+
+var DDS_FLAGS = [[0x1, "DDSD_CAPS"], [0x2, "DDSD_HEIGHT"], [0x4, "DDSD_WIDTH"], [0x8, "DDSD_PITCH"],
+    [0x1000, "DDSD_PIXELFORMAT"], [0x20000, "DDSD_MIPMAPCOUNT"], [0x80000, "DDSD_LINEARSIZE"], [0x800000, "DDSD_DEPTH"]];
+var DDS_PF_FLAGS = [[0x1, "DDPF_ALPHAPIXELS"], [0x2, "DDPF_ALPHA"], [0x4, "DDPF_FOURCC"], [0x40, "DDPF_RGB"],
+    [0x200, "DDPF_YUV"], [0x20000, "DDPF_LUMINANCE"], [0x80000, "DDPF_BUMPDUDV"]];
+var DDS_CAPS = [[0x8, "DDSCAPS_COMPLEX"], [0x1000, "DDSCAPS_TEXTURE"], [0x400000, "DDSCAPS_MIPMAP"]];
+var DDS_CAPS2 = [[0x200, "CUBEMAP"], [0x400, "+X"], [0x800, "-X"], [0x1000, "+Y"], [0x2000, "-Y"], [0x4000, "+Z"],
+    [0x8000, "-Z"], [0x200000, "VOLUME"]];
+var DXGI_FORMATS = { 0: "UNKNOWN", 1: "R32G32B32A32_TYPELESS", 2: "R32G32B32A32_FLOAT", 3: "R32G32B32A32_UINT",
+    4: "R32G32B32A32_SINT", 5: "R32G32B32_TYPELESS", 6: "R32G32B32_FLOAT", 7: "R32G32B32_UINT", 8: "R32G32B32_SINT",
+    9: "R16G16B16A16_TYPELESS", 10: "R16G16B16A16_FLOAT", 11: "R16G16B16A16_UNORM", 12: "R16G16B16A16_UINT",
+    13: "R16G16B16A16_SNORM", 14: "R16G16B16A16_SINT", 15: "R32G32_TYPELESS", 16: "R32G32_FLOAT", 17: "R32G32_UINT",
+    18: "R32G32_SINT", 24: "R10G10B10A2_TYPELESS", 25: "R10G10B10A2_UNORM", 26: "R10G10B10A2_UINT", 27: "R11G11B10_FLOAT",
+    28: "R8G8B8A8_TYPELESS", 29: "R8G8B8A8_UNORM", 30: "R8G8B8A8_UNORM_SRGB", 31: "R8G8B8A8_UINT", 32: "R8G8B8A8_SNORM",
+    33: "R8G8B8A8_SINT", 34: "R16G16_TYPELESS", 35: "R16G16_FLOAT", 36: "R16G16_UNORM", 37: "R16G16_UINT",
+    38: "R16G16_SNORM", 39: "R16G16_SINT", 40: "R32_TYPELESS", 41: "D32_FLOAT", 42: "R32_FLOAT", 43: "R32_UINT",
+    44: "R32_SINT", 48: "R8G8_TYPELESS", 49: "R8G8_UNORM", 50: "R8G8_UINT", 51: "R8G8_SNORM", 52: "R8G8_SINT",
+    53: "R16_TYPELESS", 54: "R16_FLOAT", 56: "R16_UNORM", 57: "R16_UINT", 58: "R16_SNORM", 59: "R16_SINT",
+    60: "R8_TYPELESS", 61: "R8_UNORM", 62: "R8_UINT", 63: "R8_SNORM", 64: "R8_SINT", 65: "A8_UNORM",
+    67: "R9G9B9E5_SHAREDEXP", 70: "BC1_TYPELESS", 71: "BC1_UNORM", 72: "BC1_UNORM_SRGB", 73: "BC2_TYPELESS",
+    74: "BC2_UNORM", 75: "BC2_UNORM_SRGB", 76: "BC3_TYPELESS", 77: "BC3_UNORM", 78: "BC3_UNORM_SRGB", 79: "BC4_TYPELESS",
+    80: "BC4_UNORM", 81: "BC4_SNORM", 82: "BC5_TYPELESS", 83: "BC5_UNORM", 84: "BC5_SNORM", 85: "B5G6R5_UNORM",
+    86: "B5G5R5A1_UNORM", 87: "B8G8R8A8_UNORM", 88: "B8G8R8X8_UNORM", 90: "B8G8R8A8_TYPELESS", 91: "B8G8R8A8_UNORM_SRGB",
+    92: "B8G8R8X8_TYPELESS", 93: "B8G8R8X8_UNORM_SRGB", 94: "BC6H_TYPELESS", 95: "BC6H_UF16", 96: "BC6H_SF16",
+    97: "BC7_TYPELESS", 98: "BC7_UNORM", 99: "BC7_UNORM_SRGB", 115: "B4G4R4A4_UNORM" };
+var DDS_DIMENSION = { 0: "Unknown", 1: "Buffer", 2: "Texture1D", 3: "Texture2D", 4: "Texture3D" };
+var DDS_FOURCC_NAMES = { "DXT1": "BC1", "DXT2": "BC2 premultiplied", "DXT3": "BC2", "DXT4": "BC3 premultiplied",
+    "DXT5": "BC3", "ATI1": "BC4", "BC4U": "BC4 unsigned", "BC4S": "BC4 signed", "ATI2": "BC5 (3Dc)", "BC5U": "BC5 unsigned",
+    "BC5S": "BC5 signed", "DX10": "DDS_HEADER_DXT10 follows", "RGBG": "R8G8_B8G8", "GRGB": "G8R8_G8B8", "UYVY": "UYVY",
+    "YUY2": "YUY2" };
+var DDS_D3DFMT = { 36: "A16B16G16R16", 110: "Q16W16V16U16", 111: "R16F", 112: "G16R16F", 113: "A16B16G16R16F",
+    114: "R32F", 115: "G32R32F", 116: "A32B32G32R32F", 117: "CxV8U8" };
+
+function ddsFourcc(v) {
+    var s = "", i, c;
+    if (DDS_D3DFMT[v]) return "D3DFMT_" + DDS_D3DFMT[v];
+    for (i = 0; i < 4; i++) {
+        c = (v >>> (i * 8)) & 0xFF;
+        if (c < 32 || c > 126) return v ? "Numeric D3DFMT " + v : "None";
+        s += String.fromCharCode(c);
+    }
+    return "'" + s + "'" + (DDS_FOURCC_NAMES[s] ? " = " + DDS_FOURCC_NAMES[s] : "");
+}
+
+function structs() {
+    return [
+        { id: 0x60060004, name: "dds_header", description: "'DDS ' and DDS_HEADER with the embedded DDS_PIXELFORMAT.",
+            fields: [ chars("magic", 4, SIGNATURE), imgDesc(u32("size", SIZE), "Must be 124"),
+                u32("flags", FLAGS, imgFlagsComment(DDS_FLAGS, 8)), u32("height"), u32("width"),
+                imgDesc(u32("pitch_or_linear_size", SIZE), "Row pitch (uncompressed) or size of the top level (compressed)"),
+                imgDesc(u32("depth"), "Volume depth when DDSD_DEPTH"), u32("mipmap_count", COUNT),
+                field("reserved1", "uint32[11]", 44, RESERVED), imgDesc(u32("pixel_format_size", SIZE), "Must be 32"),
+                u32("pixel_format_flags", FLAGS, imgFlagsComment(DDS_PF_FLAGS, 8)), u32("fourcc", ID, ddsFourcc),
+                u32("rgb_bit_count"), u32("red_mask", FLAGS), u32("green_mask", FLAGS), u32("blue_mask", FLAGS),
+                u32("alpha_mask", FLAGS), u32("caps", FLAGS, imgFlagsComment(DDS_CAPS, 8)),
+                u32("caps2", FLAGS, imgFlagsComment(DDS_CAPS2, 8)), u32("caps3", FLAGS), u32("caps4", FLAGS),
+                u32("reserved2", RESERVED) ] },
+        { id: 0x60060005, name: "dds_dx10", description: "DDS_HEADER_DXT10: DXGI format, dimension, array size.",
+            fields: [ u32("dxgi_format", ID, function (v) { return DXGI_FORMATS[v] ? "DXGI_FORMAT_" + DXGI_FORMATS[v] : "Unknown (" + v + ")"; }),
+                u32("resource_dimension", ID, imgEnum(DDS_DIMENSION)),
+                u32("misc_flag", FLAGS, imgFlagsComment([[0x4, "TEXTURECUBE"]], 8)), u32("array_size", COUNT),
+                u32("misc_flags2", FLAGS, function (v) { return imgEnum({ 0: "Alpha unknown", 1: "Straight alpha",
+                    2: "Premultiplied alpha", 3: "Opaque", 4: "Custom alpha" })(v & 7); }) ] },
+        { id: 0x60060200, name: "dds_surface", description: "One mipmap level of one array element, cube face or volume." },
+        { id: 0x60060201, name: "dds_data", description: "Surface data (sizes could not be derived from the header)." }
+    ];
+}
+
+// Bytes per 4x4 block for block-compressed formats, or -bits per pixel for others; 0 = unknown.
+function ddsUnit() {
+    var pf = File.u32(80), fcc = File.u32(84), dx = fcc === 0x30315844, d, s, i;
+    if (dx && File.size() >= 148) {
+        d = File.u32(128);
+        if ((d >= 70 && d <= 72) || (d >= 79 && d <= 81)) return 8;
+        if ((d >= 73 && d <= 78) || (d >= 82 && d <= 84) || (d >= 94 && d <= 99)) return 16;
+        if (d >= 1 && d <= 4) return -128;
+        if (d >= 5 && d <= 8) return -96;
+        if (d >= 9 && d <= 18) return -64;
+        if (d >= 24 && d <= 47) return -32;
+        if ((d >= 48 && d <= 59) || (d >= 85 && d <= 86) || d === 115) return -16;
+        if (d >= 60 && d <= 65) return -8;
+        if (d >= 87 && d <= 93) return -32;
+        return 0;
+    }
+    if (pf & 4) {
+        s = "";
+        for (i = 0; i < 4; i++) s += String.fromCharCode((fcc >>> (i * 8)) & 0xFF);
+        if (s === "DXT1" || s === "ATI1" || s === "BC4U" || s === "BC4S") return 8;
+        if (s === "DXT2" || s === "DXT3" || s === "DXT4" || s === "DXT5" || s === "ATI2" || s === "BC5U" || s === "BC5S") return 16;
+        if (fcc === 36 || fcc === 110 || fcc === 115) return -64;
+        if (fcc === 113) return -64;
+        if (fcc === 116) return -128;
+        if (fcc === 111) return -16;
+        if (fcc === 112 || fcc === 114) return -32;
+        return 0;
+    }
+    return File.u32(88) ? -File.u32(88) : 0;
+}
+
+function ddsLevelSize(unit, w, h, d) {
+    if (unit > 0) return Math.max(1, Math.ceil(w / 4)) * Math.max(1, Math.ceil(h / 4)) * unit * d;
+    return Math.ceil(w * -unit / 8) * h * d;
+}
+
+function scan() {
+    var size = File.size(), at = 128, unit, h, w, depth, mips, faces, arr, caps2, total = 0, sizes = [], f, m, lw, lh, ld, n;
+    if (size < 128) return false;
+    Structs.add("dds_header", 0, 128);
+    if (File.u32(84) === 0x30315844 && size >= 148) {
+        Structs.add("dds_dx10", 128, 20);
+        at = 148;
+    }
+    unit = ddsUnit();
+    h = File.u32(12);
+    w = File.u32(16);
+    depth = (File.u32(8) & 0x800000) && File.u32(24) ? File.u32(24) : 1;
+    mips = File.u32(28) || 1;
+    caps2 = File.u32(112);
+    faces = 1;
+    if (caps2 & 0x200) {
+        faces = 0;
+        for (f = 0x400; f <= 0x8000; f <<= 1) if (caps2 & f) faces++;
+    }
+    arr = at === 148 ? Math.max(1, File.u32(140)) * ((File.u32(136) & 4) ? 6 : 1) : faces;
+    if (unit && w && h && mips <= 32 && arr * mips <= 65536 && w <= 1 << 20 && h <= 1 << 20) {
+        for (f = 0; f < arr && total <= size; f++) {
+            lw = w; lh = h; ld = depth;
+            for (m = 0; m < mips && total <= size; m++) {
+                n = ddsLevelSize(unit, lw, lh, ld);
+                sizes.push(n);
+                total += n;
+                lw = Math.max(1, lw >> 1); lh = Math.max(1, lh >> 1); ld = Math.max(1, ld >> 1);
+            }
+        }
+    }
+    if (sizes.length && at + total <= size) {
+        for (f = 0; f < sizes.length && Structs.count() < 250000; f++) {
+            Structs.add("dds_surface", at, sizes[f], RAW);
+            at += sizes[f];
+        }
+        if (at < size) Structs.raw(at, size - at);
+    } else if (at < size) {
+        Structs.add("dds_data", at, size - at, RAW);
+    }
+    return true;
+}

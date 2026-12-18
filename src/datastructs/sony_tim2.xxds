@@ -1,0 +1,60 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// Sony PlayStation 2 TIM2 (.tm2): 16-byte file header, then per picture a 48-byte picture header (sizes,
+// CLUT and image types, size, GS register values), optional user data up to header_size, the image data
+// and the CLUT. Ids 0x600B003C/D are those of the schema engine; new ones 0x600B0110 up.
+
+include("_image_common");
+
+function fileTypes() { return ["SONY_TIM2"]; }
+
+var TIM2_IMAGE_TYPES = { 0: "No image", 1: "16 bpp (RGBA 5551)", 2: "24 bpp (RGB)", 3: "32 bpp (RGBA)",
+    4: "4 bpp indexed (IDTEX4)", 5: "8 bpp indexed (IDTEX8)" };
+
+function tim2ClutType(v) {
+    var t = { 0: "No CLUT", 1: "16-bit entries (RGBA 5551)", 2: "24-bit entries (RGB)", 3: "32-bit entries (RGBA)" }[v & 0x3F];
+    return (t || "Unknown entry type " + (v & 0x3F)) + (v & 0x80 ? ", CSM2 (linear) order" : ", CSM1 order") + (v & 0x40 ? ", compound CLUT" : "");
+}
+
+function structs() {
+    return [
+        { id: 0x600B003C, name: "tim2_header", description: "TIM2 file header: magic, version, alignment and picture count.",
+            fields: [ chars("magic", 4, SIGNATURE), u8("version"),
+                u8("format", ID, imgEnum({ 0: "Pictures aligned to 16 bytes", 1: "Pictures aligned to 128 bytes" })),
+                u16("picture_count", COUNT), bytes("reserved", 8, RESERVED) ] },
+        { id: 0x600B003D, name: "tim2_picture", description: "Picture header: sizes, colour formats, dimensions and GS registers.",
+            fields: [ u32("total_size", SIZE), u32("clut_size", SIZE), u32("image_size", SIZE),
+                imgDesc(u16("header_size", SIZE), "Picture header size including mipmap header and user data"),
+                u16("clut_colors", COUNT), u8("picture_format"), u8("mipmap_count", COUNT),
+                u8("clut_type", ID, tim2ClutType), u8("image_type", ID, imgEnum(TIM2_IMAGE_TYPES)), u16("width"), u16("height"),
+                u64("gs_tex0", FLAGS), u64("gs_tex1", FLAGS), u32("gs_regs", FLAGS), u32("gs_tex_clut", FLAGS) ] },
+        { id: 0x600B0110, name: "tim2_user_data", description: "Mipmap header and user data between the 48-byte header and the image." },
+        { id: 0x600B0111, name: "tim2_image_data", description: "Pixels of the picture (and its mipmaps)." },
+        { id: 0x600B0112, name: "tim2_clut_data", description: "The colour lookup table of the picture." }
+    ];
+}
+
+function scan() {
+    var size = File.size(), n, i, at, total, clut, image, hs;
+    if (size < 16) return false;
+    Structs.add("tim2_header", 0, 16);
+    n = File.u16(6);
+    at = File.u8(5) === 1 ? 128 : 16;
+    if (at > 16 && at <= size) Structs.raw(16, at - 16);
+    for (i = 0; i < n && at + 48 <= size && Structs.count() < 250000; i++) {
+        total = File.u32(at);
+        clut = File.u32(at + 4);
+        image = File.u32(at + 8);
+        hs = File.u16(at + 12);
+        Structs.add("tim2_picture", at, 48);
+        if (total < 48 || hs < 48 || at + total > size || hs + image + clut > total) { imgRaw(at + 48, size - at - 48); return true; }
+        if (hs > 48) Structs.add("tim2_user_data", at + 48, hs - 48, RAW);
+        if (image) Structs.add("tim2_image_data", at + hs, image, RAW);
+        if (clut) Structs.add("tim2_clut_data", at + hs + image, clut, RAW);
+        if (hs + image + clut < total) Structs.raw(at + hs + image + clut, total - hs - image - clut);
+        at += total;
+    }
+    if (at < size) Structs.raw(at, size - at);
+    return true;
+}

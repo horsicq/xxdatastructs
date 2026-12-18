@@ -1,0 +1,87 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// Windows icon (.ico) and cursor (.cur): ICONDIR, the ICONDIRENTRY / cursor directory entries, then every
+// image: a PNG stream (signature and IHDR shown) or a DIB (header, masks, colour table through _dib.xxds)
+// followed by its XOR (colour) and AND (transparency) bitmaps. Image data outside the file is skipped.
+
+include("_image_common");
+include("_dib");
+
+function fileTypes() { return ["ICO"]; }
+
+function icoIsCursor() { return File.valid(2, 2) && File.u16(2) === 2; }
+
+function icoDim(v) { return v === 0 ? "256 pixels (or more; see the image)" : v + " pixels"; }
+
+function structs() {
+    return [
+        { id: 0x60010021, name: "ICONDIR", description: "Directory header: resource type and image count.",
+            fields: [ u16("idReserved", RESERVED), u16("idType", ID, imgEnum({ 1: "Icon (.ico)", 2: "Cursor (.cur)" })),
+                u16("idCount", COUNT) ] },
+        { id: 0x60010022, name: "ICONDIRENTRY", description: "Directory entry of an icon image.",
+            fields: [ u8("bWidth", NONE, icoDim), u8("bHeight", NONE, icoDim),
+                u8("bColorCount", COUNT, function (v) { return v === 0 ? "No palette or 256+ colours" : undefined; }),
+                u8("bReserved", RESERVED), u16("wPlanes", COUNT), u16("wBitCount"),
+                u32("dwBytesInRes", SIZE), u32("dwImageOffset", OFFSET) ] },
+        { id: 0x60010023, name: "CURSORDIRENTRY", description: "Directory entry of a cursor image: the planes and bit count hold the hotspot.",
+            fields: [ u8("bWidth", NONE, icoDim), u8("bHeight", NONE, icoDim), u8("bColorCount", COUNT), u8("bReserved", RESERVED),
+                imgDesc(u16("wXHotspot"), "Hotspot x from the left"), imgDesc(u16("wYHotspot"), "Hotspot y from the top"),
+                u32("dwBytesInRes", SIZE), u32("dwImageOffset", OFFSET) ] },
+        { id: 0x60010500, name: "ICO_PNG_SIGNATURE", description: "Signature of a PNG-compressed image (Windows Vista and later).",
+            fields: [ bytes("signature", 8, SIGNATURE) ] },
+        { id: 0x60010501, name: "ICO_PNG_IHDR", endian: BE, description: "Header of the embedded PNG image.",
+            fields: [ u32("length", SIZE), chars("type", 4, ID), u32("width"), u32("height"), u8("bit_depth"),
+                u8("color_type", ID, imgEnum({ 0: "Greyscale", 2: "Truecolour", 3: "Indexed-colour", 4: "Greyscale with alpha", 6: "Truecolour with alpha" })),
+                u8("compression_method", ID), u8("filter_method", ID), u8("interlace_method", ID) ] },
+        { id: 0x60010502, name: "ICO_PNG_DATA", description: "The rest of the embedded PNG stream." },
+        { id: 0x60010503, name: "ICO_XOR_BITMAP", description: "Colour pixels of a DIB image (bottom-up rows)." },
+        { id: 0x60010504, name: "ICO_AND_MASK", description: "1-bpp transparency mask of a DIB image (rows padded to 32 bits)." },
+        { id: 0x60010505, name: "ICO_IMAGE_DATA", description: "Image data that is neither PNG nor a recognized DIB." }
+    ].concat(dibStructs());
+}
+
+function scan() {
+    var size = File.size(), n, i, e, off, len, d, w, h, xor, and, cursor = icoIsCursor(), done = {};
+    if (size < 6) return false;
+    Structs.add("ICONDIR", 0, 6);
+    n = File.u16(4);
+    if (6 + n * 16 > size) n = Math.floor((size - 6) / 16);
+    if (n > 0) Structs.table(cursor ? "CURSORDIRENTRY" : "ICONDIRENTRY", 6, 16, n);
+    for (i = 0; i < n && Structs.count() < 250000; i++) {
+        e = 6 + i * 16;
+        len = File.u32(e + 8);
+        off = File.u32(e + 12);
+        if (!len || off < 6 + n * 16 || off >= size || done[off]) continue;
+        done[off] = true;
+        if (off + len > size) len = size - off;
+        if (len >= 8 && File.bytes(off, 8) === "\x89PNG\r\n\x1a\n") {
+            Structs.add("ICO_PNG_SIGNATURE", off, 8);
+            if (len >= 33 && File.bytes(off + 12, 4) === "IHDR") {
+                Structs.add("ICO_PNG_IHDR", off + 8, 25);
+                if (len > 33) Structs.add("ICO_PNG_DATA", off + 33, len - 33, RAW);
+            } else if (len > 8) {
+                Structs.add("ICO_PNG_DATA", off + 8, len - 8, RAW);
+            }
+            continue;
+        }
+        d = dibScan(off, off + len, 0);
+        if (!d) { Structs.add("ICO_IMAGE_DATA", off, len, RAW); continue; }
+        w = Math.abs(d.width);
+        h = Math.abs(d.height) / 2;
+        xor = Math.floor((w * d.bits + 31) / 32) * 4 * h;
+        and = Math.floor((w + 31) / 32) * 4 * h;
+        if (d.compression === 0 && xor > 0 && d.end + xor <= off + len) {
+            Structs.add("ICO_XOR_BITMAP", d.end, xor, RAW);
+            if (and > 0 && d.end + xor + and <= off + len) {
+                Structs.add("ICO_AND_MASK", d.end + xor, and, RAW);
+                if (d.end + xor + and < off + len) Structs.add("ICO_IMAGE_DATA", d.end + xor + and, off + len - d.end - xor - and, RAW);
+            } else if (d.end + xor < off + len) {
+                Structs.add("ICO_IMAGE_DATA", d.end + xor, off + len - d.end - xor, RAW);
+            }
+        } else if (d.end < off + len) {
+            Structs.add("ICO_IMAGE_DATA", d.end, off + len - d.end, RAW);
+        }
+    }
+    return true;
+}

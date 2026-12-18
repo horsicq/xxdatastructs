@@ -1,0 +1,45 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// Quite OK Image format (QOI 1.0): 14-byte header, the chunk stream, and the 8-byte end marker
+// 00 00 00 00 00 00 00 01. The chunk stream is reported as one block; bytes after the end marker are raw.
+
+include("_image_common");
+
+function fileTypes() { return ["QOI"]; }
+
+function structs() {
+    return [
+        { id: 0x60010024, name: "QOI_HEADER", endian: BE, description: "Magic 'qoif', size, channels and colour space.",
+            fields: [ chars("magic", 4, SIGNATURE), u32("width"), u32("height"),
+                u8("channels", COUNT, imgEnum({ 3: "RGB", 4: "RGBA" })),
+                u8("colorspace", ID, imgEnum({ 0: "sRGB with linear alpha", 1: "All channels linear" })) ] },
+        { id: 0x60010025, name: "QOI_END_MARKER", description: "Seven 0x00 bytes and one 0x01.",
+            fields: [ field("end_marker", "uint8[8]", 8, SIGNATURE, function (v) {
+                return v === "\x00\x00\x00\x00\x00\x00\x00\x01" ? "End marker" : "Damaged end marker"; }) ] },
+        { id: 0x60010600, name: "QOI_CHUNK_DATA", description: "The QOI_OP chunks (RGB, RGBA, INDEX, DIFF, LUMA, RUN) of the image." }
+    ];
+}
+
+// The end marker: the last 00 00 00 00 00 00 00 01 of the file.
+function scan() {
+    var size = File.size(), end = -1, p, from = 14;
+    if (size < 14) return false;
+    Structs.add("QOI_HEADER", 0, 14);
+    if (size >= 22 && File.bytes(size - 8, 8) === "\x00\x00\x00\x00\x00\x00\x00\x01") {
+        end = size - 8;
+    } else {
+        for (;;) {
+            p = File.find(from, size - from, "\x00\x00\x00\x00\x00\x00\x00\x01");
+            if (p < 0) break;
+            end = p;
+            from = p + 1;
+            if (from >= size) break;
+        }
+    }
+    if (end < 14) { if (size > 14) Structs.add("QOI_CHUNK_DATA", 14, size - 14, RAW); return true; }
+    if (end > 14) Structs.add("QOI_CHUNK_DATA", 14, end - 14, RAW);
+    Structs.add("QOI_END_MARKER", end, 8);
+    if (end + 8 < size) Structs.raw(end + 8, size - end - 8);
+    return true;
+}

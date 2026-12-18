@@ -1,0 +1,35 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// FTEX textures (.ftc / .ftu, Independence War 2; little endian): "FTEX", u32 version, u32
+// width, u32 height, u32 mipmap count, u32 format count, format count x {u32 format (0 DXT1,
+// 1 RGB), u32 where}; at where: u32 mip size and the mip data.
+
+function fileTypes() { return ["PILLOW_FTEX"]; }
+
+function structs() {
+    return [
+        { id: 1, name: "FTEX_HEADER", description: "Texture header.", fields: [
+            chars("magic", 4, SIGNATURE), u32("version"), u32("width"), u32("height"), u32("mipmap_count", COUNT), u32("format_count", COUNT) ] },
+        { id: 2, name: "FORMAT_ENTRY", description: "One stored format.", fields: [ u32("format", NONE, { 0: "DXT1", 1: "RGB 24-bit" }), u32("where", OFFSET) ] },
+        { id: 3, name: "MIP_SIZE", description: "Size of the first mip level.", fields: [ u32("mip_size", SIZE) ] },
+        { id: 4, name: "MIP_DATA", description: "Largest mip level." }
+    ];
+}
+
+function scan() {
+    var n = File.size(), count, i, where, size;
+    if (n < 24) return false;
+    Structs.add("FTEX_HEADER", 0, 24);
+    count = File.u32(20);
+    if (count > 16 || !File.valid(24, 8 * count)) return true;
+    Structs.table("FORMAT_ENTRY", 24, 8, count, ENTRY);
+    for (i = 0; i < count; i++) {
+        where = File.u32(28 + 8 * i);
+        if (!File.valid(where, 4)) continue;
+        Structs.add("MIP_SIZE", where, 4);
+        size = File.u32(where);
+        if (size && File.valid(where + 4, size)) Structs.add("MIP_DATA", where + 4, size);
+    }
+    return true;
+}

@@ -1,0 +1,191 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// GIF87a / GIF89a: header, logical screen descriptor, global colour table, then blocks: image descriptors
+// with local colour tables and LZW image data, graphic control, comment, plain text and application
+// extensions (NETSCAPE2.0 / ANIMEXTS1.0 loop count, XMP data), trailer. Image data is one occurrence per
+// image (its sub-blocks together); comment and application sub-blocks are listed one by one. A block that
+// runs past the end of the file ends the walk and the rest is raw data.
+//
+// Ids 0x60010008 and 0x60010017..0x60010020 are those of the retired schema engine; new ones 0x60010300 up.
+
+include("_image_common");
+
+function fileTypes() { return ["GIF"]; }
+
+var GIF_MAX_BLOCKS = 100000;
+
+function gifScreenFlags(v) {
+    return (v & 0x80 ? "Global colour table, " + (2 << (v & 7)) + " entries" : "No global colour table") +
+        ", colour resolution " + (((v >>> 4) & 7) + 1) + " bits" + (v & 8 ? ", sorted" : "");
+}
+
+function gifImageFlags(v) {
+    return (v & 0x80 ? "Local colour table, " + (2 << (v & 7)) + " entries" : "No local colour table") +
+        (v & 0x40 ? ", interlaced" : "") + (v & 0x20 ? ", sorted" : "") + (v & 0x18 ? ", reserved bits " + Util.hex(v & 0x18, 2) : "");
+}
+
+var GIF_DISPOSAL = { 0: "No disposal specified", 1: "Do not dispose", 2: "Restore to background colour", 3: "Restore to previous" };
+
+function gifGraphicFlags(v) {
+    var d = (v >>> 2) & 7;
+    return "Disposal: " + (GIF_DISPOSAL[d] || "reserved " + d) + (v & 2 ? ", user input" : "") + (v & 1 ? ", transparent colour" : "") +
+        (v & 0xE0 ? ", reserved bits " + Util.hex(v & 0xE0, 2) : "");
+}
+
+function gifLabel(v) {
+    return { 0xF9: "Graphic Control Extension", 0xFE: "Comment Extension", 0x01: "Plain Text Extension",
+        0xFF: "Application Extension" }[v] || "Unknown extension";
+}
+
+function gifIntroducer(v) { return { 0x21: "Extension introducer '!'", 0x2C: "Image separator ','", 0x3B: "Trailer ';'" }[v]; }
+
+function gifAspect(v) { return v === 0 ? "No aspect ratio information" : "Pixel aspect ratio " + imgNum((v + 15) / 64); }
+
+function gifDelay(v) { return imgNum(v / 100) + " s"; }
+
+function gifSubTextFields(ds) {
+    return layout([ u8("block_size", SIZE), imgTextField("data", ds.totalSize - 1) ]);
+}
+
+function gifSubDataFields(ds) {
+    return layout([ u8("block_size", SIZE), imgHexField("data", ds.totalSize - 1) ]);
+}
+
+function structs() {
+    var intro = u8("extension_introducer", SIGNATURE, gifIntroducer);
+    return [
+        { id: 0x60010017, name: "GIF_HEADER", description: "Signature GIF and version 87a or 89a.",
+            fields: [ chars("signature", 3, SIGNATURE), field("version", "char[3]", 3, ID, { "87a": "GIF87a", "89a": "GIF89a" }) ] },
+        { id: 0x60010018, name: "GIF_LOGICAL_SCREEN_DESCRIPTOR", description: "Canvas size, global colour table flags, background and aspect.",
+            fields: [ u16("logical_screen_width"), u16("logical_screen_height"), u8("packed_fields", FLAGS, gifScreenFlags),
+                u8("background_color_index"), u8("pixel_aspect_ratio", NONE, gifAspect) ] },
+        { id: 0x60010008, name: "RGB_COLOR", aliases: ["GIF_COLOR_TABLE_ENTRY"], description: "A colour table entry.",
+            fields: [ u8("red"), u8("green"), u8("blue") ] },
+        { id: 0x60010019, name: "GIF_IMAGE_DESCRIPTOR", description: "Position and size of one image and its local colour table flags.",
+            fields: [ u8("image_separator", SIGNATURE, gifIntroducer), u16("image_left_position"), u16("image_top_position"),
+                u16("image_width"), u16("image_height"), u8("packed_fields", FLAGS, gifImageFlags) ] },
+        { id: 0x6001001A, name: "GIF_EXTENSION_HEADER", description: "Introducer and label of an extension; data sub-blocks follow.",
+            fields: [ intro, u8("extension_label", ID, gifLabel) ] },
+        { id: 0x6001001B, name: "GIF_GRAPHIC_CONTROL_EXTENSION", description: "Disposal, delay and transparency of the next image.",
+            fields: [ intro, u8("graphic_control_label", ID, gifLabel), u8("block_size", SIZE),
+                u8("packed_fields", FLAGS, gifGraphicFlags), u16("delay_time", NONE, gifDelay), u8("transparent_color_index"),
+                u8("block_terminator", SIGNATURE) ] },
+        { id: 0x6001001C, name: "GIF_APPLICATION_EXTENSION", description: "Application identifier and authentication code; data sub-blocks follow.",
+            fields: [ intro, u8("application_label", ID, gifLabel), u8("block_size", SIZE), chars("application_identifier", 8, ID),
+                field("application_authentication_code", "char[3]", 3, ID) ] },
+        { id: 0x6001001D, name: "GIF_PLAIN_TEXT_EXTENSION", description: "Text grid placement and colours; the text sub-blocks follow.",
+            fields: [ intro, u8("plain_text_label", ID, gifLabel), u8("block_size", SIZE), u16("text_grid_left_position"),
+                u16("text_grid_top_position"), u16("text_grid_width"), u16("text_grid_height"), u8("character_cell_width"),
+                u8("character_cell_height"), u8("text_foreground_color_index"), u8("text_background_color_index") ] },
+        { id: 0x6001001E, name: "GIF_DATA_SUB_BLOCK_HEADER", description: "A sub-block size byte; 0 terminates a sub-block sequence.",
+            fields: [ u8("block_size", SIZE, function (v) { return v === 0 ? "Block terminator" : undefined; }) ] },
+        { id: 0x6001001F, name: "GIF_LZW_MINIMUM_CODE_SIZE", description: "Initial number of bits of the LZW codes.",
+            fields: [ u8("lzw_minimum_code_size", NONE, function (v) { return v < 2 || v > 8 ? "Invalid (2..8)" : undefined; }) ] },
+        { id: 0x60010020, name: "GIF_TRAILER", description: "End of the GIF data stream.", fields: [ u8("trailer", SIGNATURE, gifIntroducer) ] },
+        { id: 0x60010300, name: "GIF_IMAGE_DATA", description: "LZW-compressed image data: all data sub-blocks of one image, with their size bytes." },
+        { id: 0x60010301, name: "GIF_COMMENT_SUB_BLOCK", fields: gifSubTextFields, description: "A sub-block of comment or plain text." },
+        { id: 0x60010302, name: "GIF_APPLICATION_SUB_BLOCK", fields: gifSubDataFields, description: "A data sub-block of an application extension." },
+        { id: 0x60010303, name: "GIF_NETSCAPE_LOOP", description: "NETSCAPE2.0 / ANIMEXTS1.0 looping sub-block.",
+            fields: [ u8("block_size", SIZE), u8("sub_block_id", ID, imgEnum({ 1: "Loop count", 2: "Buffer size" })),
+                u16("loop_count", COUNT, function (v) { return v === 0 ? "Loop forever" : undefined; }) ] },
+        { id: 0x60010304, name: "GIF_TRUNCATED_DATA", description: "The rest of the file after a block that runs past its end." }
+    ];
+}
+
+// Walks sub-blocks from at; returns { end, ok, blocks: [offsets] (at most max) }.
+function gifSubBlocks(at, max) {
+    var size = File.size(), blocks = [], n;
+    while (at < size) {
+        n = File.u8(at);
+        if (blocks.length < max) blocks.push(at);
+        if (n === 0) return { end: at + 1, ok: true, blocks: blocks };
+        if (at + 1 + n > size) return { end: size, ok: false, blocks: blocks };
+        at += 1 + n;
+    }
+    return { end: size, ok: false, blocks: blocks };
+}
+
+function scan() {
+    var size = File.size(), at = 13, flags, n, k, blocks = 0, sub, i, id, b, bad = -1;
+    if (size < 13) return false;
+    Structs.add("GIF_HEADER", 0, 6);
+    Structs.add("GIF_LOGICAL_SCREEN_DESCRIPTOR", 6, 7);
+    flags = File.u8(10);
+    if (flags & 0x80) {
+        n = 2 << (flags & 7);
+        if (at + 3 * n > size) { imgRaw(at, size - at, "GIF_TRUNCATED_DATA"); return true; }
+        Structs.table("RGB_COLOR", at, 3, n);
+        at += 3 * n;
+    }
+    while (at < size && ++blocks <= GIF_MAX_BLOCKS && Structs.count() < 250000) {
+        k = File.u8(at);
+        if (k === 0x3B) { Structs.add("GIF_TRAILER", at, 1); at++; break; }
+        if (k === 0x2C) {
+            if (at + 11 > size) { bad = at; break; }
+            Structs.add("GIF_IMAGE_DESCRIPTOR", at, 10);
+            flags = File.u8(at + 9);
+            at += 10;
+            if (flags & 0x80) {
+                n = 2 << (flags & 7);
+                if (at + 3 * n > size) { bad = at; break; }
+                Structs.table("RGB_COLOR", at, 3, n);
+                at += 3 * n;
+            }
+            if (at >= size) { bad = at; break; }
+            Structs.add("GIF_LZW_MINIMUM_CODE_SIZE", at, 1);
+            at++;
+            sub = gifSubBlocks(at, 0);
+            if (sub.end > at) Structs.add(sub.ok ? "GIF_IMAGE_DATA" : "GIF_TRUNCATED_DATA", at, sub.end - at, RAW);
+            at = sub.end;
+            if (!sub.ok) break;
+        } else if (k === 0x21) {
+            if (at + 2 > size) { bad = at; break; }
+            id = File.u8(at + 1);
+            if (id === 0xF9 && at + 8 <= size && File.u8(at + 2) === 4) {
+                Structs.add("GIF_GRAPHIC_CONTROL_EXTENSION", at, 8);
+                at += 8;
+                if (File.u8(at - 1) === 0) continue;
+                at -= 1;
+            } else if (id === 0xFF && at + 14 <= size && File.u8(at + 2) === 11) {
+                Structs.add("GIF_APPLICATION_EXTENSION", at, 14);
+                b = File.bytes(at + 3, 11);
+                at += 14;
+                sub = gifSubBlocks(at, 4096);
+                for (i = 0; i < sub.blocks.length; i++) {
+                    n = File.u8(sub.blocks[i]);
+                    if (!n) Structs.add("GIF_DATA_SUB_BLOCK_HEADER", sub.blocks[i], 1);
+                    else if ((b === "NETSCAPE2.0" || b === "ANIMEXTS1.0") && n === 3 && File.u8(sub.blocks[i] + 1) === 1) Structs.add("GIF_NETSCAPE_LOOP", sub.blocks[i], 4);
+                    else if (sub.blocks[i] + 1 + n <= size) Structs.add("GIF_APPLICATION_SUB_BLOCK", sub.blocks[i], 1 + n);
+                }
+                if (!sub.ok) { bad = sub.blocks.length ? sub.blocks[sub.blocks.length - 1] : at; break; }
+                at = sub.end;
+                continue;
+            } else if (id === 0x01 && at + 15 <= size && File.u8(at + 2) === 12) {
+                Structs.add("GIF_PLAIN_TEXT_EXTENSION", at, 15);
+                at += 15;
+            } else {
+                Structs.add("GIF_EXTENSION_HEADER", at, 2);
+                at += 2;
+            }
+            sub = gifSubBlocks(at, 4096);
+            for (i = 0; i < sub.blocks.length; i++) {
+                n = File.u8(sub.blocks[i]);
+                if (!n) Structs.add("GIF_DATA_SUB_BLOCK_HEADER", sub.blocks[i], 1);
+                else if (sub.blocks[i] + 1 + n <= size) Structs.add("GIF_COMMENT_SUB_BLOCK", sub.blocks[i], 1 + n);
+            }
+            if (!sub.ok) { bad = sub.blocks.length ? sub.blocks[sub.blocks.length - 1] : at; break; }
+            at = sub.end;
+        } else {
+            bad = at;
+            break;
+        }
+    }
+    if (bad >= 0) {
+        if (bad > at) at = bad;
+        imgRaw(at, size - at, "GIF_TRUNCATED_DATA");
+        return true;
+    }
+    if (at < size) Structs.raw(at, size - at);
+    return true;
+}

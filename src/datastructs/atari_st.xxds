@@ -1,0 +1,172 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// Atari ST picture formats (all big endian). The screen is 32000 bytes of interleaved
+// bitplanes: low resolution 320 x 200 x 4 planes, medium 640 x 200 x 2, high 640 x 400 x 1.
+//
+//   NEOchrome (.neo)      128-byte header (flag, resolution, 16 palette words, file name,
+//                         colour animation, picture position and size), then the screen
+//   Degas / Degas Elite   resolution word (bit 15: PackBits compressed), 16 palette words,
+//   (.pi1-3, .pc1-3)      the screen, then Degas Elite's 32-byte colour animation block
+//   Crack Art (.ca1-3)    "CA", compressed flag, resolution, 16/4/0 palette words, then for
+//                         compressed files escape byte, delta byte, u16 offset and the data
+//   Spectrum 512 (.spu)   the screen (line 0 is empty) and 199 x 48 palette words
+//   Spectrum 512 (.spc)   "SP", u16 reserved, u32 bitmap length, u32 palette length, data
+//   Doodle (.doo)         the 640 x 400 monochrome screen only
+//   Tiny Stuff (.tny)     resolution byte (3..5: with a 4-byte colour animation block),
+//                         16 palette words, u16 control byte count, u16 data word count,
+//                         control bytes, data words
+
+function fileTypes() { return ["ATARI_NEOCHROME", "ATARI_DEGAS", "ATARI_CRACKART", "ATARI_SPECTRUM512", "ATARI_DOODLE", "ATARI_TINY"]; }
+
+var ST_RES = { 0: "low resolution 320 x 200, 16 colours", 1: "medium resolution 640 x 200, 4 colours", 2: "high resolution 640 x 400, monochrome" };
+
+function stPaletteFields(n) {
+    var out = [], i;
+    for (i = 0; i < n; i++) out.push(u16("palette_" + i, NONE, stColour));
+    return out;
+}
+
+function stColour(value) {
+    var r = (value >> 8) & 15, g = (value >> 4) & 15, b = value & 15;
+    return "R" + r + " G" + g + " B" + b;
+}
+
+function neoFields() {
+    return [ u16("flag"), u16("resolution", NONE, ST_RES) ].concat(stPaletteFields(16)).concat([
+        chars("file_name", 12), u16("colour_animation_limits", FLAGS), u16("colour_animation_speed", FLAGS),
+        u16("colour_steps", COUNT), u16("x_offset"), u16("y_offset"), u16("width"), u16("height"),
+        bytes("reserved", 66, RESERVED) ]);
+}
+
+function degasFields() {
+    return [ u16("resolution", FLAGS, function (v) {
+        var t = ST_RES[v & 0x7FFF];
+        return t === undefined ? undefined : t + ((v & 0x8000) ? ", PackBits compressed" : ", uncompressed");
+    }) ].concat(stPaletteFields(16));
+}
+
+function degasEliteFields() {
+    var out = [], i;
+    for (i = 0; i < 4; i++) out.push(u16("left_colour_" + i));
+    for (i = 0; i < 4; i++) out.push(u16("right_colour_" + i));
+    for (i = 0; i < 4; i++) out.push(u16("direction_" + i, NONE, { 0: "left", 1: "off", 2: "right" }));
+    for (i = 0; i < 4; i++) out.push(u16("delay_" + i, COUNT));
+    return out;
+}
+
+function caFields(ds) {
+    var res, n;
+    if (!File.valid(ds.offset, 4)) return undefined;
+    res = File.u8(ds.offset + 3);
+    n = res === 0 ? 16 : res === 1 ? 4 : 0;
+    return layout([ chars("magic", 2, SIGNATURE), u8("compressed", NONE, { 0: "no", 1: "yes" }), u8("resolution", NONE, ST_RES) ]
+        .concat(stPaletteFields(n)));
+}
+
+function caCompFields() {
+    return [ u8("escape_byte", ID), u8("delta_byte", ID), u16("offset", SIZE, function (v) { return "column step " + v; }) ];
+}
+
+function spcFields() {
+    return [ chars("magic", 2, SIGNATURE), u16("reserved", RESERVED), u32("bitmap_length", SIZE), u32("palette_length", SIZE) ];
+}
+
+function tinyFields(ds) {
+    var fields, r;
+    if (!File.valid(ds.offset, 1)) return undefined;
+    r = File.u8(ds.offset);
+    fields = [ u8("resolution", NONE, function (v) {
+        var t = ST_RES[v > 2 ? v - 3 : v];
+        return t === undefined ? undefined : t + (v > 2 ? ", with colour animation" : "");
+    }) ];
+    if (r > 2) fields = fields.concat([ u8("animation_limits", FLAGS), u8("animation_direction_speed", FLAGS), u16("animation_duration", COUNT) ]);
+    fields = fields.concat(stPaletteFields(16)).concat([ u16("control_bytes", SIZE), u16("data_words", COUNT) ]);
+    return layout(fields);
+}
+
+function structs() {
+    return [
+        { id: 1, name: "NEOCHROME_HEADER", endian: BE, description: "NEOchrome picture header.", fields: neoFields() },
+        { id: 2, name: "DEGAS_HEADER", endian: BE, description: "Degas resolution word and palette.", fields: degasFields() },
+        { id: 3, name: "DEGAS_ELITE_ANIMATION", endian: BE, description: "Degas Elite colour cycling ranges.", fields: degasEliteFields() },
+        { id: 4, name: "CRACKART_HEADER", endian: BE, description: "Crack Art header and palette.", fields: caFields },
+        { id: 5, name: "CRACKART_COMPRESSION", endian: BE, description: "Crack Art packer parameters.", fields: caCompFields() },
+        { id: 6, name: "SPECTRUM512_HEADER", endian: BE, description: "Compressed Spectrum 512 (.spc) header.", fields: spcFields() },
+        { id: 7, name: "TINY_HEADER", endian: BE, description: "Tiny Stuff header, palette and stream sizes.", fields: tinyFields },
+        { id: 8, name: "SCREEN", description: "Interleaved bitplane screen memory." },
+        { id: 9, name: "COMPRESSED_SCREEN", description: "Compressed screen data." },
+        { id: 10, name: "SPECTRUM512_PALETTES", endian: BE, description: "Spectrum 512 palettes: 48 colour words per scan line (lines 1..199)." },
+        { id: 11, name: "TINY_CONTROL", description: "Tiny Stuff control bytes." },
+        { id: 12, name: "TINY_DATA", description: "Tiny Stuff data words." }
+    ];
+}
+
+function stRest(at, n, name) {
+    if (n - at > 0) Structs.add(name, at, n - at);
+}
+
+function scan() {
+    var t = Format.typeName(), n = File.size(), w, res, len, at, b, p, c, d;
+    if (t === "ATARI_NEOCHROME") {
+        if (n < 128) return false;
+        Structs.add("NEOCHROME_HEADER", 0, 128);
+        Structs.add("SCREEN", 128, Math.min(32000, n - 128));
+    } else if (t === "ATARI_DEGAS") {
+        if (n < 34) return false;
+        Structs.add("DEGAS_HEADER", 0, 34);
+        w = File.u16(0, true);
+        if (w & 0x8000) {
+            len = n - 34 >= 32 ? n - 34 - 32 : n - 34;
+            Structs.add("COMPRESSED_SCREEN", 34, len);
+            if (n - 34 - len === 32) Structs.add("DEGAS_ELITE_ANIMATION", 34 + len, 32);
+        } else {
+            Structs.add("SCREEN", 34, Math.min(32000, n - 34));
+            if (n >= 34 + 32000 + 32) Structs.add("DEGAS_ELITE_ANIMATION", 34 + 32000, 32);
+        }
+    } else if (t === "ATARI_CRACKART") {
+        if (n < 4) return false;
+        res = File.u8(3);
+        at = 4 + 2 * (res === 0 ? 16 : res === 1 ? 4 : 0);
+        if (at > n) return false;
+        Structs.add("CRACKART_HEADER", 0, at);
+        if (File.u8(2)) {
+            if (at + 4 > n) return false;
+            Structs.add("CRACKART_COMPRESSION", at, 4);
+            stRest(at + 4, n, "COMPRESSED_SCREEN");
+        } else {
+            Structs.add("SCREEN", at, Math.min(32000, n - at));
+        }
+    } else if (t === "ATARI_SPECTRUM512") {
+        if (n >= 12 && File.u8(0) === 0x53 && File.u8(1) === 0x50) {
+            Structs.add("SPECTRUM512_HEADER", 0, 12);
+            b = File.u32(4, true);
+            p = File.u32(8, true);
+            if (12 + b > n) return true;
+            Structs.add("COMPRESSED_SCREEN", 12, b);
+            if (12 + b + p <= n && p > 0) Structs.add("SPECTRUM512_PALETTES", 12 + b, p);
+        } else {
+            if (n < 32000) return false;
+            Structs.add("SCREEN", 0, 32000);
+            stRest(32000, Math.min(n, 51104), "SPECTRUM512_PALETTES");
+        }
+    } else if (t === "ATARI_DOODLE") {
+        Structs.add("SCREEN", 0, Math.min(32000, n));
+    } else if (t === "ATARI_TINY") {
+        if (n < 37) return false;
+        at = File.u8(0) > 2 ? 5 : 1;
+        if (at + 36 > n) return false;
+        Structs.add("TINY_HEADER", 0, at + 36);
+        c = File.u16(at + 32, true);
+        d = File.u16(at + 34, true);
+        at += 36;
+        if (at + c > n) return true;
+        Structs.add("TINY_CONTROL", at, c);
+        at += c;
+        if (at + 2 * d > n) return true;
+        Structs.add("TINY_DATA", at, 2 * d);
+    } else {
+        return false;
+    }
+    return true;
+}

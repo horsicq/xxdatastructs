@@ -1,0 +1,80 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// Radiance RGBE (.hdr, .pic): text header ("#?RADIANCE" or "#?RGBE", then VARIABLE=value lines and # comments,
+// ended by an empty line), the resolution string ("-Y height +X width" or another axis order), then the
+// scan lines (flat RGBE quads, old-style RLE, or new-style RLE lines starting 2 2 hi lo). Only the header
+// bytes are read.
+
+include("_image_common");
+
+function fileTypes() { return ["RADIANCE_HDR"]; }
+
+var HDR_VARS = { "FORMAT": "Pixel format (32-bit_rle_rgbe or 32-bit_rle_xyze)", "EXPOSURE": "Exposure multiplier",
+    "GAMMA": "Gamma", "PIXASPECT": "Pixel aspect ratio", "PRIMARIES": "CIE x,y of R, G, B and white", "COLORCORR": "Colour correction",
+    "SOFTWARE": "Writing software", "VIEW": "View parameters", "CAPDATE": "Capture date", "GMT": "Capture time (GMT)" };
+
+function hdrParse() {
+    var size = File.size(), n = Math.min(size, 65536), t = File.bytes(0, n), p = 0, a, line, eq, toks = [], r = { toks: toks };
+    while (p < n) {
+        a = p;
+        while (p < n && t.charAt(p) !== "\n") p++;
+        if (p >= n) { r.bad = true; return r; }
+        line = t.substring(a, p);
+        if (a === 0) toks.push(["magic", a, p - a, line === "#?RADIANCE" ? "Radiance" : line === "#?RGBE" ? "RGBE" : "Program id"]);
+        else if (line === "") toks.push(["end_of_header", a, 0]);
+        else if (line.charAt(0) === "#") toks.push(["comment", a, p - a]);
+        else {
+            eq = line.indexOf("=");
+            toks.push([eq > 0 ? line.substring(0, eq).toLowerCase().replace(/[^a-z0-9_]/g, "_") : "line", a, p - a,
+                eq > 0 ? HDR_VARS[line.substring(0, eq).toUpperCase()] : undefined]);
+        }
+        toks.push(["newline", p, 1]);
+        p++;
+        if (line === "") break;
+    }
+    if (p >= n) { r.bad = true; return r; }
+    a = p;
+    while (p < n && t.charAt(p) !== "\n") p++;
+    if (p >= n) { r.bad = true; return r; }
+    line = t.substring(a, p);
+    toks.push(["resolution", a, p - a, hdrResolutionComment(line)]);
+    toks.push(["newline", p, 1]);
+    r.end = p + 1;
+    return r;
+}
+
+function hdrResolutionComment(s) {
+    var m = s.split(/\s+/);
+    if (m.length !== 4) return "Unexpected resolution string";
+    return (m[0].charAt(1) === "Y" ? "Height " + m[1] + ", width " + m[3] : "Width " + m[1] + ", height " + m[3]) +
+        (s === "-Y " + m[1] + " +X " + m[3] ? " (standard orientation: top to bottom, left to right)" : ", axes " + m[0] + " " + m[2]);
+}
+
+function structs() {
+    return [
+        { id: 0x60070110, name: "hdr_header", description: "Header lines and the resolution string; one field per line.",
+            fields: function (ds) {
+                var r = Format.memo("hdr.parse", hdrParse), out = [], i, tk, f;
+                for (i = 0; i < r.toks.length; i++) {
+                    tk = r.toks[i];
+                    if (!tk[2]) continue;
+                    f = imgTextField(tk[0], tk[2], tk[0] === "magic" ? SIGNATURE : tk[0] === "newline" ? NONE : STRING);
+                    if (tk[3]) f.comment = tk[3];
+                    out.push(f);
+                }
+                return layout(out);
+            } },
+        { id: 0x60070111, name: "hdr_scan_lines", description: "RGBE scan lines (new-style RLE lines start with 02 02 and the width)." }
+    ];
+}
+
+function scan() {
+    var size = File.size(), r;
+    if (size < 12 || File.bytes(0, 2) !== "#?") return false;
+    r = Format.memo("hdr.parse", hdrParse);
+    if (r.bad) return false;
+    Structs.add("hdr_header", 0, r.end);
+    if (r.end < size) Structs.add("hdr_scan_lines", r.end, size - r.end, RAW);
+    return true;
+}

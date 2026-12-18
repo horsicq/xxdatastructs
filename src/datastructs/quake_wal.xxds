@@ -1,0 +1,32 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// Quake II textures (.wal, little endian): char name[32], u32 width, u32 height, u32 mip
+// offsets[4], char next_name[32] (animation chain), u32 flags, u32 contents, u32 value; then
+// four mip levels of 8-bit indices into the Quake II palette.
+
+function fileTypes() { return ["QUAKE_WAL"]; }
+
+function structs() {
+    return [
+        { id: 1, name: "WAL_HEADER", description: "Texture header.", fields: [
+            chars("name", 32), u32("width"), u32("height"), u32("mip_offset_0", OFFSET), u32("mip_offset_1", OFFSET),
+            u32("mip_offset_2", OFFSET), u32("mip_offset_3", OFFSET), chars("next_name", 32),
+            u32("flags", FLAGS), u32("contents", FLAGS), u32("value") ] },
+        { id: 2, name: "MIP_LEVEL", description: "8-bit palette indices of one mip level." }
+    ];
+}
+
+function scan() {
+    var n = File.size(), w, h, k, off, size;
+    if (n < 100) return false;
+    Structs.add("WAL_HEADER", 0, 100);
+    w = File.u32(32);
+    h = File.u32(36);
+    for (k = 0; k < 4; k++) {
+        off = File.u32(40 + 4 * k);
+        size = Math.floor(w / Math.pow(2, k)) * Math.floor(h / Math.pow(2, k));
+        if (size > 0 && File.valid(off, size)) Structs.add("MIP_LEVEL", off, size);
+    }
+    return true;
+}

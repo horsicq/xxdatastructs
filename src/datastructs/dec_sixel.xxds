@@ -1,0 +1,109 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// DEC SIXEL graphics: a DCS introducer (ESC P or the 8-bit 0x90) with parameters P1;P2;P3 and 'q', then
+// the sixel data: '"' raster attributes (aspect and size), '#' colour definitions (register;mode;x;y;z with
+// mode 1 = HLS, 2 = RGB percent), '#' colour selections, '!' repeats, '$' carriage returns, '-' new bands and
+// sixel characters 0x3F..0x7E; the string terminator is ESC \ or the 8-bit 0x9C. A file may hold several
+// images. Colour selections and pixel bytes are shown as data runs between the definitions.
+
+include("_image_common");
+
+function fileTypes() { return ["DEC_SIXEL"]; }
+
+function sixelNumbers(t) {
+    var out = [], i, cur = "";
+    for (i = 0; i < t.length; i++) {
+        if (t.charAt(i) === ";") { out.push(cur === "" ? 0 : parseInt(cur, 10)); cur = ""; }
+        else if (t.charAt(i) >= "0" && t.charAt(i) <= "9") cur += t.charAt(i);
+    }
+    out.push(cur === "" ? 0 : parseInt(cur, 10));
+    return out;
+}
+
+var SIXEL_ASPECT = { 0: "2:1", 1: "2:1", 2: "5:1", 3: "3:1", 4: "3:1", 5: "2:1", 6: "2:1", 7: "1:1", 8: "1:1", 9: "1:1" };
+
+function sixelIntroComment(v) {
+    var t = "" + v, a = t.indexOf("q"), s = t.charCodeAt(0) === 0x90 ? t.substring(1, a) : t.substring(2, a), n = sixelNumbers(s);
+    return "P1 = " + n[0] + " (pixel aspect " + (SIXEL_ASPECT[n[0]] || "2:1") + ")" + (n.length > 1 ? ", P2 = " + n[1] +
+        (n[1] === 1 ? " (0 pixels stay unchanged)" : " (0 pixels use colour 0)") : "") + (n.length > 2 ? ", P3 = " + n[2] + " (grid size)" : "");
+}
+
+function sixelRasterComment(v) {
+    var n = sixelNumbers(("" + v).substring(1));
+    return "Pixel aspect " + n[0] + ":" + (n[1] || 0) + (n.length > 2 ? ", width " + n[2] : "") + (n.length > 3 ? ", height " + n[3] : "");
+}
+
+function sixelColorComment(v) {
+    var n = sixelNumbers(("" + v).substring(1));
+    if (n[1] === 1) return "Register " + n[0] + ": HLS hue " + n[2] + ", lightness " + n[3] + "%, saturation " + n[4] + "%";
+    if (n[1] === 2) return "Register " + n[0] + ": RGB " + n[2] + "%, " + n[3] + "%, " + n[4] + "%";
+    return "Register " + n[0] + ": unknown colour system " + n[1];
+}
+
+function structs() {
+    return [
+        { id: 0x60710100, name: "sixel_introducer", description: "Device control string introducer, parameters and 'q'.",
+            fields: function (ds) { var f = imgTextField("introducer", ds.totalSize, SIGNATURE); f.comment = sixelIntroComment; return layout([ f ]); } },
+        { id: 0x60710101, name: "sixel_raster_attributes", description: "'\"' Pan;Pad;Ph;Pv raster attributes.",
+            fields: function (ds) { var f = imgTextField("raster_attributes", ds.totalSize); f.comment = sixelRasterComment; return layout([ f ]); } },
+        { id: 0x60710102, name: "sixel_color_definition", description: "'#' Pc;Pu;Px;Py;Pz colour definition.",
+            fields: function (ds) { var f = imgTextField("color_definition", ds.totalSize); f.comment = sixelColorComment; return layout([ f ]); } },
+        { id: 0x60710103, name: "sixel_data", description: "Colour selections, repeats, carriage returns, band breaks and sixel bytes." },
+        { id: 0x60710104, name: "sixel_terminator", description: "String terminator (ESC \\ or 0x9C).",
+            fields: function (ds) { return layout([ imgHexField("terminator", ds.totalSize) ]); } }
+    ];
+}
+
+function isDigit(c) { return c >= 48 && c <= 57; }
+
+function scan() {
+    var size = File.size(), p = 0, a, c, run = -1, images = 0;
+    if (size < 4) return false;
+    while (p < size && images < 1024 && Structs.count() < 250000) {
+        c = File.u8(p);
+        if (!(c === 0x90 || (c === 0x1B && p + 1 < size && File.u8(p + 1) === 0x50))) {
+            a = File.find(p, size - p, "\x1BP");
+            c = File.find(p, size - p, "\x90");
+            if (a < 0 || (c >= 0 && c < a)) a = c;
+            if (a < 0) { imgRaw(p, size - p); return true; }
+            Structs.raw(p, a - p);
+            p = a;
+            continue;
+        }
+        a = p;
+        p += File.u8(p) === 0x90 ? 1 : 2;
+        while (p < size && (isDigit(File.u8(p)) || File.u8(p) === 59)) p++;
+        if (p >= size || File.u8(p) !== 113) { imgRaw(a, size - a); return true; }
+        p++;
+        Structs.add("sixel_introducer", a, p - a);
+        images++;
+        run = -1;
+        while (p < size && Structs.count() < 250000) {
+            c = File.u8(p);
+            if (c === 0x9C || (c === 0x1B && p + 1 < size && File.u8(p + 1) === 0x5C)) {
+                if (run >= 0) Structs.add("sixel_data", run, p - run, RAW);
+                run = -1;
+                Structs.add("sixel_terminator", p, c === 0x9C ? 1 : 2);
+                p += c === 0x9C ? 1 : 2;
+                break;
+            }
+            if (c === 34 || c === 35) {
+                a = p;
+                p++;
+                while (p < size && (isDigit(File.u8(p)) || File.u8(p) === 59)) p++;
+                if (c === 34 || File.bytes(a, p - a).indexOf(";") >= 0) {
+                    if (run >= 0) Structs.add("sixel_data", run, a - run, RAW);
+                    run = -1;
+                    Structs.add(c === 34 ? "sixel_raster_attributes" : "sixel_color_definition", a, p - a);
+                } else if (run < 0) run = a;
+                continue;
+            }
+            if (run < 0) run = p;
+            p++;
+        }
+        if (run >= 0) { Structs.add("sixel_data", run, p - run, RAW); run = -1; }
+    }
+    if (p < size) imgRaw(p, size - p);
+    return true;
+}

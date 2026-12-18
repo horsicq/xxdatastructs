@@ -1,0 +1,80 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// JPEG-LS (ITU-T T.87) streams, big endian: SOI, marker segments {FF xx, u16 length}, SOF55
+// (FF F7: u8 precision, u16 lines, u16 samples per line, u8 components, components x {id,
+// sampling, 0}), LSE (FF F8: preset parameters), SOS (FF DA: components, ids, NEAR, ILV,
+// point transform) followed by the entropy-coded scan, EOI.
+
+function fileTypes() { return ["JPEG_LS"]; }
+
+function structs() {
+    return [
+        { id: 1, name: "SOI", endian: BE, description: "Start of image.", fields: [ u16("marker", SIGNATURE) ] },
+        { id: 2, name: "SEGMENT_HEADER", endian: BE, description: "Marker and segment length.", fields: [
+            u16("marker", ID, { 0xFFF7: "SOF55 (JPEG-LS frame)", 0xFFF8: "LSE (JPEG-LS parameters)", 0xFFDA: "SOS", 0xFFDD: "DRI", 0xFFFE: "COM" }),
+            u16("length", SIZE) ] },
+        { id: 3, name: "SOF55", endian: BE, description: "JPEG-LS frame header.", fields: [
+            u8("precision"), u16("lines"), u16("samples_per_line"), u8("components", COUNT) ] },
+        { id: 4, name: "FRAME_COMPONENT", description: "Frame component.", fields: [
+            u8("id", ID), u8("sampling", NONE, function (v) { return (v >> 4) + "x" + (v & 15); }), u8("reserved") ] },
+        { id: 5, name: "LSE", endian: BE, description: "Preset parameters.", fields: [
+            u8("id", ID, { 1: "coding parameters", 2: "mapping table", 3: "mapping table continuation", 4: "oversize dimensions" }) ] },
+        { id: 6, name: "LSE_CODING_PARAMETERS", endian: BE, description: "MAXVAL, thresholds and RESET.", fields: [
+            u16("maxval"), u16("t1"), u16("t2"), u16("t3"), u16("reset") ] },
+        { id: 7, name: "SOS", endian: BE, description: "Start of scan.", fields: [ u8("components", COUNT) ] },
+        { id: 8, name: "SCAN_COMPONENT", description: "Scan component.", fields: [ u8("id", ID), u8("mapping_table", ID) ] },
+        { id: 9, name: "SOS_PARAMETERS", description: "Scan parameters.", fields: [
+            u8("near"), u8("ilv", NONE, { 0: "none", 1: "line", 2: "sample" }), u8("point_transform") ] },
+        { id: 10, name: "SCAN_DATA", description: "Entropy-coded scan data." },
+        { id: 11, name: "SEGMENT_DATA", description: "Other segment payload." },
+        { id: 12, name: "EOI", endian: BE, description: "End of image.", fields: [ u16("marker", SIGNATURE) ] }
+    ];
+}
+
+function scan() {
+    var n = File.size(), at = 2, m, len, e, c;
+    if (n < 4 || File.u16(0, true) !== 0xFFD8) return false;
+    Structs.add("SOI", 0, 2);
+    while (at + 4 <= n && Structs.count() < 1000) {
+        m = File.u16(at, true);
+        if ((m & 0xFF00) !== 0xFF00) break;
+        if (m === 0xFFD9) { Structs.add("EOI", at, 2); break; }
+        len = File.u16(at + 2, true);
+        if (len < 2 || !File.valid(at + 2, len)) break;
+        Structs.add("SEGMENT_HEADER", at, 4, ENTRY);
+        if (m === 0xFFF7 && len >= 8) {
+            c = File.u8(at + 9);
+            Structs.add("SOF55", at + 4, 6);
+            if (8 + 3 * c <= len) Structs.table("FRAME_COMPONENT", at + 10, 3, c, ENTRY);
+        } else if (m === 0xFFF8 && len >= 3) {
+            Structs.add("LSE", at + 4, 1);
+            if (File.u8(at + 4) === 1 && len >= 13) Structs.add("LSE_CODING_PARAMETERS", at + 5, 10);
+            else if (len > 3) Structs.add("SEGMENT_DATA", at + 5, len - 3);
+        } else if (m === 0xFFDA && len >= 6) {
+            c = File.u8(at + 4);
+            Structs.add("SOS", at + 4, 1);
+            if (6 + 2 * c <= len) {
+                Structs.table("SCAN_COMPONENT", at + 5, 2, c, ENTRY);
+                Structs.add("SOS_PARAMETERS", at + 5 + 2 * c, 3);
+            }
+            /* scan data runs to the next marker that is not FF 00-7F stuffing or RST */
+            e = at + 2 + len;
+            var s = e;
+            while (e + 1 < n) {
+                if (File.u8(e) === 0xFF) {
+                    var b = File.u8(e + 1);
+                    if (b >= 0x80 && !(b >= 0xD0 && b <= 0xD7)) break;
+                }
+                e++;
+            }
+            if (e > s) Structs.add("SCAN_DATA", s, e - s);
+            at = e;
+            continue;
+        } else if (len > 2) {
+            Structs.add("SEGMENT_DATA", at + 4, len - 2);
+        }
+        at += 2 + len;
+    }
+    return true;
+}

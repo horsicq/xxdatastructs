@@ -1,0 +1,115 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// Truevision TGA: 18-byte header, image ID, colour map, image data; TGA 2.0 files end with a 26-byte
+// footer (extension area offset, developer directory offset, 'TRUEVISION-XFILE.') that points to the
+// 495-byte extension area (author, comments, time stamp, software, gamma, postage stamp, scan line table)
+// and the developer directory (tag table). Files without the footer (TGA 1.0) are shown up to the image.
+// Ids 0x60060001/2 are those of the schema engine; new ones 0x60060210 up.
+
+include("_image_common");
+
+function fileTypes() { return ["TGA"]; }
+
+var TGA_TYPES = { 0: "No image data", 1: "Uncompressed colour-mapped", 2: "Uncompressed true colour", 3: "Uncompressed greyscale",
+    9: "RLE colour-mapped", 10: "RLE true colour", 11: "RLE greyscale", 32: "Huffman/delta/RLE colour-mapped",
+    33: "Huffman/delta/RLE 4-pass quadtree colour-mapped" };
+
+function tgaDescriptor(v) {
+    var o = ["Bottom-left", "Bottom-right", "Top-left", "Top-right"][(v >>> 4) & 3];
+    return (v & 15) + " attribute (alpha) bits, origin " + o + (v & 0xC0 ? ", interleave " + (v >>> 6) : "");
+}
+
+function tgaColorMapSize() {
+    var len = File.u16(5), bits = File.u8(7);
+    return File.u8(1) ? len * Math.ceil(bits / 8) : 0;
+}
+
+function structs() {
+    return [
+        { id: 0x60060001, name: "tga_header", description: "TGA header: ID length, colour map, image type and specification.",
+            fields: [ u8("id_length", SIZE), u8("color_map_type", ID, imgEnum({ 0: "No colour map", 1: "Colour map present" })),
+                u8("image_type", ID, imgEnum(TGA_TYPES)), u16("color_map_first_index"), u16("color_map_length", COUNT),
+                u8("color_map_entry_bits"), u16("x_origin"), u16("y_origin"), u16("width"), u16("height"),
+                u8("pixel_depth_bits"), u8("image_descriptor", FLAGS, tgaDescriptor) ] },
+        { id: 0x60060002, name: "tga_footer", description: "TGA 2.0 footer.",
+            fields: [ u32("extension_area_offset", OFFSET, function (v) { return v ? undefined : "No extension area"; }),
+                u32("developer_directory_offset", OFFSET, function (v) { return v ? undefined : "No developer directory"; }),
+                chars("signature", 18, SIGNATURE) ] },
+        { id: 0x60060210, name: "tga_image_id", description: "Free-form image identification field.",
+            fields: function (ds) { return layout([ imgTextField("image_id", ds.totalSize) ]); } },
+        { id: 0x60060211, name: "tga_color_map", description: "Colour map entries (15/16, 24 or 32 bits each)." },
+        { id: 0x60060212, name: "tga_image_data", description: "Pixels, raw or run-length encoded." },
+        { id: 0x60060213, name: "tga_extension_area", description: "TGA 2.0 extension area.",
+            fields: [ imgDesc(u16("extension_size", SIZE), "Must be 495"), imgTextField("author_name", 41),
+                imgTextField("author_comments", 324), u16("stamp_month"), u16("stamp_day"), u16("stamp_year"),
+                u16("stamp_hour"), u16("stamp_minute"), u16("stamp_second"), imgTextField("job_name", 41),
+                u16("job_hours"), u16("job_minutes"), u16("job_seconds"), imgTextField("software_id", 41),
+                imgDesc(u16("software_version"), "Version * 100"), chars("software_version_letter", 1),
+                u32("key_color", NONE, function (v) { return "A " + (v >>> 24) + ", R " + ((v >>> 16) & 255) + ", G " + ((v >>> 8) & 255) + ", B " + (v & 255); }),
+                u16("pixel_aspect_numerator"), u16("pixel_aspect_denominator"), u16("gamma_numerator"), u16("gamma_denominator"),
+                u32("color_correction_offset", OFFSET), u32("postage_stamp_offset", OFFSET), u32("scan_line_offset", OFFSET),
+                u8("attributes_type", ID, imgEnum({ 0: "No alpha", 1: "Undefined alpha, ignore", 2: "Undefined alpha, retain",
+                    3: "Useful alpha", 4: "Premultiplied alpha" })) ] },
+        { id: 0x60060214, name: "tga_developer_directory_count", description: "Number of developer tags.", fields: [ u16("tag_count", COUNT) ] },
+        { id: 0x60060215, name: "tga_developer_tag", description: "Developer directory entry: tag, data offset and size.",
+            fields: [ u16("tag", ID), u32("offset", OFFSET), u32("size", SIZE) ] },
+        { id: 0x60060216, name: "tga_color_correction", description: "Colour correction table: 256 ARGB entries of 4 x 16 bits." },
+        { id: 0x60060217, name: "tga_postage_stamp", description: "Postage stamp: width and height bytes and a small uncompressed image." },
+        { id: 0x60060218, name: "tga_scan_line_table", description: "Scan line table: one 32-bit offset per image row." },
+        { id: 0x60060219, name: "tga_developer_data", description: "Data of a developer tag." }
+    ];
+}
+
+function scan() {
+    var size = File.size(), idl, cm, at, end = size, ext = 0, dev = 0, foot = false, items = [], i, n, o, s, k;
+    if (size < 18) return false;
+    Structs.add("tga_header", 0, 18);
+    if (size >= 44 && File.bytes(size - 18, 18) === "TRUEVISION-XFILE.\0") {
+        foot = true;
+        end = size - 26;
+        ext = File.u32(size - 26);
+        dev = File.u32(size - 22);
+    }
+    idl = File.u8(0);
+    at = 18;
+    if (idl) { if (at + idl > end) { imgRaw(at, end - at); return true; } Structs.add("tga_image_id", at, idl); at += idl; }
+    cm = tgaColorMapSize();
+    if (cm) { if (at + cm > end) { imgRaw(at, end - at); return true; } Structs.add("tga_color_map", at, cm, RAW); at += cm; }
+    if (ext >= at && ext + 495 <= end) {
+        items.push([ext, 495, "tga_extension_area"]);
+        o = File.u32(ext + 482); if (o >= at && o + 2048 <= end) items.push([o, 2048, "tga_color_correction"]);
+        o = File.u32(ext + 486);
+        if (o >= at && o + 2 <= end) { n = 2 + File.u8(o) * File.u8(o + 1) * Math.ceil(File.u8(16) / 8); if (o + n <= end) items.push([o, n, "tga_postage_stamp"]); }
+        o = File.u32(ext + 490); n = File.u16(14) * 4; if (o >= at && n && o + n <= end) items.push([o, n, "tga_scan_line_table"]);
+    }
+    if (dev >= at && dev + 2 <= end) {
+        n = File.u16(dev);
+        if (dev + 2 + n * 10 <= end) {
+            items.push([dev, 2, "tga_developer_directory_count"]);
+            if (n) items.push([dev + 2, n * 10, "tga_developer_tag", n]);
+            for (i = 0; i < n && i < 1024; i++) {
+                o = File.u32(dev + 2 + i * 10 + 2); s = File.u32(dev + 2 + i * 10 + 6);
+                if (s && o >= at && o + s <= end) items.push([o, s, "tga_developer_data"]);
+            }
+        }
+    }
+    items.sort(function (a, b) { return a[0] - b[0]; });
+    for (k = 0; k < items.length; k++) {
+        if (items[k][0] < at) continue;
+        if (items[k][0] > at) {
+            if (k === 0) Structs.add("tga_image_data", at, items[k][0] - at, RAW);
+            else Structs.raw(at, items[k][0] - at);
+        }
+        if (items[k][3]) Structs.table(items[k][2], items[k][0], 10, items[k][3]);
+        else if (items[k][2] === "tga_extension_area" || items[k][2] === "tga_developer_directory_count") Structs.add(items[k][2], items[k][0], items[k][1]);
+        else Structs.add(items[k][2], items[k][0], items[k][1], RAW);
+        at = items[k][0] + items[k][1];
+    }
+    if (at < end) {
+        if (items.length) Structs.raw(at, end - at);
+        else Structs.add("tga_image_data", at, end - at, RAW);
+    }
+    if (foot) Structs.add("tga_footer", size - 26, 26);
+    return true;
+}

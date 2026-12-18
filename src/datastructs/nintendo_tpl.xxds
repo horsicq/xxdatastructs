@@ -1,0 +1,77 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// Nintendo GameCube/Wii TPL texture palette (big endian): header (magic 0x0020AF30, image count, table
+// offset), the image table, per image an image header (size, GX texture format, data offset, wrap and
+// filter modes, LOD) and an optional palette header with its entries, then the texture data.
+// Ids 0x600B003E..41 are those of the schema engine; new ones 0x600B0130 up.
+
+include("_image_common");
+
+function fileTypes() { return ["NINTENDO_TPL"]; }
+
+var TPL_FORMATS = { 0: "I4 (4-bit intensity)", 1: "I8 (8-bit intensity)", 2: "IA4", 3: "IA8", 4: "RGB565", 5: "RGB5A3",
+    6: "RGBA8 (RGBA32)", 8: "C4 (4-bit palette index)", 9: "C8 (8-bit palette index)", 10: "C14X2 (14-bit palette index)",
+    14: "CMPR (S3TC/DXT1)" };
+var TPL_PALETTE_FORMATS = { 0: "IA8", 1: "RGB565", 2: "RGB5A3" };
+var TPL_WRAP = { 0: "Clamp", 1: "Repeat", 2: "Mirror" };
+var TPL_FILTER = { 0: "Near", 1: "Linear", 2: "Near mip near", 3: "Linear mip near", 4: "Near mip linear", 5: "Linear mip linear" };
+
+function tplBlockBytes(fmt, w, h) {
+    var b = { 0: [8, 8, 32], 1: [8, 4, 32], 2: [8, 4, 32], 3: [4, 4, 32], 4: [4, 4, 32], 5: [4, 4, 32], 6: [4, 4, 64],
+        8: [8, 8, 32], 9: [8, 4, 32], 10: [4, 4, 32], 14: [8, 8, 32] }[fmt];
+    if (!b) return -1;
+    return Math.ceil(w / b[0]) * Math.ceil(h / b[1]) * b[2];
+}
+
+function structs() {
+    return [
+        { id: 0x600B003E, name: "tpl_header", endian: BE, description: "TPL header: magic, number of images and offset of the image table.",
+            fields: [ u32("magic", SIGNATURE, function (v) { return v === 0x0020AF30 ? "TPL magic" : "Bad magic"; }),
+                u32("image_count", COUNT), u32("table_offset", OFFSET) ] },
+        { id: 0x600B003F, name: "tpl_entry", endian: BE, description: "Image table entry: offsets of the image header and the palette header.",
+            fields: [ u32("image_header_offset", OFFSET), u32("palette_header_offset", OFFSET, function (v) { return v ? undefined : "No palette"; }) ] },
+        { id: 0x600B0040, name: "tpl_image", endian: BE, description: "Image header: size, GX format, data offset, sampling state.",
+            fields: [ u16("height"), u16("width"), u32("format", ID, imgEnum(TPL_FORMATS)), u32("data_offset", OFFSET),
+                u32("wrap_s", ID, imgEnum(TPL_WRAP)), u32("wrap_t", ID, imgEnum(TPL_WRAP)),
+                u32("min_filter", ID, imgEnum(TPL_FILTER)), u32("mag_filter", ID, imgEnum(TPL_FILTER)),
+                field("lod_bias", "float32", 4), u8("edge_lod"), u8("min_lod"), u8("max_lod"), u8("unpacked") ] },
+        { id: 0x600B0041, name: "tpl_palette", endian: BE, description: "Palette header: entry count, format and data offset.",
+            fields: [ u16("entry_count", COUNT), u8("unpacked"), u8("padding", RESERVED),
+                u32("format", ID, imgEnum(TPL_PALETTE_FORMATS)), u32("data_offset", OFFSET) ] },
+        { id: 0x600B0130, name: "tpl_palette_entry", endian: BE, description: "A 16-bit palette colour (IA8, RGB565 or RGB5A3).",
+            fields: [ u16("color") ] },
+        { id: 0x600B0131, name: "tpl_texture_data", description: "Texture blocks of one image in its GX format." }
+    ];
+}
+
+function scan() {
+    var size = File.size(), n, table, i, e, ia, pa, w, h, fmt, d, bytes, done = {}, pn, pd;
+    if (size < 12) return false;
+    Structs.add("tpl_header", 0, 12);
+    n = File.u32(4, true);
+    table = File.u32(8, true);
+    if (n > 1024 || table < 12 || table + n * 8 > size) return true;
+    if (table > 12) Structs.raw(12, table - 12);
+    if (n) Structs.table("tpl_entry", table, 8, n);
+    for (i = 0; i < n; i++) {
+        e = table + i * 8;
+        ia = File.u32(e, true);
+        pa = File.u32(e + 4, true);
+        if (ia + 36 <= size && !done[ia]) {
+            done[ia] = true;
+            Structs.add("tpl_image", ia, 36);
+            h = File.u16(ia, true); w = File.u16(ia + 2, true); fmt = File.u32(ia + 4, true); d = File.u32(ia + 8, true);
+            bytes = tplBlockBytes(fmt, w, h);
+            if (bytes > 0 && d + bytes <= size && !done[d]) { done[d] = true; Structs.add("tpl_texture_data", d, bytes, RAW); }
+        }
+        if (pa && pa + 12 <= size && !done[pa]) {
+            done[pa] = true;
+            Structs.add("tpl_palette", pa, 12);
+            pn = File.u16(pa, true);
+            pd = File.u32(pa + 8, true);
+            if (pn && pd + pn * 2 <= size && !done[pd]) { done[pd] = true; Structs.table("tpl_palette_entry", pd, 2, pn); }
+        }
+    }
+    return true;
+}

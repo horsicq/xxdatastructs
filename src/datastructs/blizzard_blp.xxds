@@ -1,0 +1,67 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// Blizzard BLP textures (little endian).
+//   BLP1: "BLP1", u32 compression (0 JPEG, 1 palette), u32 alpha bits, u32 width, u32 height,
+//         u32 picture type, u32 picture subtype, u32 mip offsets[16], u32 mip sizes[16];
+//         then the palette (256 x BGRA) or u32 JPEG header size + the shared JPEG header
+//   BLP2: "BLP2", u32 type (0 JPEG, 1 direct), u8 encoding (1 palette, 2 DXT, 3 BGRA),
+//         u8 alpha depth, u8 alpha encoding (0 DXT1, 1 DXT3, 7 DXT5), u8 has mips,
+//         u32 width, u32 height, u32 mip offsets[16], u32 mip sizes[16], palette (256 x BGRA)
+
+function fileTypes() { return ["BLIZZARD_BLP"]; }
+
+function blpMipFields() {
+    var out = [], i;
+    for (i = 0; i < 16; i++) out.push(u32("mip_offset_" + i, OFFSET));
+    for (i = 0; i < 16; i++) out.push(u32("mip_size_" + i, SIZE));
+    return out;
+}
+
+function blpHeaderFields(ds) {
+    if (!File.valid(ds.offset, 4)) return undefined;
+    if (File.u8(ds.offset + 3) === 0x31) {
+        return layout([ chars("magic", 4, SIGNATURE), u32("compression", NONE, { 0: "JPEG", 1: "palette" }),
+            u32("alpha_bits", COUNT), u32("width"), u32("height"), u32("picture_type"), u32("picture_subtype") ]
+            .concat(blpMipFields()));
+    }
+    return layout([ chars("magic", 4, SIGNATURE), u32("type", NONE, { 0: "JPEG", 1: "direct" }),
+        u8("encoding", NONE, { 1: "palette", 2: "DXT", 3: "BGRA 8888" }), u8("alpha_depth", COUNT),
+        u8("alpha_encoding", NONE, { 0: "DXT1", 1: "DXT3", 7: "DXT5" }), u8("has_mips"),
+        u32("width"), u32("height") ].concat(blpMipFields()));
+}
+
+function structs() {
+    return [
+        { id: 1, name: "BLP_HEADER", description: "BLP header with the mip level table.", fields: blpHeaderFields },
+        { id: 2, name: "PALETTE", description: "256 palette entries, blue, green, red, alpha." },
+        { id: 3, name: "JPEG_HEADER", description: "JPEG header shared by all mip levels, preceded by its u32 size." },
+        { id: 4, name: "MIP_LEVEL", description: "Pixel data of one mip level." }
+    ];
+}
+
+function scan() {
+    var n = File.size(), v2, table, off, size, i, comp;
+    if (n < 4 + 4 + 140) return false;
+    v2 = File.u8(3) === 0x32;
+    table = v2 ? 148 : 156;
+    if (n < table) return false;
+    Structs.add("BLP_HEADER", 0, table);
+    comp = File.u32(4);
+    if (comp === 0) {
+        if (File.valid(table, 4)) {
+            size = File.u32(table);
+            if (File.valid(table, 4 + size)) Structs.add("JPEG_HEADER", table, 4 + size);
+        }
+    } else if (File.valid(table, 1024) && (!v2 || File.u8(8) === 1)) {
+        Structs.add("PALETTE", table, 1024);
+    } else if (v2 && File.valid(table, 1024)) {
+        Structs.add("PALETTE", table, 1024);
+    }
+    for (i = 0; i < 16; i++) {
+        off = File.u32((v2 ? 20 : 28) + 4 * i);
+        size = File.u32((v2 ? 84 : 92) + 4 * i);
+        if (size && File.valid(off, size)) Structs.add("MIP_LEVEL", off, size);
+    }
+    return true;
+}

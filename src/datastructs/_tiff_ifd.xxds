@@ -1,0 +1,531 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// TIFF / BigTIFF image file directories (TIFF 6.0, BigTIFF, Exif 2.32, DNG tags), shared by tiff.xxds and by
+// the scripts that embed a TIFF structure: JPEG APP1 "Exif", PNG eXIf. Include _image_common first.
+//
+// A TIFF structure starts at a base offset; every offset inside it is relative to that base. The including
+// script defines tiffBases(): the file offsets and limits of the TIFF structures in the file, e.g.
+// [{ base: 0, limit: File.size() }]. tiffIndex() walks them once per file (Format.memo) and is what the
+// comment hooks use to find an entry's directory (main IFD chain, SubIFD, Exif, GPS, Interoperability).
+//
+// Walk limits: 1024 directories per structure, 65536 entries per directory, 200000 entries in all.
+// Structure ids 0x60010032..0x60010048 (the ids of the retired schema engine, kept).
+
+var TIFF_TYPES = { 1: "BYTE", 2: "ASCII", 3: "SHORT", 4: "LONG", 5: "RATIONAL", 6: "SBYTE", 7: "UNDEFINED",
+    8: "SSHORT", 9: "SLONG", 10: "SRATIONAL", 11: "FLOAT", 12: "DOUBLE", 13: "IFD", 16: "LONG8", 17: "SLONG8",
+    18: "IFD8" };
+var TIFF_WIDTHS = [0, 1, 1, 2, 4, 8, 1, 1, 2, 4, 8, 4, 8, 4, 0, 0, 8, 8, 8];
+
+// Baseline, extension, DNG and private tags that occur in the main IFD chain and SubIFDs.
+var TIFF_TAGS = {
+    254: "NewSubfileType", 255: "SubfileType", 256: "ImageWidth", 257: "ImageLength", 258: "BitsPerSample",
+    259: "Compression", 262: "PhotometricInterpretation", 263: "Threshholding", 264: "CellWidth", 265: "CellLength",
+    266: "FillOrder", 269: "DocumentName", 270: "ImageDescription", 271: "Make", 272: "Model", 273: "StripOffsets",
+    274: "Orientation", 277: "SamplesPerPixel", 278: "RowsPerStrip", 279: "StripByteCounts", 280: "MinSampleValue",
+    281: "MaxSampleValue", 282: "XResolution", 283: "YResolution", 284: "PlanarConfiguration", 285: "PageName",
+    286: "XPosition", 287: "YPosition", 288: "FreeOffsets", 289: "FreeByteCounts", 290: "GrayResponseUnit",
+    291: "GrayResponseCurve", 292: "T4Options", 293: "T6Options", 296: "ResolutionUnit", 297: "PageNumber",
+    301: "TransferFunction", 305: "Software", 306: "DateTime", 315: "Artist", 316: "HostComputer", 317: "Predictor",
+    318: "WhitePoint", 319: "PrimaryChromaticities", 320: "ColorMap", 321: "HalftoneHints", 322: "TileWidth",
+    323: "TileLength", 324: "TileOffsets", 325: "TileByteCounts", 326: "BadFaxLines", 327: "CleanFaxData",
+    328: "ConsecutiveBadFaxLines", 330: "SubIFDs", 332: "InkSet", 333: "InkNames", 334: "NumberOfInks",
+    336: "DotRange", 337: "TargetPrinter", 338: "ExtraSamples", 339: "SampleFormat", 340: "SMinSampleValue",
+    341: "SMaxSampleValue", 342: "TransferRange", 343: "ClipPath", 344: "XClipPathUnits", 345: "YClipPathUnits",
+    346: "Indexed", 347: "JPEGTables", 351: "OPIProxy", 400: "GlobalParametersIFD", 401: "ProfileType",
+    402: "FaxProfile", 403: "CodingMethods", 404: "VersionYear", 405: "ModeNumber", 433: "Decode",
+    434: "DefaultImageColor", 512: "JPEGProc", 513: "JPEGInterchangeFormat", 514: "JPEGInterchangeFormatLength",
+    515: "JPEGRestartInterval", 517: "JPEGLosslessPredictors", 518: "JPEGPointTransforms", 519: "JPEGQTables",
+    520: "JPEGDCTables", 521: "JPEGACTables", 529: "YCbCrCoefficients", 530: "YCbCrSubSampling",
+    531: "YCbCrPositioning", 532: "ReferenceBlackWhite", 559: "StripRowCounts", 700: "XMP", 18246: "Rating",
+    18249: "RatingPercent", 32781: "ImageID", 32995: "Matteing", 32996: "DataType", 32997: "ImageDepth",
+    32998: "TileDepth", 33421: "CFARepeatPatternDim", 33422: "CFAPattern", 33423: "BatteryLevel",
+    33432: "Copyright", 33434: "ExposureTime", 33437: "FNumber", 33550: "ModelPixelScaleTag", 33723: "IPTC-NAA",
+    33922: "ModelTiepointTag", 34016: "Site", 34264: "ModelTransformationTag", 34377: "Photoshop",
+    34665: "ExifIFD", 34675: "InterColorProfile", 34732: "ImageLayer", 34735: "GeoKeyDirectoryTag",
+    34736: "GeoDoubleParamsTag", 34737: "GeoAsciiParamsTag", 34853: "GPSInfoIFD", 34908: "HylaFAXFaxRecvParams",
+    34909: "HylaFAXFaxSubAddress", 34910: "HylaFAXFaxRecvTime", 37724: "ImageSourceData", 40965: "InteroperabilityIFD",
+    42016: "ImageUniqueID", 42112: "GDAL_METADATA", 42113: "GDAL_NODATA", 50341: "PrintImageMatching",
+    50706: "DNGVersion", 50707: "DNGBackwardVersion", 50708: "UniqueCameraModel", 50709: "LocalizedCameraModel",
+    50710: "CFAPlaneColor", 50711: "CFALayout", 50712: "LinearizationTable", 50713: "BlackLevelRepeatDim",
+    50714: "BlackLevel", 50717: "WhiteLevel", 50718: "DefaultScale", 50719: "DefaultCropOrigin",
+    50720: "DefaultCropSize", 50721: "ColorMatrix1", 50722: "ColorMatrix2", 50727: "AnalogBalance",
+    50728: "AsShotNeutral", 50730: "BaselineExposure", 50733: "BayerGreenSplit", 50738: "AntiAliasStrength",
+    50740: "DNGPrivateData", 50778: "CalibrationIlluminant1", 50779: "CalibrationIlluminant2", 50781: "RawDataUniqueID",
+    50829: "ActiveArea", 50838: "ImageJMetaDataByteCounts", 50839: "ImageJMetaData" };
+
+// Exif private IFD tags (Exif 2.32).
+var TIFF_EXIF_TAGS = {
+    33434: "ExposureTime", 33437: "FNumber", 34850: "ExposureProgram", 34852: "SpectralSensitivity",
+    34855: "PhotographicSensitivity", 34856: "OECF", 34864: "SensitivityType", 34865: "StandardOutputSensitivity",
+    34866: "RecommendedExposureIndex", 34867: "ISOSpeed", 36864: "ExifVersion", 36867: "DateTimeOriginal",
+    36868: "DateTimeDigitized", 36880: "OffsetTime", 36881: "OffsetTimeOriginal", 36882: "OffsetTimeDigitized",
+    37121: "ComponentsConfiguration", 37122: "CompressedBitsPerPixel", 37377: "ShutterSpeedValue",
+    37378: "ApertureValue", 37379: "BrightnessValue", 37380: "ExposureBiasValue", 37381: "MaxApertureValue",
+    37382: "SubjectDistance", 37383: "MeteringMode", 37384: "LightSource", 37385: "Flash", 37386: "FocalLength",
+    37396: "SubjectArea", 37500: "MakerNote", 37510: "UserComment", 37520: "SubSecTime",
+    37521: "SubSecTimeOriginal", 37522: "SubSecTimeDigitized", 37888: "Temperature", 37889: "Humidity",
+    37890: "Pressure", 37891: "WaterDepth", 37892: "Acceleration", 37893: "CameraElevationAngle",
+    40960: "FlashpixVersion", 40961: "ColorSpace", 40962: "PixelXDimension", 40963: "PixelYDimension",
+    40964: "RelatedSoundFile", 40965: "InteroperabilityIFD", 41483: "FlashEnergy", 41484: "SpatialFrequencyResponse",
+    41486: "FocalPlaneXResolution", 41487: "FocalPlaneYResolution", 41488: "FocalPlaneResolutionUnit",
+    41492: "SubjectLocation", 41493: "ExposureIndex", 41495: "SensingMethod", 41728: "FileSource",
+    41729: "SceneType", 41730: "CFAPattern", 41985: "CustomRendered", 41986: "ExposureMode", 41987: "WhiteBalance",
+    41988: "DigitalZoomRatio", 41989: "FocalLengthIn35mmFilm", 41990: "SceneCaptureType", 41991: "GainControl",
+    41992: "Contrast", 41993: "Saturation", 41994: "Sharpness", 41995: "DeviceSettingDescription",
+    41996: "SubjectDistanceRange", 42016: "ImageUniqueID", 42032: "CameraOwnerName", 42033: "BodySerialNumber",
+    42034: "LensSpecification", 42035: "LensMake", 42036: "LensModel", 42037: "LensSerialNumber",
+    42240: "Gamma", 59932: "Padding", 59933: "OffsetSchema" };
+
+var TIFF_GPS_TAGS = {
+    0: "GPSVersionID", 1: "GPSLatitudeRef", 2: "GPSLatitude", 3: "GPSLongitudeRef", 4: "GPSLongitude",
+    5: "GPSAltitudeRef", 6: "GPSAltitude", 7: "GPSTimeStamp", 8: "GPSSatellites", 9: "GPSStatus",
+    10: "GPSMeasureMode", 11: "GPSDOP", 12: "GPSSpeedRef", 13: "GPSSpeed", 14: "GPSTrackRef", 15: "GPSTrack",
+    16: "GPSImgDirectionRef", 17: "GPSImgDirection", 18: "GPSMapDatum", 19: "GPSDestLatitudeRef",
+    20: "GPSDestLatitude", 21: "GPSDestLongitudeRef", 22: "GPSDestLongitude", 23: "GPSDestBearingRef",
+    24: "GPSDestBearing", 25: "GPSDestDistanceRef", 26: "GPSDestDistance", 27: "GPSProcessingMethod",
+    28: "GPSAreaInformation", 29: "GPSDateStamp", 30: "GPSDifferential", 31: "GPSHPositioningError" };
+
+var TIFF_INTEROP_TAGS = { 1: "InteroperabilityIndex", 2: "InteroperabilityVersion", 4096: "RelatedImageFileFormat",
+    4097: "RelatedImageWidth", 4098: "RelatedImageLength" };
+
+// Values of enumerated tags (shown next to the decoded value).
+var TIFF_VALUE_NAMES = {
+    259: { 1: "None", 2: "CCITT modified Huffman RLE", 3: "CCITT Group 3 fax", 4: "CCITT Group 4 fax", 5: "LZW",
+        6: "JPEG (old-style)", 7: "JPEG", 8: "Deflate (Adobe)", 9: "JBIG B&W", 10: "JBIG color", 99: "JPEG (Leaf)",
+        262: "Kodak 262", 32766: "NeXT 2-bit RLE", 32771: "CCITT RLE word", 32773: "PackBits", 32809: "ThunderScan",
+        32895: "IT8CTPAD", 32896: "IT8LW", 32897: "IT8MP", 32898: "IT8BL", 32908: "PixarFilm", 32909: "PixarLog",
+        32946: "Deflate", 32947: "DCS", 34661: "JBIG", 34676: "SGILog", 34677: "SGILog24", 34692: "LuraDocument",
+        34712: "JPEG 2000", 34713: "Nikon NEF compressed", 34887: "LERC", 34892: "Lossy JPEG (DNG)", 34925: "LZMA",
+        34926: "Zstd (old)", 34927: "WebP (old)", 50000: "Zstd", 50001: "WebP", 50002: "JPEG XL (old)",
+        52546: "JPEG XL" },
+    262: { 0: "WhiteIsZero", 1: "BlackIsZero", 2: "RGB", 3: "Palette color", 4: "Transparency mask", 5: "Separated (CMYK)",
+        6: "YCbCr", 8: "CIE L*a*b*", 9: "ICC L*a*b*", 10: "ITU L*a*b*", 32803: "CFA (DNG)", 32844: "LogL",
+        32845: "LogLuv", 34892: "LinearRaw" },
+    266: { 1: "MSB first", 2: "LSB first" },
+    274: { 1: "Top-left", 2: "Top-right (mirrored)", 3: "Bottom-right (rotated 180)", 4: "Bottom-left (flipped)",
+        5: "Left-top (transposed)", 6: "Right-top (rotated 90 CW)", 7: "Right-bottom (transverse)",
+        8: "Left-bottom (rotated 90 CCW)" },
+    284: { 1: "Chunky", 2: "Planar" },
+    296: { 1: "No unit", 2: "Inch", 3: "Centimeter" },
+    317: { 1: "None", 2: "Horizontal differencing", 3: "Floating point" },
+    338: { 0: "Unspecified", 1: "Associated alpha", 2: "Unassociated alpha" },
+    339: { 1: "Unsigned integer", 2: "Signed integer", 3: "IEEE floating point", 4: "Undefined",
+        5: "Complex integer", 6: "Complex float" },
+    263: { 1: "No dithering", 2: "Ordered dither", 3: "Randomized" },
+    332: { 1: "CMYK", 2: "Not CMYK" },
+    531: { 1: "Centered", 2: "Co-sited" },
+    255: { 1: "Full-resolution image", 2: "Reduced-resolution image", 3: "Single page of multi-page image" } };
+
+var TIFF_EXIF_VALUE_NAMES = {
+    34850: { 0: "Not defined", 1: "Manual", 2: "Normal program", 3: "Aperture priority", 4: "Shutter priority",
+        5: "Creative program", 6: "Action program", 7: "Portrait mode", 8: "Landscape mode" },
+    37383: { 0: "Unknown", 1: "Average", 2: "CenterWeightedAverage", 3: "Spot", 4: "MultiSpot", 5: "Pattern",
+        6: "Partial", 255: "Other" },
+    37384: { 0: "Unknown", 1: "Daylight", 2: "Fluorescent", 3: "Tungsten", 4: "Flash", 9: "Fine weather",
+        10: "Cloudy weather", 11: "Shade", 17: "Standard light A", 18: "Standard light B", 19: "Standard light C",
+        20: "D55", 21: "D65", 22: "D75", 23: "D50", 24: "ISO studio tungsten", 255: "Other" },
+    40961: { 1: "sRGB", 65535: "Uncalibrated" },
+    41488: { 1: "No unit", 2: "Inch", 3: "Centimeter" },
+    41495: { 1: "Not defined", 2: "One-chip color area", 3: "Two-chip color area", 4: "Three-chip color area",
+        5: "Color sequential area", 7: "Trilinear", 8: "Color sequential linear" },
+    41985: { 0: "Normal process", 1: "Custom process" },
+    41986: { 0: "Auto exposure", 1: "Manual exposure", 2: "Auto bracket" },
+    41987: { 0: "Auto white balance", 1: "Manual white balance" },
+    41990: { 0: "Standard", 1: "Landscape", 2: "Portrait", 3: "Night scene" },
+    41991: { 0: "None", 1: "Low gain up", 2: "High gain up", 3: "Low gain down", 4: "High gain down" },
+    41992: { 0: "Normal", 1: "Soft", 2: "Hard" },
+    41993: { 0: "Normal", 1: "Low saturation", 2: "High saturation" },
+    41994: { 0: "Normal", 1: "Soft", 2: "Hard" },
+    41996: { 0: "Unknown", 1: "Macro", 2: "Close view", 3: "Distant view" } };
+
+var TIFF_SUBFILE_FLAGS = [[1, "REDUCED_RESOLUTION"], [2, "PAGE"], [4, "TRANSPARENCY_MASK"], [16, "MRC"]];
+
+var TIFF_MAX_IFDS = 1024;
+var TIFF_MAX_ENTRIES = 200000;
+
+// ------------------------------------------------------------- catalog
+
+function tiffEntryFields(bigEntry, inline) {
+    var tail;
+    if (inline) {
+        tail = bytes("inline_value", bigEntry ? 8 : 4);
+        tail.display = tiffInlineDisplay;
+        tail.description = "The value itself, left-justified, when count * type size fits here";
+    } else {
+        tail = bigEntry ? u64("value_offset", OFFSET) : u32("value_offset", OFFSET);
+        tail.comment = tiffValueOffsetComment;
+        tail.description = "Offset of the value from the start of the TIFF structure";
+    }
+    return [ imgDesc(field("tag", "uint16", 2, ID, tiffTagComment), "Tag number; the name depends on the directory"),
+        imgDesc(field("field_type", "uint16", 2, ID, imgEnum(TIFF_TYPES)), "Data type of the value"),
+        imgDesc(bigEntry ? u64("count", COUNT) : u32("count", COUNT), "Number of values of field_type"),
+        tail ];
+}
+
+function tiffStructs() {
+    var hdr = [ imgDesc(field("byte_order", "char[2]", 2, ID, { "II": "Little endian (Intel)", "MM": "Big endian (Motorola)" }),
+            "II = little endian, MM = big endian"),
+        imgDesc(u16("version", ID, { 42: "TIFF", 43: "BigTIFF" }), "42 for TIFF, 43 for BigTIFF"),
+        imgDesc(u32("first_ifd_offset", OFFSET, tiffOffsetComment), "Offset of the first image file directory") ];
+    var bhdr = [ hdr[0], hdr[1], imgDesc(u16("offset_size", SIZE), "Size of offsets: always 8"), u16("reserved", RESERVED),
+        imgDesc(u64("first_ifd_offset", OFFSET, tiffOffsetComment), "Offset of the first image file directory") ];
+    var desc = "The TIFF header: byte order, version and the offset of the first image file directory (IFD).";
+    var cnt = [ imgDesc(field("entry_count", "uint16", 2, COUNT, tiffIfdComment), "Number of 12-byte entries in this directory") ];
+    var bcnt = [ imgDesc(field("entry_count", "uint64", 8, COUNT, tiffIfdComment), "Number of 20-byte entries in this directory") ];
+    var nxt = [ imgDesc(u32("next_ifd_offset", OFFSET, tiffNextComment), "Offset of the next directory in the chain, 0 at the end") ];
+    var bnxt = [ imgDesc(u64("next_ifd_offset", OFFSET, tiffNextComment), "Offset of the next directory in the chain, 0 at the end") ];
+    var ed = "One directory entry: tag, type, count and the value or the offset of the value.";
+    return [
+        { id: 0x60010032, name: "TIFF_HEADER_LE", endian: LE, fields: hdr, description: desc },
+        { id: 0x60010033, name: "TIFF_HEADER_BE", endian: BE, fields: hdr, description: desc },
+        { id: 0x60010034, name: "BIGTIFF_HEADER_LE", endian: LE, fields: bhdr, description: desc },
+        { id: 0x60010035, name: "BIGTIFF_HEADER_BE", endian: BE, fields: bhdr, description: desc },
+        { id: 0x60010036, name: "TIFF_IFD_COUNT_LE", endian: LE, fields: cnt, description: "Start of an image file directory: its entry count." },
+        { id: 0x60010037, name: "TIFF_IFD_COUNT_BE", endian: BE, fields: cnt, description: "Start of an image file directory: its entry count." },
+        { id: 0x60010038, name: "BIGTIFF_IFD_COUNT_LE", endian: LE, fields: bcnt, description: "Start of a BigTIFF directory: its entry count." },
+        { id: 0x60010039, name: "BIGTIFF_IFD_COUNT_BE", endian: BE, fields: bcnt, description: "Start of a BigTIFF directory: its entry count." },
+        { id: 0x6001003A, name: "TIFF_NEXT_IFD_LE", endian: LE, fields: nxt, description: "End of a directory: offset of the next one." },
+        { id: 0x6001003B, name: "TIFF_NEXT_IFD_BE", endian: BE, fields: nxt, description: "End of a directory: offset of the next one." },
+        { id: 0x6001003C, name: "BIGTIFF_NEXT_IFD_LE", endian: LE, fields: bnxt, description: "End of a directory: offset of the next one." },
+        { id: 0x6001003D, name: "BIGTIFF_NEXT_IFD_BE", endian: BE, fields: bnxt, description: "End of a directory: offset of the next one." },
+        { id: 0x6001003E, name: "TIFF_IFD_ENTRY_INLINE_LE", endian: LE, fields: tiffEntryFields(false, true), description: ed },
+        { id: 0x6001003F, name: "TIFF_IFD_ENTRY_INLINE_BE", endian: BE, fields: tiffEntryFields(false, true), description: ed },
+        { id: 0x60010040, name: "TIFF_IFD_ENTRY_OFFSET_LE", endian: LE, fields: tiffEntryFields(false, false), description: ed },
+        { id: 0x60010041, name: "TIFF_IFD_ENTRY_OFFSET_BE", endian: BE, fields: tiffEntryFields(false, false), description: ed },
+        { id: 0x60010042, name: "BIGTIFF_IFD_ENTRY_INLINE_LE", endian: LE, fields: tiffEntryFields(true, true), description: ed },
+        { id: 0x60010043, name: "BIGTIFF_IFD_ENTRY_INLINE_BE", endian: BE, fields: tiffEntryFields(true, true), description: ed },
+        { id: 0x60010044, name: "BIGTIFF_IFD_ENTRY_OFFSET_LE", endian: LE, fields: tiffEntryFields(true, false), description: ed },
+        { id: 0x60010045, name: "BIGTIFF_IFD_ENTRY_OFFSET_BE", endian: BE, fields: tiffEntryFields(true, false), description: ed },
+        { id: 0x60010046, name: "TIFF_VALUE", fields: tiffValueFields,
+            description: "The out-of-line value of a directory entry, decoded by its type." },
+        { id: 0x60010047, name: "TIFF_IMAGE_DATA",
+            description: "A strip or tile of image data (StripOffsets/StripByteCounts or TileOffsets/TileByteCounts)." },
+        { id: 0x60010048, name: "TIFF_JPEG_THUMBNAIL",
+            description: "An embedded JPEG stream (JPEGInterchangeFormat/JPEGInterchangeFormatLength), usually the Exif thumbnail." }
+    ];
+}
+
+// ------------------------------------------------------------- walk
+
+function tiffRead(o, width, be) {
+    if (width === 1) return File.u8(o);
+    if (width === 2) return File.u16(o, be);
+    if (width === 4) return File.u32(o, be);
+    return File.u64hi(o, be) * 4294967296 + File.u64lo(o, be);
+}
+
+// Walks one TIFF structure at base (bytes up to limit). Returns null when there is no valid header.
+function tiffWalk(base, limit) {
+    var be, big, version, first, t, queue = [], seen = {}, kinds = {}, qi = 0, total = 0;
+    if (limit > File.size()) limit = File.size();
+    if (base < 0 || limit - base < 8 || !File.valid(base, 8)) return null;
+    t = File.u16(base);
+    if (t === 0x4949) be = false;
+    else if (t === 0x4D4D) be = true;
+    else return null;
+    version = File.u16(base + 2, be);
+    if (version !== 42 && version !== 43) return null;
+    big = version === 43;
+    if (big && (limit - base < 16 || File.u16(base + 4, be) !== 8)) return null;
+    first = big ? tiffRead(base + 8, 8, be) : File.u32(base + 4, be);
+    var w = { base: base, limit: limit, be: be, big: big, headerSize: big ? 16 : 8, first: first, ifds: [], truncated: false };
+    function push(off, kind, label) {
+        if (!off || seen[off] || queue.length >= TIFF_MAX_IFDS) return;
+        if (off < w.headerSize || base + off >= limit) { w.truncated = true; return; }
+        seen[off] = true;
+        queue.push({ off: off, kind: kind, label: label });
+    }
+    push(first, "main", "IFD0");
+    var mainIndex = 0;
+    while (qi < queue.length) {
+        var q = queue[qi++], at = base + q.off, cs = big ? 8 : 2, es = big ? 20 : 12, ns = big ? 8 : 4, n, i;
+        if (!File.valid(at, cs) || at + cs > limit) { w.truncated = true; continue; }
+        n = big ? tiffRead(at, 8, be) : File.u16(at, be);
+        var ifd = { offset: at, kind: q.kind, label: q.label, count: n, entries: [], next: -1, nextAt: -1 };
+        w.ifds.push(ifd);
+        if (n > 65536) { w.truncated = true; continue; }
+        for (i = 0; i < n && total < TIFF_MAX_ENTRIES; i++) {
+            var p = at + cs + i * es, tag, type, cnt, width, size, voff, e;
+            if (p + es > limit || !File.valid(p, es)) { w.truncated = true; break; }
+            tag = File.u16(p, be);
+            type = File.u16(p + 2, be);
+            cnt = big ? tiffRead(p + 4, 8, be) : File.u32(p + 4, be);
+            width = type < TIFF_WIDTHS.length ? TIFF_WIDTHS[type] : 0;
+            size = width * cnt;
+            e = { offset: p, tag: tag, type: type, count: cnt, width: width, size: size, inline: true, value: p + (big ? 12 : 8) };
+            if (width && size > ns) {
+                e.inline = false;
+                voff = tiffRead(p + (big ? 12 : 8), ns, be);
+                e.value = base + voff;
+                e.valid = voff >= 0 && e.value + size <= limit && File.valid(e.value, size);
+            } else {
+                e.valid = width > 0;
+            }
+            ifd.entries.push(e);
+            kinds[p] = q.kind;
+            total++;
+            tiffQueueChildren(w, e, q, push);
+        }
+        if (ifd.entries.length === n) {
+            var na = at + cs + n * es;
+            if (na + ns <= limit && File.valid(na, ns)) {
+                ifd.nextAt = na;
+                ifd.next = tiffRead(na, ns, be);
+                if (q.kind === "main") {
+                    mainIndex++;
+                    push(ifd.next, "main", "IFD" + mainIndex);
+                } else if (ifd.next) {
+                    push(ifd.next, q.kind, q.label + "+");
+                }
+            } else {
+                w.truncated = true;
+            }
+        }
+    }
+    w.kinds = kinds;
+    return w;
+}
+
+// Queues the directories an entry points to (SubIFDs, Exif, GPS, Interoperability, GlobalParameters).
+function tiffQueueChildren(w, e, q, push) {
+    var kind = null, k, n, width;
+    if (q.kind === "gps" || q.kind === "interop") return;
+    if (e.tag === 330 && q.kind !== "exif") kind = "sub";
+    else if (e.tag === 34665 && q.kind !== "exif") kind = "exif";
+    else if (e.tag === 34853 && q.kind !== "exif") kind = "gps";
+    else if (e.tag === 40965) kind = "interop";
+    else if (e.tag === 400 && q.kind === "main") kind = "sub";
+    if (!kind || !e.valid) return;
+    if (e.type !== 4 && e.type !== 13 && e.type !== 16 && e.type !== 18 && e.type !== 7) return;
+    width = e.type === 16 || e.type === 18 ? 8 : 4;
+    n = Math.min(e.type === 7 ? 1 : e.count, 64);
+    for (k = 0; k < n; k++) {
+        if (!File.valid(e.value + k * width, width)) return;
+        push(tiffRead(e.value + k * width, width, w.be), kind,
+            kind === "sub" ? q.label + ".SubIFD" + k : kind === "exif" ? "Exif" : kind === "gps" ? "GPS" : "Interop");
+    }
+}
+
+// The walks of every TIFF structure the including script declares, and an entry/IFD lookup.
+function tiffIndex() {
+    return Format.memo("tiff.index", function () {
+        var bases = tiffBases(), out = { walks: [], entries: {}, ifds: {}, nexts: {} }, i, j, k, w;
+        for (i = 0; i < bases.length && i < 64; i++) {
+            w = tiffWalk(bases[i].base, bases[i].limit);
+            if (!w) continue;
+            out.walks.push(w);
+            for (j = 0; j < w.ifds.length; j++) {
+                out.ifds[w.ifds[j].offset] = w.ifds[j];
+                if (w.ifds[j].nextAt >= 0) out.nexts[w.ifds[j].nextAt] = w.ifds[j];
+                for (k = 0; k < w.ifds[j].entries.length; k++) out.entries[w.ifds[j].entries[k].offset] = { e: w.ifds[j].entries[k], ifd: w.ifds[j], walk: w };
+            }
+        }
+        return out;
+    });
+}
+
+function tiffWalkOf(offset) {
+    var x = tiffIndex(), i;
+    for (i = 0; i < x.walks.length; i++) if (x.walks[i].base === offset) return x.walks[i];
+    return null;
+}
+
+// ------------------------------------------------------------- comments
+
+function tiffTagTable(kind) {
+    return kind === "exif" ? TIFF_EXIF_TAGS : kind === "gps" ? TIFF_GPS_TAGS : kind === "interop" ? TIFF_INTEROP_TAGS : TIFF_TAGS;
+}
+
+function tiffTagName(tag, kind) {
+    var s = tiffTagTable(kind)[tag];
+    if (s === undefined && kind === "exif") s = TIFF_TAGS[tag];
+    if (s === undefined && kind !== "exif" && kind !== "gps" && kind !== "interop") s = TIFF_EXIF_TAGS[tag];
+    return s;
+}
+
+function tiffTagComment(v, ds) {
+    var r = tiffIndex().entries[ds.offset], kind = r ? r.ifd.kind : "main", s = tiffTagName(v, kind);
+    var where = r ? r.ifd.label : "";
+    return (s === undefined ? (v >= 32768 ? "Private tag " + v : "Unknown tag " + v) : s) + (where ? " (" + where + ")" : "");
+}
+
+function tiffOffsetComment(v, ds) {
+    return v ? "File offset " + Util.hex(ds.offset + v, 8) : "No directory";
+}
+
+function tiffIfdComment(v, ds) {
+    var d = tiffIndex().ifds[ds.offset];
+    return d ? d.label + ", " + v + " entries" : undefined;
+}
+
+function tiffNextComment(v, ds) {
+    if (!v) return "Last directory of the chain";
+    return "File offset " + Util.hex(tiffBaseOf(ds.offset) + v, 8);
+}
+
+function tiffBaseOf(offset) {
+    var x = tiffIndex(), i, best = 0;
+    for (i = 0; i < x.walks.length; i++) if (x.walks[i].base <= offset && x.walks[i].base >= best) best = x.walks[i].base;
+    return best;
+}
+
+// Decoded values of an entry: at most max values, text for ASCII, a/b for rationals.
+function tiffValues(e, be, max) {
+    var out = [], n = Math.min(e.count, max), i, o, w = e.width, a, b, s;
+    if (!e.valid || !w) return null;
+    if (e.type === 2) {
+        s = File.bytes(e.value, Math.min(e.count, 512));
+        while (s.length && s.charCodeAt(s.length - 1) === 0) s = s.substring(0, s.length - 1);
+        return "\"" + imgText(s, 256) + "\"";
+    }
+    if (e.type === 7 && e.count > 16) n = 16;
+    for (i = 0; i < n; i++) {
+        o = e.value + i * w;
+        switch (e.type) {
+        case 1: case 7: out.push("" + File.u8(o)); break;
+        case 6: out.push("" + File.i8(o)); break;
+        case 3: out.push("" + File.u16(o, be)); break;
+        case 8: out.push("" + File.i16(o, be)); break;
+        case 4: case 13: out.push("" + File.u32(o, be)); break;
+        case 9: out.push("" + File.i32(o, be)); break;
+        case 5: a = File.u32(o, be); b = File.u32(o + 4, be); out.push(a + "/" + b + (b ? " (" + imgNum(a / b) + ")" : "")); break;
+        case 10: a = File.i32(o, be); b = File.i32(o + 4, be); out.push(a + "/" + b + (b ? " (" + imgNum(a / b) + ")" : "")); break;
+        case 11: out.push(imgNum(imgF32(File.u32(o, be)))); break;
+        case 12: out.push(imgNum(imgF64(File.u32(o + (be ? 0 : 4), be), File.u32(o + (be ? 4 : 0), be)))); break;
+        case 16: case 18: out.push("" + tiffRead(o, 8, be)); break;
+        case 17: out.push("" + (File.i32(o + (be ? 0 : 4), be) * 4294967296 + File.u32(o + (be ? 4 : 0), be))); break;
+        default: return null;
+        }
+    }
+    s = out.join(", ");
+    if (e.count > n) s += ", ... (" + e.count + " values)";
+    return s;
+}
+
+// The meaning of a single enumerated value, or of NewSubfileType flags.
+function tiffValueName(e, kind, be) {
+    var map, v;
+    if (!e.valid || e.count !== 1 || (e.type !== 3 && e.type !== 4 && e.type !== 1)) return null;
+    v = e.type === 3 ? File.u16(e.value, be) : e.type === 4 ? File.u32(e.value, be) : File.u8(e.value);
+    if (kind !== "exif" && kind !== "gps" && kind !== "interop" && e.tag === 254) return imgFlags(v, TIFF_SUBFILE_FLAGS, 2);
+    if (kind === "exif" && e.tag === 37385) {
+        return (v & 1 ? "Flash fired" : "Flash did not fire") + ((v & 0x40) ? ", red-eye reduction" : "") +
+            ((v >>> 3 & 3) === 1 ? ", compulsory firing" : (v >>> 3 & 3) === 2 ? ", compulsory suppression" : (v >>> 3 & 3) === 3 ? ", auto mode" : "") +
+            ((v & 0x20) ? ", no flash function" : "");
+    }
+    map = kind === "exif" ? TIFF_EXIF_VALUE_NAMES[e.tag] : (kind === "main" || kind === "sub") ? TIFF_VALUE_NAMES[e.tag] : undefined;
+    if (!map) return null;
+    return map[v] === undefined ? null : map[v];
+}
+
+function tiffEntryText(ds) {
+    var r = tiffIndex().entries[ds.offset], s, name;
+    if (!r) return undefined;
+    s = tiffValues(r.e, r.walk.be, 16);
+    if (s === null) return undefined;
+    name = tiffValueName(r.e, r.ifd.kind, r.walk.be);
+    return name ? s + " (" + name + ")" : s;
+}
+
+function tiffInlineDisplay(v, ds) { return tiffEntryText(ds); }
+
+function tiffValueOffsetComment(v, ds) {
+    var r = tiffIndex().entries[ds.offset], s;
+    if (!r) return undefined;
+    if (!r.e.valid) return "Value outside the file";
+    s = tiffEntryText(ds);
+    return "File offset " + Util.hex(r.e.value, 8) + (s !== undefined ? ": " + s : "");
+}
+
+// TIFF_VALUE: one field covering the value, decoded.
+function tiffValueEntryAt(offset) {
+    var x = tiffIndex();
+    return Format.memo("tiff.values", function () {
+        var m = {}, kk;
+        for (kk in x.entries) {
+            if (!x.entries[kk].e.inline) m[x.entries[kk].e.value] = x.entries[kk];
+        }
+        return m;
+    })[offset];
+}
+
+function tiffValueFields(ds) {
+    var r = tiffValueEntryAt(ds.offset), f, name;
+    if (!r || ds.totalSize !== r.e.size) return [];
+    name = tiffTagName(r.e.tag, r.ifd.kind);
+    if (r.e.type === 2) {
+        f = chars(name || "value", r.e.size);
+        f.display = function (v) { return tiffValues(r.e, r.walk.be, 64); };
+    } else {
+        f = bytes(name || ("tag_" + r.e.tag), r.e.size);
+        f.display = function (v, d) {
+            var q = tiffValueEntryAt(d.offset), s;
+            if (!q) return undefined;
+            s = tiffValues(q.e, q.walk.be, 64);
+            return s === null ? undefined : s;
+        };
+    }
+    f.comment = function (v, d) {
+        var q = tiffValueEntryAt(d.offset);
+        return q ? (TIFF_TYPES[q.e.type] || "?") + "[" + q.e.count + "] of " + q.ifd.label : undefined;
+    };
+    return layout([f]);
+}
+
+// ------------------------------------------------------------- scan
+
+function tiffU(e, be, i) {
+    var o = e.value + i * e.width;
+    return e.width === 2 ? File.u16(o, be) : e.width === 4 ? File.u32(o, be) : tiffRead(o, 8, be);
+}
+
+// Reports one walk: header, directories, entries, out-of-line values, image data and thumbnails.
+function tiffScanWalk(w) {
+    var be = w.be, big = w.big, sfx = be ? "_BE" : "_LE", pre = big ? "BIGTIFF_" : "TIFF_", i, j, d, e, done = {};
+    Structs.add(pre + "HEADER" + sfx, w.base, w.headerSize);
+    for (i = 0; i < w.ifds.length; i++) {
+        d = w.ifds[i];
+        Structs.add(pre + "IFD_COUNT" + sfx, d.offset, big ? 8 : 2);
+        for (j = 0; j < d.entries.length; j++) {
+            e = d.entries[j];
+            Structs.add(pre + "IFD_ENTRY_" + (e.inline ? "INLINE" : "OFFSET") + sfx, e.offset, big ? 20 : 12);
+        }
+        if (d.nextAt >= 0) Structs.add(pre + "NEXT_IFD" + sfx, d.nextAt, big ? 8 : 4);
+    }
+    for (i = 0; i < w.ifds.length; i++) {
+        d = w.ifds[i];
+        for (j = 0; j < d.entries.length; j++) {
+            e = d.entries[j];
+            if (!e.inline && e.valid && e.size > 0 && !done[e.value] && Structs.count() < 250000) {
+                done[e.value] = true;
+                Structs.add("TIFF_VALUE", e.value, e.size);
+            }
+        }
+        tiffScanData(w, d, 273, 279, "TIFF_IMAGE_DATA", done);
+        tiffScanData(w, d, 324, 325, "TIFF_IMAGE_DATA", done);
+        tiffScanData(w, d, 513, 514, "TIFF_JPEG_THUMBNAIL", done);
+    }
+}
+
+function tiffFind(d, tag) {
+    var j;
+    for (j = 0; j < d.entries.length; j++) if (d.entries[j].tag === tag) return d.entries[j];
+    return null;
+}
+
+// Strips/tiles (offsets tag + byte counts tag), at most 4096 per directory.
+function tiffScanData(w, d, offTag, sizeTag, name, done) {
+    var a = tiffFind(d, offTag), b = tiffFind(d, sizeTag), n, i, o, s;
+    if (!a || !b || !a.valid || !b.valid || a.count !== b.count && offTag !== 513) return;
+    if ((a.width !== 2 && a.width !== 4 && a.width !== 8) || (b.width !== 2 && b.width !== 4 && b.width !== 8)) return;
+    n = Math.min(offTag === 513 ? 1 : a.count, 4096);
+    for (i = 0; i < n && Structs.count() < 250000; i++) {
+        o = w.base + tiffU(a, w.be, i);
+        s = tiffU(b, w.be, i);
+        if (s > 0 && !done[o] && o + s <= w.limit && File.valid(o, s)) {
+            done[o] = true;
+            Structs.add(name, o, s, RAW);
+        }
+    }
+}

@@ -1,0 +1,63 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// Sony PlayStation TIM: 8-byte header (id 0x10, flags: pixel mode and CLUT flag), an optional CLUT block
+// (block header + 16-bit colour entries, shown as a table), and the image block (header + pixel words).
+// Colours are 15-bit BGR with the semi-transparency (STP) bit. Ids 0x600B003A/B are the schema engine's.
+
+include("_image_common");
+
+function fileTypes() { return ["SONY_TIM"]; }
+
+var TIM_MODES = { 0: "4 bpp, CLUT", 1: "8 bpp, CLUT", 2: "16 bpp direct (15-bit BGR + STP)", 3: "24 bpp direct", 4: "Mixed" };
+
+function timFlags(v) {
+    return (TIM_MODES[v & 7] || "Unknown pixel mode " + (v & 7)) + (v & 8 ? ", CLUT present" : ", no CLUT") +
+        (v & ~15 ? ", reserved bits " + Util.hex(v & ~15, 8) : "");
+}
+
+function timColor(v) {
+    return "R " + (v & 31) + ", G " + ((v >>> 5) & 31) + ", B " + ((v >>> 10) & 31) + (v & 0x8000 ? ", STP" : "") +
+        (v === 0 ? " (transparent black)" : "");
+}
+
+function timPixels(v, ds) {
+    var flags = File.u32(4), mode = flags & 7;
+    var px = mode === 0 ? v * 4 : mode === 1 ? v * 2 : mode === 2 ? v : mode === 3 ? Math.floor(v * 2 / 3) : -1;
+    if (ds.offset === 8 && (flags & 8)) return v + " colours per CLUT row";
+    return px >= 0 ? v + " words = " + px + " pixels" : undefined;
+}
+
+function structs() {
+    return [
+        { id: 0x600B003A, name: "tim_header", description: "TIM header: id and flags.",
+            fields: [ u32("magic", SIGNATURE, function (v) { return v === 0x10 ? "TIM id 0x10, version 0" : "Unexpected id"; }),
+                u32("flags", FLAGS, timFlags) ] },
+        { id: 0x600B003B, name: "tim_block", description: "Header of the CLUT or image block: size, VRAM position and size in 16-bit words.",
+            fields: [ imgDesc(u32("block_size", SIZE), "Size of the block including this 12-byte header"),
+                u16("vram_x"), u16("vram_y"), u16("width_words", NONE, timPixels), u16("height") ] },
+        { id: 0x600B0100, name: "tim_clut_entry", description: "A CLUT colour: 5 bits each of red, green, blue and the STP bit.",
+            fields: [ u16("color", NONE, timColor) ] },
+        { id: 0x600B0101, name: "tim_pixel_data", description: "Pixel words of the image block (CLUT indices or direct colours)." }
+    ];
+}
+
+function scan() {
+    var size = File.size(), flags, at = 8, i, n, w, h, blocks;
+    if (size < 8) return false;
+    Structs.add("tim_header", 0, 8);
+    flags = File.u32(4);
+    blocks = flags & 8 ? 2 : 1;
+    for (i = 0; i < blocks && at + 12 <= size; i++) {
+        n = File.u32(at);
+        w = File.u16(at + 8);
+        h = File.u16(at + 10);
+        Structs.add("tim_block", at, 12);
+        if (n < 12 || at + n > size) { imgRaw(at + 12, size - at - 12); return true; }
+        if (i === 0 && blocks === 2 && w * h * 2 === n - 12 && w * h > 0) Structs.table("tim_clut_entry", at + 12, 2, w * h);
+        else if (n > 12) Structs.add("tim_pixel_data", at + 12, n - 12, RAW);
+        at += n;
+    }
+    if (at < size) Structs.raw(at, size - at);
+    return true;
+}

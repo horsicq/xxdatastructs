@@ -1,0 +1,34 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// Microsoft Paint (.msp, little endian): 32-byte header "DanM" (v1) or "LinS" (v2), u16 width,
+// height, x/y aspect, printer x/y aspect, printer width/height, two reserved words, u16 XOR
+// checksum (all header words XOR to 0), u16 padding. v1: raw 1-bit rows (set bit = white);
+// v2: u16 row map (packed size of each row), then RLE rows.
+
+function fileTypes() { return ["MS_PAINT"]; }
+
+function structs() {
+    return [
+        { id: 1, name: "MSP_HEADER", description: "MS Paint header.", fields: [
+            chars("magic", 4, SIGNATURE), u16("width"), u16("height"), u16("x_aspect"), u16("y_aspect"),
+            u16("printer_x_aspect"), u16("printer_y_aspect"), u16("printer_width"), u16("printer_height"),
+            u16("x_aspect_correction"), u16("y_aspect_correction"), u16("checksum", CHECKSUM), u16("padding", RESERVED) ] },
+        { id: 2, name: "ROW_MAP", description: "Version 2: packed size of every row (u16 each)." },
+        { id: 3, name: "BITMAP", description: "Pixel rows (version 1 raw, version 2 RLE)." }
+    ];
+}
+
+function scan() {
+    var n = File.size(), h, at = 32;
+    if (n < 32) return false;
+    Structs.add("MSP_HEADER", 0, 32);
+    h = File.u16(6);
+    if (File.u8(0) === 0x4C) {
+        if (!File.valid(32, 2 * h)) return true;
+        Structs.add("ROW_MAP", 32, 2 * h);
+        at += 2 * h;
+    }
+    if (n > at) Structs.add("BITMAP", at, n - at);
+    return true;
+}

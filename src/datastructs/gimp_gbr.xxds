@@ -1,0 +1,42 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// GIMP brush (.gbr), big endian: header (size, version 1/2, size, bytes per pixel, version 2: magic 'GIMP'
+// and spacing), the NUL-terminated UTF-8 brush name, then width * height * bytes of pixels (1 = greyscale
+// mask, 4 = RGBA). Id 0x6006001C is the schema engine's; new ones 0x60060100 up.
+
+include("_image_common");
+
+function fileTypes() { return ["GIMP_GBR"]; }
+
+function gbrFields(ds) {
+    var v = File.u32(4, true), out = [ imgDesc(u32("header_size", SIZE), "Header size including the brush name"),
+        u32("version", ID, imgEnum({ 1: "Version 1 (no magic, no spacing)", 2: "Version 2", 3: "Version 3 (16-bit greyscale)" })),
+        u32("width"), u32("height"), u32("bytes_per_pixel", SIZE, imgEnum({ 1: "Greyscale mask", 2: "16-bit greyscale", 4: "RGBA" })) ];
+    if (v >= 2 && ds.totalSize >= 28) out.push(chars("magic", 4, SIGNATURE), u32("spacing_percent", NONE, function (x) { return x + "% of the brush width"; }));
+    return layout(out);
+}
+
+function structs() {
+    return [
+        { id: 0x6006001C, name: "gimp_gbr_header", endian: BE, fields: gbrFields, description: "Brush header." },
+        { id: 0x60060100, name: "gimp_gbr_name", description: "Brush name, UTF-8, NUL-terminated.",
+            fields: function (ds) { return layout([ imgTextField("name", ds.totalSize) ]); } },
+        { id: 0x60060101, name: "gimp_gbr_pixels", description: "Brush pixels, row by row." }
+    ];
+}
+
+function scan() {
+    var size = File.size(), hs, v, fixed, n;
+    if (size < 20) return false;
+    hs = File.u32(0, true);
+    v = File.u32(4, true);
+    fixed = v >= 2 ? 28 : 20;
+    Structs.add("gimp_gbr_header", 0, fixed);
+    if (hs > fixed && hs <= size) Structs.add("gimp_gbr_name", fixed, hs - fixed);
+    if (hs < fixed || hs > size) return true;
+    n = File.u32(8, true) * File.u32(12, true) * File.u32(16, true);
+    if (n > 0) imgRaw(hs, n, "gimp_gbr_pixels");
+    if (hs + n < size) Structs.raw(hs + n, size - hs - n);
+    return true;
+}

@@ -1,0 +1,136 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// Device-independent bitmap (DIB) headers shared by bmp.xxds and ico.xxds: BITMAPCOREHEADER (12),
+// OS/2 BITMAPINFOHEADER2 (16..64), BITMAPINFOHEADER (40), BITMAPV2INFOHEADER (52), BITMAPV3INFOHEADER (56),
+// BITMAPV4HEADER (108), BITMAPV5HEADER (124), bit-field masks and colour tables. Include _image_common first.
+//
+// Ids 0x6001000F..0x60010016 are those of the retired schema engine; new ones 0x60010400 up.
+
+var DIB_COMPRESSION = { 0: "BI_RGB (uncompressed)", 1: "BI_RLE8", 2: "BI_RLE4", 3: "BI_BITFIELDS (OS/2: Huffman 1D)",
+    4: "BI_JPEG (OS/2: RLE24)", 5: "BI_PNG", 6: "BI_ALPHABITFIELDS", 11: "BI_CMYK", 12: "BI_CMYKRLE8", 13: "BI_CMYKRLE4" };
+var DIB_CSTYPE = { 0: "LCS_CALIBRATED_RGB", 0x73524742: "LCS_sRGB ('sRGB')", 0x57696E20: "LCS_WINDOWS_COLOR_SPACE ('Win ')",
+    0x4C494E4B: "PROFILE_LINKED ('LINK')", 0x4D424544: "PROFILE_EMBEDDED ('MBED')" };
+var DIB_INTENT = { 1: "LCS_GM_BUSINESS (saturation)", 2: "LCS_GM_GRAPHICS (relative colorimetric)",
+    4: "LCS_GM_IMAGES (perceptual)", 8: "LCS_GM_ABS_COLORIMETRIC" };
+
+function dibBitCount(v) {
+    return { 0: "Implied by JPEG/PNG data", 1: "Monochrome", 2: "4 colours (Windows CE)", 4: "16 colours", 8: "256 colours",
+        16: "16 bpp", 24: "24 bpp (BGR)", 32: "32 bpp", 64: "64 bpp (scRGB)" }[v] || "Unusual bit count";
+}
+
+function dibHeight(v) { return v < 0 ? "Top-down, " + (-v) + " rows" : "Bottom-up, " + v + " rows"; }
+
+function dibMeter(v) { return v ? imgNum(v * 0.0254) + " DPI" : undefined; }
+
+function dibFixed(v) { return imgNum(v / 1073741824); }
+
+function dibGamma(v) { return imgNum(v / 65536); }
+
+function dibMask(v) {
+    var shift = 0, bits = 0, x = v >>> 0;
+    if (!x) return "No bits";
+    while (!(x & 1)) { x >>>= 1; shift++; }
+    while (x & 1) { x >>>= 1; bits++; }
+    return bits + " bits at bit " + shift + (x ? " (not contiguous)" : "");
+}
+
+// The fields of a DIB header of size n (the first u32), up to the bytes present.
+function dibHeaderFields(ds) {
+    var n = File.valid(ds.offset, 4) ? File.u32(ds.offset) : 0, out, ep, i, c;
+    if (n === 12) {
+        return layout([ imgDesc(u32("bcSize", SIZE), "Size of this header: 12"), u16("bcWidth"), u16("bcHeight"),
+            u16("bcPlanes", COUNT, function (v) { return v === 1 ? undefined : "Must be 1"; }), u16("bcBitCount", NONE, dibBitCount) ]);
+    }
+    if (n < 16 || ds.totalSize < 16) return [];
+    out = [ imgDesc(u32("biSize", SIZE, function (v) {
+            return { 16: "OS/2 BITMAPINFOHEADER2 (short)", 40: "BITMAPINFOHEADER", 52: "BITMAPV2INFOHEADER", 56: "BITMAPV3INFOHEADER",
+                64: "OS/2 BITMAPINFOHEADER2", 108: "BITMAPV4HEADER", 124: "BITMAPV5HEADER" }[v]; }), "Size of this header; selects the version"),
+        i32("biWidth"), i32("biHeight", NONE, dibHeight), u16("biPlanes", COUNT), u16("biBitCount", NONE, dibBitCount) ];
+    if (n >= 20 && ds.totalSize >= 20) out.push(u32("biCompression", ID, imgEnum(DIB_COMPRESSION)));
+    if (n >= 24 && ds.totalSize >= 24) out.push(u32("biSizeImage", SIZE));
+    if (n >= 32 && ds.totalSize >= 32) out.push(i32("biXPelsPerMeter", NONE, dibMeter), i32("biYPelsPerMeter", NONE, dibMeter));
+    if (n >= 40 && ds.totalSize >= 40) out.push(u32("biClrUsed", COUNT, function (v) { return v === 0 ? "Default: 2^biBitCount for <= 8 bpp" : undefined; }),
+        u32("biClrImportant", COUNT, function (v) { return v === 0 ? "All colours are important" : undefined; }));
+    if (n === 64 || (n > 40 && n < 52)) {
+        // OS/2 2.x extension.
+        if (ds.totalSize >= 64 && n === 64) out.push(u16("usUnits", ID, imgEnum({ 0: "Pixels per metre" })), u16("usReserved", RESERVED),
+            u16("usRecording", ID, imgEnum({ 0: "Bottom-up" })), u16("usRendering", ID, imgEnum({ 0: "None", 1: "Error diffusion", 2: "PANDA", 3: "Super-circle" })),
+            u32("cSize1"), u32("cSize2"), u32("ulColorEncoding", ID, imgEnum({ 0: "RGB" })), u32("ulIdentifier"));
+        return layout(out);
+    }
+    if (n >= 52 && ds.totalSize >= 52) out.push(u32("bV4RedMask", FLAGS, dibMask), u32("bV4GreenMask", FLAGS, dibMask), u32("bV4BlueMask", FLAGS, dibMask));
+    if (n >= 56 && ds.totalSize >= 56) out.push(u32("bV4AlphaMask", FLAGS, dibMask));
+    if (n >= 108 && ds.totalSize >= 108) {
+        out.push(u32("bV4CSType", ID, imgEnum(DIB_CSTYPE)));
+        ep = ["Red", "Green", "Blue"];
+        for (i = 0; i < 3; i++) for (c = 0; c < 3; c++) out.push(i32("bV4Endpoints.ciexyz" + ep[i] + ".ciexyz" + "XYZ".charAt(c), NONE, dibFixed));
+        out.push(u32("bV4GammaRed", NONE, dibGamma), u32("bV4GammaGreen", NONE, dibGamma), u32("bV4GammaBlue", NONE, dibGamma));
+    }
+    if (n >= 124 && ds.totalSize >= 124) out.push(u32("bV5Intent", ID, imgEnum(DIB_INTENT)),
+        imgDesc(u32("bV5ProfileData", OFFSET), "Offset of the ICC profile or linked profile name from the start of this header"),
+        u32("bV5ProfileSize", SIZE), u32("bV5Reserved", RESERVED));
+    return layout(out);
+}
+
+function dibStructs() {
+    return [
+        { id: 0x6001000F, name: "BITMAPCOREHEADER", fields: dibHeaderFields, description: "OS/2 1.x / Windows 2.x DIB header (12 bytes)." },
+        { id: 0x60010010, name: "BITMAPINFOHEADER", fields: dibHeaderFields, description: "Windows 3.x DIB header (40 bytes)." },
+        { id: 0x60010011, name: "BITMAPV4HEADER", fields: dibHeaderFields, description: "Windows 95 DIB header with masks and colour space (108 bytes)." },
+        { id: 0x60010012, name: "BITMAPV5HEADER", fields: dibHeaderFields, description: "Windows 98 DIB header with intent and ICC profile (124 bytes)." },
+        { id: 0x60010400, name: "OS2_BITMAPINFOHEADER2", fields: dibHeaderFields, description: "OS/2 2.x DIB header (16..64 bytes)." },
+        { id: 0x60010401, name: "BITMAPV2INFOHEADER", fields: dibHeaderFields, description: "BITMAPINFOHEADER with RGB masks (52 bytes, Adobe)." },
+        { id: 0x60010402, name: "BITMAPV3INFOHEADER", fields: dibHeaderFields, description: "BITMAPINFOHEADER with RGBA masks (56 bytes, Adobe)." },
+        { id: 0x60010013, name: "RGBTRIPLE", description: "A colour table entry of a core (12-byte header) DIB.",
+            fields: [ u8("rgbtBlue"), u8("rgbtGreen"), u8("rgbtRed") ] },
+        { id: 0x60010014, name: "RGBQUAD", description: "A colour table entry.",
+            fields: [ u8("rgbBlue"), u8("rgbGreen"), u8("rgbRed"), u8("rgbReserved", RESERVED) ] },
+        { id: 0x60010015, name: "BITMAP_BITFIELDS", description: "Red, green and blue masks after a 40-byte header (BI_BITFIELDS).",
+            fields: [ u32("red_mask", FLAGS, dibMask), u32("green_mask", FLAGS, dibMask), u32("blue_mask", FLAGS, dibMask) ] },
+        { id: 0x60010016, name: "BITMAP_ALPHA_BITFIELDS", description: "RGBA masks after a 40-byte header (BI_ALPHABITFIELDS).",
+            fields: [ u32("red_mask", FLAGS, dibMask), u32("green_mask", FLAGS, dibMask), u32("blue_mask", FLAGS, dibMask), u32("alpha_mask", FLAGS, dibMask) ] },
+        { id: 0x60010403, name: "BMP_PIXEL_DATA", description: "The pixel array (or JPEG/PNG stream for BI_JPEG/BI_PNG)." },
+        { id: 0x60010404, name: "BMP_ICC_PROFILE", description: "Embedded ICC colour profile of a V5 header (PROFILE_EMBEDDED)." },
+        { id: 0x60010405, name: "BMP_LINKED_PROFILE", description: "File name of a linked colour profile (PROFILE_LINKED).",
+            fields: function (ds) { return layout([ imgTextField("profile_file_name", ds.totalSize) ]); } },
+        { id: 0x60010406, name: "BMP_GAP", description: "Bytes between structures that no header accounts for." }
+    ];
+}
+
+function dibHeaderName(n) {
+    return { 12: "BITMAPCOREHEADER", 40: "BITMAPINFOHEADER", 52: "BITMAPV2INFOHEADER", 56: "BITMAPV3INFOHEADER",
+        108: "BITMAPV4HEADER", 124: "BITMAPV5HEADER" }[n] || (n >= 16 && n <= 64 ? "OS2_BITMAPINFOHEADER2" : null);
+}
+
+// Reports a DIB at o (header, masks, colour table). Returns { end: offset after the colour table, header facts } or null.
+function dibScan(o, limit, pixelsAt) {
+    var n, name, bits, comp = 0, colors = 0, at, entry, w, h;
+    if (o + 16 > limit || !File.valid(o, 4)) return null;
+    n = File.u32(o);
+    name = dibHeaderName(n);
+    if (!name || o + n > limit) return null;
+    Structs.add(name, o, n);
+    at = o + n;
+    if (n === 12) {
+        w = File.u16(o + 4); h = File.u16(o + 6); bits = File.u16(o + 10);
+        entry = 3;
+    } else {
+        w = File.i32(o + 4); h = File.i32(o + 8); bits = File.u16(o + 14);
+        if (n >= 20) comp = File.u32(o + 16);
+        if (n >= 36) colors = File.u32(o + 32);
+        entry = 4;
+        if (n === 40 && (comp === 3 || comp === 6) && at + (comp === 6 ? 16 : 12) <= limit) {
+            Structs.add(comp === 6 ? "BITMAP_ALPHA_BITFIELDS" : "BITMAP_BITFIELDS", at, comp === 6 ? 16 : 12);
+            at += comp === 6 ? 16 : 12;
+        }
+    }
+    if (!colors && bits <= 8 && bits > 0) colors = 1 << bits;
+    if (pixelsAt > at && colors * entry > pixelsAt - at) colors = Math.floor((pixelsAt - at) / entry);
+    if (colors > 65536) colors = 0;
+    if (colors && at + colors * entry <= limit) {
+        Structs.table(entry === 3 ? "RGBTRIPLE" : "RGBQUAD", at, entry, colors);
+        at += colors * entry;
+    }
+    return { end: at, size: n, width: w, height: h, bits: bits, compression: comp };
+}

@@ -1,0 +1,389 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// PNG and APNG (PNG 3rd edition, W3C 2025): signature, then chunks of length (4, BE), type (4), data, CRC-32.
+// Every known chunk's data is decoded: IHDR, PLTE (table of RGB entries), tRNS, gAMA, cHRM, sRGB, iCCP,
+// tEXt, zTXt, iTXt, bKGD, pHYs, sBIT, hIST, sPLT, tIME, oFFs, pCAL, sCAL, sTER, cICP, mDCv, cLLi, eXIf (its
+// TIFF directories through _tiff_ifd.xxds), acTL, fcTL, fdAT. IDAT/fdAT image data and unknown chunk data
+// stay raw. The CRC comment says whether the stored CRC matches the chunk. A chunk that runs past the end
+// of the file is reported up to its header; the rest of the file is raw data.
+//
+// Ids 0x60010001..0x6001000D are those of the retired schema engine; new structures use 0x60010100 up.
+
+include("_image_common");
+include("_tiff_ifd");
+
+function fileTypes() { return ["PNG"]; }
+
+var PNG_MAX_CHUNKS = 100000;
+
+var PNG_COLOR_TYPES = { 0: "Greyscale", 2: "Truecolour", 3: "Indexed-colour", 4: "Greyscale with alpha",
+    6: "Truecolour with alpha" };
+
+var PNG_CHUNK_NAMES = {
+    IHDR: "Image header", PLTE: "Palette", IDAT: "Image data", IEND: "Image trailer", tRNS: "Transparency",
+    cHRM: "Primary chromaticities and white point", gAMA: "Image gamma", iCCP: "Embedded ICC profile",
+    sBIT: "Significant bits", sRGB: "Standard RGB colour space", cICP: "Coding-independent code points",
+    mDCv: "Mastering display colour volume", cLLi: "Content light level information", tEXt: "Textual data",
+    zTXt: "Compressed textual data", iTXt: "International textual data", bKGD: "Background colour",
+    hIST: "Image histogram", pHYs: "Physical pixel dimensions", sPLT: "Suggested palette", eXIf: "Exif data",
+    tIME: "Image last-modification time", acTL: "Animation control", fcTL: "Frame control", fdAT: "Frame data",
+    oFFs: "Image offset", pCAL: "Pixel calibration", sCAL: "Physical scale", sTER: "Stereo image indicator",
+    gIFg: "GIF graphic control extension", gIFx: "GIF application extension", fRAc: "Fractal parameters",
+    dSIG: "Digital signature", CgBI: "Apple CgBI (iOS optimized PNG)", iDOT: "Apple multithreaded decoding offsets",
+    vpAg: "Virtual page (ImageMagick)", caNv: "Canvas (ImageMagick)", orNT: "Orientation", skMf: "Skitch",
+    mkBF: "Fireworks", mkTS: "Fireworks", prVW: "Fireworks preview", npTc: "Android nine-patch",
+    npLb: "Android nine-patch layout bounds", npOl: "Android nine-patch outline", JDAT: "JNG image data" };
+
+// ------------------------------------------------------------- chunk walk
+
+function pngType(o) { return File.bytes(o, 4); }
+
+// All chunks: { offset, length, type, data, crcAt, complete }. Memoized; also used by the comment hooks.
+function pngChunks() {
+    return Format.memo("png.chunks", function () {
+        var out = [], at = 8, size = File.size(), n, t;
+        while (at + 8 <= size && out.length < PNG_MAX_CHUNKS) {
+            n = File.u32(at, true);
+            t = pngType(at + 4);
+            if (n > 0x7FFFFFFF || at + 12 + n > size) {
+                out.push({ offset: at, length: n, type: t, data: at + 8, crcAt: -1, complete: false });
+                break;
+            }
+            out.push({ offset: at, length: n, type: t, data: at + 8, crcAt: at + 8 + n, complete: true });
+            at += 12 + n;
+            if (t === "IEND") break;
+        }
+        return out;
+    });
+}
+
+function pngChunkAt(offset, key) {
+    var c = pngChunks(), lo = 0, hi = c.length - 1, m;
+    while (lo <= hi) {
+        m = (lo + hi) >> 1;
+        if (c[m][key] === offset) return c[m];
+        if (c[m][key] < offset) lo = m + 1; else hi = m - 1;
+    }
+    return null;
+}
+
+function pngHeader() {
+    return Format.memo("png.ihdr", function () {
+        if (!File.valid(8, 25) || pngType(12) !== "IHDR") return null;
+        return { width: File.u32(16, true), height: File.u32(20, true), depth: File.u8(24), color: File.u8(25) };
+    });
+}
+
+// ------------------------------------------------------------- comments
+
+function pngChunkTypeComment(v) {
+    var t = "" + v, name = PNG_CHUNK_NAMES[t], flags = [], c, i;
+    if (t.length !== 4) return undefined;
+    for (i = 0; i < 4; i++) {
+        c = t.charCodeAt(i);
+        if (!((c >= 65 && c <= 90) || (c >= 97 && c <= 122))) return "Invalid chunk type";
+    }
+    flags.push(t.charCodeAt(0) & 32 ? "ancillary" : "critical");
+    flags.push(t.charCodeAt(1) & 32 ? "private" : "public");
+    if (t.charCodeAt(2) & 32) flags.push("reserved bit set");
+    flags.push(t.charCodeAt(3) & 32 ? "safe to copy" : "unsafe to copy");
+    return (name ? name + "; " : "") + flags.join(", ");
+}
+
+function pngCrcComment(v, ds) {
+    var c = pngChunkAt(ds.offset, "crcAt"), crc;
+    if (!c || c.length > 64 * 1024 * 1024) return undefined;
+    crc = File.crc32(c.offset + 4, c.length + 4) >>> 0;
+    return crc === (v >>> 0) ? "CRC OK" : "CRC mismatch, computed " + Util.hex(crc, 8);
+}
+
+function pngDepthComment(v) {
+    var h = pngHeader(), ok;
+    if (!h) return undefined;
+    ok = { 0: [1, 2, 4, 8, 16], 2: [8, 16], 3: [1, 2, 4, 8], 4: [8, 16], 6: [8, 16] }[h.color];
+    if (!ok) return undefined;
+    for (var i = 0; i < ok.length; i++) if (ok[i] === v) return v + " bits per sample";
+    return "Invalid for colour type " + h.color;
+}
+
+function pngSizeComment(v) { return v === 0 || v > 0x7FFFFFFF ? "Invalid (must be 1..2^31-1)" : undefined; }
+
+function pngGamma(v) { return "Gamma " + imgNum(v / 100000) + (v ? " (display exponent " + imgNum(100000 / v) + ")" : ""); }
+function pngCoord(v) { return imgNum(v / 100000); }
+
+
+function pngDelayComment(v, ds) {
+    var den = File.u16(ds.offset + 22, true);
+    if (den === 0) den = 100;
+    return "Frame delay " + imgNum(File.u16(ds.offset + 20, true) / den) + " s";
+}
+
+function pngPhysComment(v, ds) {
+    var unit = File.u8(ds.offset + 8);
+    return unit === 1 ? imgNum(v * 0.0254) + " DPI" : undefined;
+}
+
+var PNG_CICP_PRIMARIES = { 1: "BT.709 / sRGB", 4: "BT.470M", 5: "BT.601 625", 6: "BT.601 525", 7: "SMPTE 240M",
+    8: "Generic film", 9: "BT.2020", 10: "SMPTE ST 428-1 (XYZ)", 11: "SMPTE RP 431-2 (DCI-P3)",
+    12: "SMPTE EG 432-1 (Display P3)", 22: "EBU Tech 3213-E" };
+var PNG_CICP_TRANSFER = { 1: "BT.709", 4: "Gamma 2.2", 5: "Gamma 2.8", 6: "BT.601", 7: "SMPTE 240M", 8: "Linear",
+    9: "Log 100:1", 10: "Log 316:1", 11: "IEC 61966-2-4", 12: "BT.1361", 13: "sRGB", 14: "BT.2020 10-bit",
+    15: "BT.2020 12-bit", 16: "SMPTE ST 2084 (PQ)", 17: "SMPTE ST 428-1", 18: "ARIB STD-B67 (HLG)" };
+
+// ------------------------------------------------------------- variable layouts
+
+// keyword\0 then the rest; returns { k: keyword length without NUL } or null.
+function pngKeyword(o, n) {
+    var z = File.cstrSize(o, Math.min(n, 80));
+    return z < 2 ? null : z;
+}
+
+function pngTextFields(ds) {
+    var z = pngKeyword(ds.offset, ds.totalSize), out;
+    if (z === null) return [];
+    out = [ imgDesc(imgTextField("keyword", z), "Keyword, 1-79 Latin-1 characters and a NUL") ];
+    if (ds.totalSize > z) out.push(imgDesc(imgTextField("text", ds.totalSize - z), "Latin-1 text, not NUL-terminated"));
+    return layout(out);
+}
+
+function pngZtxtFields(ds) {
+    var z = pngKeyword(ds.offset, ds.totalSize), out;
+    if (z === null || ds.totalSize < z + 1) return [];
+    out = [ imgTextField("keyword", z), u8("compression_method", ID, { 0: "Deflate (zlib)" }) ];
+    if (ds.totalSize > z + 1) out.push(imgDesc(imgHexField("compressed_text", ds.totalSize - z - 1), "zlib stream of the Latin-1 text"));
+    return layout(out);
+}
+
+function pngItxtFields(ds) {
+    var o = ds.offset, n = ds.totalSize, z = pngKeyword(o, n), p, l, t, out;
+    if (z === null || n < z + 2) return [];
+    out = [ imgTextField("keyword", z), u8("compression_flag", FLAGS, { 0: "Uncompressed", 1: "Compressed" }),
+        u8("compression_method", ID, { 0: "Deflate (zlib)" }) ];
+    p = z + 2;
+    l = File.cstrSize(o + p, n - p);
+    if (l < 1) return layout(out);
+    out.push(imgDesc(imgTextField("language_tag", l), "RFC 3066 language tag, may be empty"));
+    p += l;
+    t = File.cstrSize(o + p, n - p);
+    if (t < 1) return layout(out);
+    out.push(imgDesc(imgTextField("translated_keyword", t), "The keyword in the language, UTF-8"));
+    p += t;
+    if (p < n) {
+        if (File.u8(o + z)) out.push(imgDesc(imgHexField("compressed_text", n - p), "zlib stream of the UTF-8 text"));
+        else out.push(imgDesc(imgTextField("text", n - p), "UTF-8 text"));
+    }
+    return layout(out);
+}
+
+function pngIccpFields(ds) {
+    var z = pngKeyword(ds.offset, ds.totalSize), out;
+    if (z === null || ds.totalSize < z + 1) return [];
+    out = [ imgDesc(imgTextField("profile_name", z), "Profile name, 1-79 Latin-1 characters and a NUL"),
+        u8("compression_method", ID, { 0: "Deflate (zlib)" }) ];
+    if (ds.totalSize > z + 1) out.push(imgDesc(imgHexField("compressed_profile", ds.totalSize - z - 1), "zlib stream of the ICC profile"));
+    return layout(out);
+}
+
+function pngSpltFields(ds) {
+    var z = pngKeyword(ds.offset, ds.totalSize), out, d, es;
+    if (z === null || ds.totalSize < z + 1) return [];
+    d = File.u8(ds.offset + z);
+    es = d === 16 ? 10 : 6;
+    out = [ imgTextField("palette_name", z), u8("sample_depth", NONE, { 8: "8-bit entries", 16: "16-bit entries" }) ];
+    if (ds.totalSize > z + 1) {
+        out.push(imgDesc(imgHexField("entries", ds.totalSize - z - 1),
+            Math.floor((ds.totalSize - z - 1) / es) + " entries of red, green, blue, alpha, frequency"));
+    }
+    return layout(out);
+}
+
+// tRNS, bKGD and sBIT depend on the colour type in IHDR.
+function pngTrnsFields(ds) {
+    var h = pngHeader();
+    if (!h) return [];
+    if (h.color === 0 && ds.totalSize === 2) return layout([ u16("grey_sample") ]);
+    if (h.color === 2 && ds.totalSize === 6) return layout([ u16("red_sample"), u16("green_sample"), u16("blue_sample") ]);
+    if (h.color === 3) return layout([ imgDesc(imgHexField("palette_alpha", ds.totalSize), "Alpha of the first palette entries, one byte each") ]);
+    return [];
+}
+
+function pngBkgdFields(ds) {
+    var h = pngHeader();
+    if (!h) return [];
+    if ((h.color === 0 || h.color === 4) && ds.totalSize === 2) return layout([ u16("greyscale") ]);
+    if ((h.color === 2 || h.color === 6) && ds.totalSize === 6) return layout([ u16("red"), u16("green"), u16("blue") ]);
+    if (h.color === 3 && ds.totalSize === 1) return layout([ u8("palette_index") ]);
+    return [];
+}
+
+function pngSbitFields(ds) {
+    var h = pngHeader(), names;
+    if (!h) return [];
+    names = { 0: ["grey"], 2: ["red", "green", "blue"], 3: ["red", "green", "blue"], 4: ["grey", "alpha"],
+        6: ["red", "green", "blue", "alpha"] }[h.color];
+    if (!names || names.length !== ds.totalSize) return [];
+    var out = [], i;
+    for (i = 0; i < names.length; i++) out.push(u8("significant_" + names[i] + "_bits"));
+    return layout(out);
+}
+
+function pngScalFields(ds) {
+    var a, b;
+    if (ds.totalSize < 4) return [];
+    a = File.cstrSize(ds.offset + 1, ds.totalSize - 1);
+    if (a < 2) return [];
+    b = ds.totalSize - 1 - a;
+    var out = [ u8("unit", ID, { 1: "Metre", 2: "Radian" }), imgTextField("pixel_width", a) ];
+    if (b > 0) out.push(imgTextField("pixel_height", b));
+    return layout(out);
+}
+
+function pngPcalFields(ds) {
+    var z = pngKeyword(ds.offset, ds.totalSize), out;
+    if (z === null || ds.totalSize < z + 10) return [];
+    out = [ imgTextField("calibration_name", z), i32("original_zero"), i32("original_max"),
+        u8("equation_type", ID, { 0: "Linear", 1: "Base-e exponential", 2: "Arbitrary-base exponential", 3: "Hyperbolic" }),
+        u8("parameter_count", COUNT) ];
+    if (ds.totalSize > z + 10) out.push(imgTextField("unit_and_parameters", ds.totalSize - z - 10));
+    return layout(out);
+}
+
+function pngHistFields(ds) { return layout([ u16("frequency") ]); }
+
+// ------------------------------------------------------------- catalog
+
+function structs() {
+    var chunkHeader = [ imgDesc(u32("length", SIZE, function (v) { return v > 0x7FFFFFFF ? "Invalid (more than 2^31-1)" : undefined; }), "Number of data bytes, not counting type and CRC"),
+        imgDesc(field("type", "char[4]", 4, ID, pngChunkTypeComment), "Chunk type; bit 5 of each letter: ancillary, private, reserved, safe-to-copy") ];
+    return [
+        { id: 0x60010001, name: "PNG_SIGNATURE", endian: BE, description: "The 8-byte PNG signature 89 50 4E 47 0D 0A 1A 0A.",
+            fields: [ field("signature", "uint8[8]", 8, SIGNATURE, function (v) {
+                return v === "\x89PNG\r\n\x1a\n" ? "PNG signature" : "Damaged signature"; }) ] },
+        { id: 0x60010002, name: "PNG_CHUNK_HEADER", endian: BE, fields: chunkHeader,
+            description: "Chunk length and type. The data and a CRC-32 follow." },
+        { id: 0x60010003, name: "PNG_CHUNK_CRC", endian: BE, description: "CRC-32 of the chunk type and data.",
+            fields: [ u32("crc", CHECKSUM, pngCrcComment) ] },
+        { id: 0x60010004, name: "PNG_IHDR", endian: BE, description: "Image header: dimensions, bit depth, colour type, methods.",
+            fields: [ u32("width", NONE, pngSizeComment), u32("height", NONE, pngSizeComment),
+                u8("bit_depth", NONE, pngDepthComment), u8("color_type", ID, imgEnum(PNG_COLOR_TYPES)),
+                u8("compression_method", ID, imgEnum({ 0: "Deflate/inflate" })),
+                u8("filter_method", ID, imgEnum({ 0: "Adaptive filtering (5 filter types)" })),
+                u8("interlace_method", ID, imgEnum({ 0: "No interlace", 1: "Adam7 interlace" })) ] },
+        { id: 0x60010005, name: "PNG_acTL", endian: BE, description: "APNG animation control: frame count and loop count.",
+            fields: [ u32("num_frames", COUNT), u32("num_plays", COUNT, function (v) { return v === 0 ? "Loop forever" : undefined; }) ] },
+        { id: 0x60010006, name: "PNG_fcTL", endian: BE, description: "APNG frame control: frame region, delay, disposal and blending.",
+            fields: [ u32("sequence_number"), u32("width"), u32("height"), u32("x_offset"), u32("y_offset"),
+                u16("delay_num", NONE, pngDelayComment), u16("delay_den", NONE, function (v) { return v === 0 ? "0 = 1/100 s" : undefined; }),
+                u8("dispose_op", ID, imgEnum({ 0: "APNG_DISPOSE_OP_NONE", 1: "APNG_DISPOSE_OP_BACKGROUND", 2: "APNG_DISPOSE_OP_PREVIOUS" })),
+                u8("blend_op", ID, imgEnum({ 0: "APNG_BLEND_OP_SOURCE", 1: "APNG_BLEND_OP_OVER" })) ] },
+        { id: 0x60010007, name: "PNG_fdAT_HEADER", endian: BE, description: "APNG frame data: sequence number; IDAT-like data follows.",
+            fields: [ u32("sequence_number") ] },
+        { id: 0x60010008, name: "RGB_COLOR", aliases: ["PNG_PLTE_ENTRY"], endian: BE, description: "A palette entry (PLTE).",
+            fields: [ u8("red"), u8("green"), u8("blue") ] },
+        { id: 0x60010009, name: "PNG_pHYs", endian: BE, description: "Intended pixel size or aspect ratio.",
+            fields: [ u32("pixels_per_unit_x", NONE, pngPhysComment), u32("pixels_per_unit_y", NONE, pngPhysComment),
+                u8("unit_specifier", ID, imgEnum({ 0: "Unknown unit (aspect ratio only)", 1: "Metre" })) ] },
+        { id: 0x6001000A, name: "PNG_gAMA", endian: BE, description: "Image gamma times 100000.",
+            fields: [ u32("image_gamma", NONE, pngGamma) ] },
+        { id: 0x6001000B, name: "PNG_cHRM", endian: BE, description: "CIE 1931 chromaticities of the primaries and white point, times 100000.",
+            fields: [ u32("white_point_x", NONE, pngCoord), u32("white_point_y", NONE, pngCoord), u32("red_x", NONE, pngCoord),
+                u32("red_y", NONE, pngCoord), u32("green_x", NONE, pngCoord), u32("green_y", NONE, pngCoord),
+                u32("blue_x", NONE, pngCoord), u32("blue_y", NONE, pngCoord) ] },
+        { id: 0x6001000C, name: "PNG_sRGB", endian: BE, description: "The image is in the sRGB colour space; rendering intent.",
+            fields: [ u8("rendering_intent", ID, imgEnum({ 0: "Perceptual", 1: "Relative colorimetric", 2: "Saturation", 3: "Absolute colorimetric" })) ] },
+        { id: 0x6001000D, name: "PNG_tIME", endian: BE, description: "Time of the last image modification (UTC).",
+            fields: [ u16("year"), u8("month"), u8("day"), u8("hour"), u8("minute"), u8("second", NONE, function (v, ds) {
+                return File.u16(ds.offset, true) + "-" + File.u8(ds.offset + 2) + "-" + File.u8(ds.offset + 3) + " " +
+                    File.u8(ds.offset + 4) + ":" + File.u8(ds.offset + 5) + ":" + v + " UTC"; }) ] },
+        { id: 0x60010100, name: "PNG_tEXt", fields: pngTextFields, description: "Uncompressed Latin-1 text with a keyword." },
+        { id: 0x60010101, name: "PNG_zTXt", fields: pngZtxtFields, description: "Compressed Latin-1 text with a keyword." },
+        { id: 0x60010102, name: "PNG_iTXt", fields: pngItxtFields, description: "UTF-8 text with keyword, language and translated keyword." },
+        { id: 0x60010103, name: "PNG_iCCP", fields: pngIccpFields, description: "Embedded ICC profile, zlib-compressed." },
+        { id: 0x60010104, name: "PNG_tRNS", endian: BE, fields: pngTrnsFields, description: "Transparency: a colour key or palette alpha values." },
+        { id: 0x60010105, name: "PNG_bKGD", endian: BE, fields: pngBkgdFields, description: "Default background colour." },
+        { id: 0x60010106, name: "PNG_sBIT", fields: pngSbitFields, description: "Significant bits per channel of the original data." },
+        { id: 0x60010107, name: "PNG_hIST_ENTRY", endian: BE, fields: pngHistFields, description: "Approximate usage frequency of one palette entry." },
+        { id: 0x60010108, name: "PNG_sPLT", fields: pngSpltFields, description: "A suggested palette: name, sample depth and entries." },
+        { id: 0x60010109, name: "PNG_oFFs", endian: BE, description: "Image position on a printed page.",
+            fields: [ i32("x_position"), i32("y_position"), u8("unit_specifier", ID, imgEnum({ 0: "Pixel", 1: "Micrometre" })) ] },
+        { id: 0x6001010A, name: "PNG_pCAL", endian: BE, fields: pngPcalFields, description: "Mapping of sample values to physical values." },
+        { id: 0x6001010B, name: "PNG_sCAL", fields: pngScalFields, description: "Physical size of a pixel as decimal text." },
+        { id: 0x6001010C, name: "PNG_sTER", description: "The image is a stereo pair.",
+            fields: [ u8("mode", ID, imgEnum({ 0: "Cross-fuse layout", 1: "Diverging-fuse layout" })) ] },
+        { id: 0x6001010D, name: "PNG_cICP", description: "Coding-independent code points (ITU-T H.273) of the colour space.",
+            fields: [ u8("colour_primaries", ID, imgEnum(PNG_CICP_PRIMARIES)), u8("transfer_function", ID, imgEnum(PNG_CICP_TRANSFER)),
+                u8("matrix_coefficients", ID, imgEnum({ 0: "Identity (RGB)" })),
+                u8("video_full_range_flag", FLAGS, imgEnum({ 0: "Narrow range", 1: "Full range" })) ] },
+        { id: 0x6001010E, name: "PNG_mDCv", endian: BE, description: "Mastering display colour volume (SMPTE ST 2086).",
+            fields: [ u16("red_x"), u16("red_y"), u16("green_x"), u16("green_y"), u16("blue_x"), u16("blue_y"),
+                u16("white_point_x"), u16("white_point_y"),
+                u32("max_luminance", NONE, function (v) { return imgNum(v / 10000) + " cd/m2"; }),
+                u32("min_luminance", NONE, function (v) { return imgNum(v / 10000) + " cd/m2"; }) ] },
+        { id: 0x6001010F, name: "PNG_cLLi", endian: BE, description: "Content light level information (CTA-861.3).",
+            fields: [ u32("max_content_light_level", NONE, function (v) { return imgNum(v / 10000) + " cd/m2"; }),
+                u32("max_frame_average_light_level", NONE, function (v) { return imgNum(v / 10000) + " cd/m2"; }) ] },
+        { id: 0x60010110, name: "PNG_gIFg", endian: BE, description: "GIF graphic control extension carried over from a GIF.",
+            fields: [ u8("disposal_method"), u8("user_input_flag"), u16("delay_time", NONE, function (v) { return imgNum(v / 100) + " s"; }) ] },
+        { id: 0x60010111, name: "PNG_IMAGE_DATA", description: "IDAT/fdAT data: part of the zlib stream of the filtered image." },
+        { id: 0x60010112, name: "PNG_CHUNK_DATA", description: "Data of a chunk without a decoded layout." },
+        { id: 0x60010113, name: "PNG_TRUNCATED_CHUNK", description: "The part of a chunk that is present when the chunk runs past the end of the file." }
+    ].concat(tiffStructs());
+}
+
+// eXIf chunks hold a TIFF structure (offsets relative to the chunk data).
+function tiffBases() {
+    var c = pngChunks(), out = [], i;
+    for (i = 0; i < c.length; i++) if (c[i].type === "eXIf" && c[i].complete && c[i].length >= 8) out.push({ base: c[i].data, limit: c[i].data + c[i].length });
+    return out;
+}
+
+// ------------------------------------------------------------- scan
+
+var PNG_FIXED = { IHDR: ["PNG_IHDR", 13], acTL: ["PNG_acTL", 8], fcTL: ["PNG_fcTL", 26], pHYs: ["PNG_pHYs", 9],
+    gAMA: ["PNG_gAMA", 4], cHRM: ["PNG_cHRM", 32], sRGB: ["PNG_sRGB", 1], tIME: ["PNG_tIME", 7], oFFs: ["PNG_oFFs", 9],
+    sTER: ["PNG_sTER", 1], cICP: ["PNG_cICP", 4], mDCv: ["PNG_mDCv", 24], cLLi: ["PNG_cLLi", 8], gIFg: ["PNG_gIFg", 4] };
+var PNG_VARIABLE = { tEXt: "PNG_tEXt", zTXt: "PNG_zTXt", iTXt: "PNG_iTXt", iCCP: "PNG_iCCP", tRNS: "PNG_tRNS",
+    bKGD: "PNG_bKGD", sBIT: "PNG_sBIT", sPLT: "PNG_sPLT", pCAL: "PNG_pCAL", sCAL: "PNG_sCAL" };
+
+function pngScanData(c) {
+    var t = c.type, n = c.length, d = c.data, f, w;
+    if (!n) return;
+    f = PNG_FIXED[t];
+    if (f && n === f[1]) { Structs.add(f[0], d, n); return; }
+    if (PNG_VARIABLE[t]) { Structs.add(PNG_VARIABLE[t], d, n); return; }
+    if (t === "PLTE" && n % 3 === 0) { Structs.table("RGB_COLOR", d, 3, n / 3); return; }
+    if (t === "hIST" && n % 2 === 0) { Structs.table("PNG_hIST_ENTRY", d, 2, n / 2); return; }
+    if (t === "IDAT") { Structs.add("PNG_IMAGE_DATA", d, n, RAW); return; }
+    if (t === "fdAT" && n >= 4) {
+        Structs.add("PNG_fdAT_HEADER", d, 4);
+        if (n > 4) Structs.add("PNG_IMAGE_DATA", d + 4, n - 4, RAW);
+        return;
+    }
+    if (t === "eXIf") {
+        w = tiffWalkOf(d);
+        if (w) { tiffScanWalk(w); return; }
+    }
+    Structs.add("PNG_CHUNK_DATA", d, n, RAW);
+}
+
+function scan() {
+    var chunks, i, c, end = 8, size = File.size();
+    if (!File.valid(0, 8)) return false;
+    Structs.add("PNG_SIGNATURE", 0, 8);
+    chunks = pngChunks();
+    for (i = 0; i < chunks.length; i++) {
+        c = chunks[i];
+        Structs.add("PNG_CHUNK_HEADER", c.offset, 8);
+        if (!c.complete) {
+            if (size > c.data) Structs.add("PNG_TRUNCATED_CHUNK", c.data, size - c.data, RAW);
+            end = size;
+            break;
+        }
+        pngScanData(c);
+        Structs.add("PNG_CHUNK_CRC", c.crcAt, 4);
+        end = c.crcAt + 4;
+    }
+    if (end < size) Structs.raw(end, size - end);
+    return true;
+}

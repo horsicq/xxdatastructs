@@ -1,0 +1,108 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// Helpers shared by the image scripts (png, jpeg, gif, bmp, ico, tiff, qoi): field descriptions,
+// enum and flag comments, bounded text and number formatting.
+
+// Sets a field's description and returns the field.
+function imgDesc(f, text) { f.description = text; return f; }
+
+// A comment function for an enum map; unknown values get "Unknown (n)".
+function imgEnum(map) {
+    return function (v) {
+        var s = map[v];
+        return s === undefined ? "Unknown (" + v + ")" : s;
+    };
+}
+
+// "A, B, Unknown bits 0x..." for a [[mask, name], ...] table; "0" when nothing is set.
+function imgFlags(value, table, digits) {
+    var out = [], known = 0, i, extra;
+    for (i = 0; i < table.length; i++) {
+        known |= table[i][0];
+        if ((value & table[i][0]) === table[i][0] && table[i][0]) out.push(table[i][1]);
+    }
+    extra = (value & ~known) >>> 0;
+    if (extra) out.push("Unknown bits " + Util.hex(extra, digits || 2));
+    return out.length ? out.join(", ") : "None";
+}
+
+function imgFlagsComment(table, digits) {
+    return function (v) { return imgFlags(v, table, digits); };
+}
+
+// Printable ASCII of a byte string, at most max characters, other bytes as \xNN.
+function imgText(s, max) {
+    var out = "", i, c, n = Math.min(s.length, max);
+    for (i = 0; i < n; i++) {
+        c = s.charCodeAt(i) & 255;
+        if (c >= 0x20 && c < 0x7F && c !== 0x5C) out += String.fromCharCode(c);
+        else if (c === 0x5C) out += "\\\\";
+        else if (c === 10) out += "\\n";
+        else if (c === 13) out += "\\r";
+        else if (c === 9) out += "\\t";
+        else out += "\\x" + (c < 16 ? "0" : "") + c.toString(16).toUpperCase();
+    }
+    if (s.length > max) out += "...";
+    return out;
+}
+
+// Quoted text display for a char[]/uint8[] field; latin1 bytes outside ASCII are escaped.
+function imgQuoted(v) { return "\"" + imgText("" + v, 256) + "\""; }
+
+// A char[n] field that displays its text quoted and escaped (keyword/text fields may hold any byte).
+function imgTextField(name, n, role) {
+    var f = chars(name, n, role === undefined ? STRING : role);
+    f.display = imgQuoted;
+    return f;
+}
+
+// A uint8[n] field shown as hex bytes (first 32 bytes).
+function imgHexField(name, n, role) {
+    var f = bytes(name, n, role);
+    f.hex = 32;
+    return f;
+}
+
+// IEEE 754 single from its 32-bit pattern.
+function imgF32(bits) {
+    var sign = bits >>> 31 ? -1 : 1, e = (bits >>> 23) & 255, m = bits & 0x7FFFFF;
+    if (e === 255) return m ? NaN : sign * Infinity;
+    if (e === 0) return sign * m * Math.pow(2, -149);
+    return sign * (1 + m / 8388608) * Math.pow(2, e - 127);
+}
+
+// IEEE 754 double from its two 32-bit halves.
+function imgF64(hi, lo) {
+    var sign = hi >>> 31 ? -1 : 1, e = (hi >>> 20) & 2047, m = (hi & 0xFFFFF) * 4294967296 + (lo >>> 0);
+    if (e === 2047) return m ? NaN : sign * Infinity;
+    if (e === 0) return sign * m * Math.pow(2, -1074);
+    return sign * (1 + m / 4503599627370496) * Math.pow(2, e - 1023);
+}
+
+// Short number text: integers as is, others with up to 6 significant digits.
+function imgNum(x) {
+    if (x !== x) return "NaN";
+    if (x === Math.floor(x) && Math.abs(x) < 1e15) return "" + x;
+    return "" + Math.round(x * 1000000) / 1000000;
+}
+
+// True when [offset, offset+size) lies in the file.
+function imgValid(offset, size) {
+    return offset >= 0 && size >= 0 && File.valid(offset, size);
+}
+
+// Bytes of the file left after offset (0 when outside).
+function imgLeft(offset) {
+    var n = File.size() - offset;
+    return n > 0 ? n : 0;
+}
+
+// Reports unparsed bytes [offset, offset+size) clipped to the file, under a catalog name.
+function imgRaw(offset, size, name) {
+    var left = imgLeft(offset);
+    if (size > left) size = left;
+    if (size <= 0 || Structs.count() >= 262000) return;
+    if (name) Structs.add(name, offset, size, RAW);
+    else Structs.raw(offset, size);
+}

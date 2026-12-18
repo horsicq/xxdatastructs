@@ -1,0 +1,100 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// ImageMagick MIFF: a text header of key=value properties (values may be {braced}; {comments} may appear
+// between them), ended by ':' 0x1A, then the pixels (raw, RLE, Zip, BZip, LZMA...). A file can hold
+// several images, each starting with its own header ("id=ImageMagick"); the next header is found by
+// searching for that text after the pixels, so binary pixels that happen to contain it would split there.
+
+include("_image_common");
+
+function fileTypes() { return ["IMAGEMAGICK_MIFF"]; }
+
+var MIFF_KEYS = { "id": "Format id, must be ImageMagick", "class": "DirectClass (true colour) or PseudoClass (palette)",
+    "colors": "Palette size (PseudoClass)", "columns": "Width", "rows": "Height", "depth": "Bits per sample",
+    "colorspace": "Colour space", "compression": "Pixel compression", "endian": "Byte order of samples",
+    "alpha-trait": "Alpha channel", "matte": "Alpha channel (old)", "type": "Image type", "units": "Resolution units",
+    "resolution": "Resolution", "page": "Page geometry", "scene": "Scene number", "number-scenes": "Scene count",
+    "gamma": "Gamma", "rendering-intent": "Rendering intent", "quality": "Compression quality", "version": "Writer version",
+    "montage": "Montage geometry", "profile": "Profile name and length", "iterations": "Animation loops",
+    "delay": "Animation delay", "dispose": "Dispose method", "background-color": "Background colour",
+    "border-color": "Border colour", "matte-color": "Matte colour", "orientation": "Orientation", "label": "Label" };
+
+function miffSpace(c) { return c === 32 || c === 9 || c === 10 || c === 13 || c === 12; }
+
+function structs() {
+    return [
+        { id: 0x60060240, name: "miff_property", description: "A header property: key=value.",
+            fields: function (ds) {
+                var t = File.bytes(ds.offset, ds.totalSize), eq = t.indexOf("="), key = t.substring(0, eq), f;
+                f = imgTextField("key", eq);
+                f.comment = MIFF_KEYS[key.toLowerCase()];
+                return layout([ f, chars("equals", 1), imgTextField("value", ds.totalSize - eq - 1) ]);
+            } },
+        { id: 0x60060241, name: "miff_comment", description: "A {comment} in the header.",
+            fields: function (ds) { return layout([ imgTextField("comment", ds.totalSize) ]); } },
+        { id: 0x60060242, name: "miff_header_end", description: "':' and 0x1A end the header.", fields: [ chars("marker", 1), u8("eof", SIGNATURE) ] },
+        { id: 0x60060243, name: "miff_palette", description: "PseudoClass colour map (colors entries of 3 samples of depth bits)." },
+        { id: 0x60060244, name: "miff_pixels", description: "Pixel data of the image (compressed as the compression property says)." }
+    ];
+}
+
+// Parses one header at o; returns { end, colors, depth, cls } or null.
+function miffHeader(o, size) {
+    var limit = Math.min(size, o + 65536), p = o, a, depth = 8, colors = 0, cls = "", t, eq, n = 0;
+    while (p < limit && n < 4096) {
+        while (p < limit && miffSpace(File.u8(p))) p++;
+        if (p >= limit) return null;
+        if (File.u8(p) === 58 && p + 1 < size && File.u8(p + 1) === 26) {
+            Structs.add("miff_header_end", p, 2);
+            return { end: p + 2, colors: colors, depth: depth, cls: cls };
+        }
+        a = p;
+        if (File.u8(p) === 123) {
+            while (p < limit && File.u8(p) !== 125) p++;
+            if (p >= limit) return null;
+            p++;
+            Structs.add("miff_comment", a, p - a);
+            n++;
+            continue;
+        }
+        while (p < limit && File.u8(p) !== 61 && !miffSpace(File.u8(p))) p++;
+        if (p >= limit || File.u8(p) !== 61 || p === a) return null;
+        p++;
+        if (p < limit && File.u8(p) === 123) {
+            while (p < limit && File.u8(p) !== 125) p++;
+            if (p >= limit) return null;
+            p++;
+        } else {
+            while (p < limit && !miffSpace(File.u8(p)) && !(File.u8(p) === 58 && p + 1 < size && File.u8(p + 1) === 26)) p++;
+        }
+        t = File.bytes(a, p - a);
+        eq = t.indexOf("=");
+        if (t.substring(0, eq).toLowerCase() === "depth") depth = parseInt(t.substring(eq + 1), 10) || 8;
+        if (t.substring(0, eq).toLowerCase() === "colors") colors = parseInt(t.substring(eq + 1), 10) || 0;
+        if (t.substring(0, eq).toLowerCase() === "class") cls = t.substring(eq + 1).toLowerCase();
+        Structs.add("miff_property", a, p - a);
+        n++;
+    }
+    return null;
+}
+
+function scan() {
+    var size = File.size(), o = 0, h, next, pal, images = 0;
+    if (size < 16 || File.bytes(0, 3) !== "id=") return false;
+    while (o < size && images < 4096 && Structs.count() < 250000) {
+        h = miffHeader(o, size);
+        if (!h) { imgRaw(o, size - o); return true; }
+        images++;
+        o = h.end;
+        if (h.cls === "pseudoclass" && h.colors > 0) {
+            pal = h.colors * 3 * (h.depth > 8 ? 2 : 1);
+            if (o + pal <= size) { Structs.add("miff_palette", o, pal, RAW); o += pal; }
+        }
+        next = o < size ? File.find(o, size - o, "id=ImageMagick") : -1;
+        if (next < 0) { imgRaw(o, size - o, "miff_pixels"); break; }
+        if (next > o) Structs.add("miff_pixels", o, next - o, RAW);
+        o = next;
+    }
+    return true;
+}

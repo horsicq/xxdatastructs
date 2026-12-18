@@ -1,0 +1,58 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// Windows / OS/2 bitmap (BM): BITMAPFILEHEADER, the DIB header of any version (core, OS/2 2.x, info,
+// V2, V3, V4, V5, through _dib.xxds), bit-field masks, colour table, pixel array, and the embedded or
+// linked colour profile of a V5 header. Bytes that no structure accounts for are reported as gaps.
+
+include("_image_common");
+include("_dib");
+
+function fileTypes() { return ["BMP"]; }
+
+function structs() {
+    return [
+        { id: 0x6001000E, name: "BITMAPFILEHEADER", description: "File header: signature, file size and offset of the pixel array.",
+            fields: [ field("bfType", "uint16", 2, SIGNATURE, { 0x4D42: "'BM'" }),
+                u32("bfSize", SIZE, function (v) { return v !== File.size() ? "File is " + File.size() + " bytes" : undefined; }),
+                u16("bfReserved1", RESERVED), u16("bfReserved2", RESERVED),
+                imgDesc(u32("bfOffBits", OFFSET), "Offset of the pixel array from the start of the file") ] }
+    ].concat(dibStructs());
+}
+
+function scan() {
+    var size = File.size(), pixels, d, at, pa = -1, ps = 0, linked = false, pend;
+    if (size < 26) return false;
+    Structs.add("BITMAPFILEHEADER", 0, 14);
+    pixels = File.u32(10);
+    d = dibScan(14, size, pixels);
+    if (!d) { Structs.raw(14, size - 14); return true; }
+    at = d.end;
+    if (d.size === 124 && File.valid(14 + 120, 4)) {
+        linked = File.u32(14 + 56) === 0x4C494E4B;
+        ps = File.u32(14 + 116);
+        pa = 14 + File.u32(14 + 112);
+        if (!ps || pa < at || pa + ps > size) { pa = -1; ps = 0; }
+    }
+    if (pixels < at || pixels >= size) pixels = -1;
+    // Profile before the pixels, gaps around it.
+    if (pa >= 0 && (pixels < 0 || pa + ps <= pixels)) {
+        if (pa > at) Structs.add("BMP_GAP", at, pa - at, RAW);
+        Structs.add(linked ? "BMP_LINKED_PROFILE" : "BMP_ICC_PROFILE", pa, ps, linked ? STRUCT : RAW);
+        at = pa + ps;
+        pa = -1;
+    }
+    if (pixels >= 0) {
+        if (pixels > at) Structs.add("BMP_GAP", at, pixels - at, RAW);
+        pend = pa > pixels ? pa : size;
+        Structs.add("BMP_PIXEL_DATA", pixels, pend - pixels, RAW);
+        at = pend;
+    }
+    if (pa >= at) {
+        if (pa > at) Structs.raw(at, pa - at);
+        Structs.add(linked ? "BMP_LINKED_PROFILE" : "BMP_ICC_PROFILE", pa, ps, linked ? STRUCT : RAW);
+        at = pa + ps;
+    }
+    if (at < size) Structs.raw(at, size - at);
+    return true;
+}
