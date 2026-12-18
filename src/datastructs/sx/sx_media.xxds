@@ -37,10 +37,10 @@ include("_sx_media_tga");
 include("_sx_media_ucsc_nib");
 include("_sx_media_xwd");
 
-function fileTypes() { return ["KTX", "KTX2", "DDS", "PVR", "PHOTOSHOP_PSD", "ICNS", "FARBFELD", "TGA", "SUN_RASTER", "PCX",
-    "XWD", "SGI_RGB", "NUMPY_NPY", "MATLAB_MAT5", "HDF4", "GIMP_GBR", "GIMP_PAT", "MATLAB_MAT4", "ASTC_TEXTURE", "PKM_TEXTURE",
-    "FONT_PCF", "FONT_PSF", "FONT_BMFONT", "PROCESSING_VLW", "ALIAS_PIX", "FONT_TYPE1_PFB", "UCSC_NIB", "SEQUENCING_ABIF",
-    "SEQUENCING_SCF", "GENOMICS_SFF", "AVS_IMAGE"]; }
+function fileTypes() { return ["KTX", "KTX2", "PVR", "PHOTOSHOP_PSD", "ICNS", "FARBFELD", "SUN_RASTER", "XWD",
+    "SGI_RGB", "NUMPY_NPY", "MATLAB_MAT5", "HDF4", "MATLAB_MAT4", "ASTC_TEXTURE", "PKM_TEXTURE", "FONT_PCF", "FONT_PSF",
+    "FONT_BMFONT", "PROCESSING_VLW", "ALIAS_PIX", "FONT_TYPE1_PFB", "UCSC_NIB", "SEQUENCING_ABIF", "SEQUENCING_SCF",
+    "GENOMICS_SFF", "AVS_IMAGE"]; }
 
 var sx_media_layouts = [sxm_tga_header, sxm_tga_footer, sxm_pcx_header, sxm_dds_header, sxm_dds_dx10, sxm_psd_header,
     sxm_be_length32, sxm_be_length64, sxm_psd_compression, sxm_farbfeld_header, sxm_sgi_header, sxm_be_offset32,

@@ -24,9 +24,8 @@ include("_sx_textimages_unifont_hex");
 include("_sx_textimages_x11_xbm");
 include("_sx_textimages_xpm");
 
-function fileTypes() { return ["PNM", "XPM", "RADIANCE_HDR", "GIMP_GIH", "NETPBM_PFM", "GIMP_GPL", "GIMP_GGR",
-    "IRIDAS_CUBE_LUT", "JASC_PALETTE", "X11_XBM", "JPEG2000_PGX", "LUT_SPI1D", "LUT_SPI3D", "LUT_CINESPACE_CSP", "MTV_IMAGE",
-    "UNIFONT_HEX"]; }
+function fileTypes() { return ["XPM", "GIMP_GIH", "GIMP_GPL", "GIMP_GGR", "IRIDAS_CUBE_LUT", "JASC_PALETTE", "X11_XBM",
+    "LUT_SPI1D", "LUT_SPI3D", "LUT_CINESPACE_CSP", "UNIFONT_HEX"]; }
 
 var sx_textimages_layouts = [sxti_magic, sxti_version, sxti_tuple_type, sxti_byte_order, sxti_sample_sign, sxti_axis_y,
     sxti_axis_x, sxti_lut_dimension, sxti_placement, sxti_selection, sxti_color_key, sxti_color_specification,

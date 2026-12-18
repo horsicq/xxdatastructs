@@ -29,7 +29,7 @@ include("_sx_vectortext_usgs_dem");
 include("_sx_vectortext_vrml_scene");
 
 function fileTypes() { return ["HPGL_PLOT", "TILED_TMX", "OGC_WKT", "STEP_PART21", "GERBER_RS274X", "EXCELLON_DRILL",
-    "VRML_SCENE", "RENDERMAN_RIB", "OPENGEX_MODEL", "USGS_DEM", "MAPINFO_MIF", "COLLADA_DAE", "JEDEC_FUSE", "IMAGEMAGICK_MIFF",
+    "VRML_SCENE", "RENDERMAN_RIB", "OPENGEX_MODEL", "USGS_DEM", "MAPINFO_MIF", "COLLADA_DAE", "JEDEC_FUSE",
     "NASA_VICAR", "IMAGEMAGICK_MVG", "MOTIF_UIL", "IGES_MODEL", "OPENUSD_USDA", "UFO_GLIF"]; }
 
 var sx_vectortext_layouts = [sxvtx_signature, sxvtx_version, sxvtx_keyword, sxvtx_name, sxvtx_string_value, sxvtx_record_text,

@@ -8,11 +8,10 @@ include("_sx");
 include("_sx_types");
 include("_sx_multimedia");
 
-function fileTypes() { return ["NINTENDO_TPL", "SONY_TIM", "SEGA_PVR2", "XCURSOR", "SFNT_COLLECTION", "GLB", "SONY_TIM2",
-    "ADOBE_ASE", "ADOBE_ACO", "NIFTI1", "GIPL", "FREESURFER_MGH", "MAGICAVOXEL_VOX", "NIFTI2", "LIGHTWAVE_MDD", "STEINBERG_FXB",
-    "ASTRONOMY_SER", "NINTENDO_NSF", "PSID_SID", "HES_SOUND", "UCSC_TWOBIT", "STEINBERG_VST3PRESET", "SNES_SPC", "GAMEBOY_GBS",
-    "SEGA_SGC", "S98_LOG", "SOFTIMAGE_PIC", "CALMA_GDSII", "YAMAHA_YM", "GRUB_PFF2", "DOSBOX_DRO", "ADOBE_ACV", "ADOBE_ACT",
-    "CREATIVE_CMF", "EA_FSH"]; }
+function fileTypes() { return ["SFNT_COLLECTION", "GLB", "ADOBE_ASE", "ADOBE_ACO", "NIFTI1", "GIPL", "FREESURFER_MGH",
+    "MAGICAVOXEL_VOX", "NIFTI2", "LIGHTWAVE_MDD", "STEINBERG_FXB", "ASTRONOMY_SER", "NINTENDO_NSF", "PSID_SID",
+    "HES_SOUND", "UCSC_TWOBIT", "STEINBERG_VST3PRESET", "SNES_SPC", "GAMEBOY_GBS", "SEGA_SGC", "S98_LOG", "CALMA_GDSII",
+    "YAMAHA_YM", "GRUB_PFF2", "DOSBOX_DRO", "ADOBE_ACV", "ADOBE_ACT", "CREATIVE_CMF"]; }
 
 var sx_multimedia_layouts = [sxmm_ym_header, sxmm_ym_digidrum, sxmm_hes_header, sxmm_hes_data_header, sxmm_psid_header_v1,
     sxmm_psid_header_v2, sxmm_psid_load_address, sxmm_nsf_header, sxmm_gbs_header, sxmm_sgc_header, sxmm_s98_header,

@@ -32,9 +32,9 @@ include("_sx_textwire_srec");
 include("_sx_textwire_stomp_frames");
 include("_sx_textwire_svg");
 
-function fileTypes() { return ["MTREE", "GIT_OBJECT", "DEBUGSCR", "SREC", "BASE64", "GPG_SIGNED", "IHEX", "BASE16", "PEM",
-    "SVG", "ANDROID_AB", "BITTORRENT_METAINFO", "REDIS_RESP", "HTTP1_MESSAGE", "GDBM_DUMP", "SMTP_TRANSCRIPT", "PUTTY_PPK",
-    "SAFETENSORS", "STOMP_FRAMES", "SIP_MESSAGE", "RTSP_MESSAGE", "AGE_ENCRYPTED", "JOSE_JWS", "DEC_SIXEL"]; }
+function fileTypes() { return ["MTREE", "GIT_OBJECT", "DEBUGSCR", "SREC", "BASE64", "GPG_SIGNED", "IHEX", "BASE16",
+    "PEM", "SVG", "ANDROID_AB", "BITTORRENT_METAINFO", "REDIS_RESP", "HTTP1_MESSAGE", "GDBM_DUMP", "SMTP_TRANSCRIPT",
+    "PUTTY_PPK", "SAFETENSORS", "STOMP_FRAMES", "SIP_MESSAGE", "RTSP_MESSAGE", "AGE_ENCRYPTED", "JOSE_JWS"]; }
 
 var sx_textwire_layouts = [sxtw_signature, sxtw_version, sxtw_method, sxtw_request_target, sxtw_protocol_version,
     sxtw_reason_phrase, sxtw_field_name, sxtw_field_value, sxtw_name, sxtw_path, sxtw_key, sxtw_text, sxtw_command,

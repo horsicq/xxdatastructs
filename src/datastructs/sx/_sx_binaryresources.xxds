@@ -12,18 +12,18 @@ function sx_binaryresources_comment(r, id) {
     switch (id) {
     case 0x603E0001:
         if (r.name === "infofield") {
-            text = "Bit4 selects16-bit dimensions; extension fields are unsupported by the native reader.";
+            text = "Bit4 selects 16-bit dimensions; extension fields are unsupported by the native reader.";
         }
         if (r.name === "depth") {
-            text = "Native monochrome images store1 bit per pixel.";
+            text = "Native monochrome images store 1 bit per pixel.";
         }
         break;
     case 0x603E0002:
         if (r.name === "infofield") {
-            text = "Bit4 selects16-bit big-endian dimensions.";
+            text = "Bit4 selects 16-bit big-endian dimensions.";
         }
         if (r.name === "depth") {
-            text = "Native monochrome images store1 bit per pixel.";
+            text = "Native monochrome images store 1 bit per pixel.";
         }
         break;
     case 0x603E0003:
