@@ -15,7 +15,7 @@ function sx_diskremaining_comment(r, id) {
     switch (id) {
     case 0x607F0001:
         if (r.name === "last_page_bytes") {
-            s = "Bytes used in the final512-byte page; zero denotes a full page";
+            s = "Bytes used in the final 512-byte page; zero denotes a full page";
         } else if (r.name === "page_count") {
             s = "512-byte pages; the size includes this stage header";
         }
@@ -30,7 +30,7 @@ function sx_diskremaining_comment(r, id) {
         } else if (r.name === "serial_marker") {
             s = "SNUM marker in known producers";
         } else if (r.name === "header_crc16") {
-            s = "CRC16/ARC over the first31 header bytes";
+            s = "CRC16/ARC over the first 31 header bytes";
         }
         break;
     case 0x607F0003:
@@ -42,7 +42,7 @@ function sx_diskremaining_comment(r, id) {
         break;
     case 0x607F0004:
         if (r.name === "directory_track_flags") {
-            s = "Low7bits identify the directory track; highbit is preserved";
+            s = "Low 7 bits identify the directory track; highbit is preserved";
         }
         break;
     case 0x607F0005:
@@ -64,33 +64,33 @@ function sx_diskremaining_comment(r, id) {
         break;
     case 0x607F0008:
         if (r.name === "flags") {
-            s = "bit7 extended,bit6 system,bit5 limits/PDS,bit4 active,bit3 invisible,low3 protection";
+            s = "bit7 extended,bit6 system,bit5 limits/PDS,bit4 active,bit3 invisible,low 3 protection";
         } else if (r.name === "month_flags") {
-            s = "Low4bits month; remaining bits stored flags";
+            s = "Low 4 bits month; remaining bits stored flags";
         } else if (r.name === "day_year_flags") {
-            s = "High5bits day; low3bits year relative to1980";
+            s = "High 5 bits day; low 3 bits year relative to 1980";
         } else if (r.name === "last_sector_bytes") {
-            s = "Zero means full256-byte sector";
+            s = "Zero means full 256-byte sector";
         } else if (r.name === "logical_record_length") {
-            s = "Zero means256-byte record";
+            s = "Zero means 256-byte record";
         }
         break;
     case 0x607F0009:
         if (r.name === "flags") {
-            s = "bit7 extended,bit6 system,bit5 limits/PDS,bit4 active,bit3 invisible,low3 protection";
+            s = "bit7 extended,bit6 system,bit5 limits/PDS,bit4 active,bit3 invisible,low 3 protection";
         } else if (r.name === "previous_entry_code") {
             s = "Previous directory-entry code, not a byte offset";
         } else if (r.name === "day_year_flags") {
-            s = "High5bits day; low3bits year relative to1980";
+            s = "High 5 bits day; low 3 bits year relative to 1980";
         } else if (r.name === "last_sector_bytes") {
-            s = "Zero means full256-byte sector";
+            s = "Zero means full 256-byte sector";
         } else if (r.name === "logical_record_length") {
-            s = "Zero means256-byte record";
+            s = "Zero means 256-byte record";
         }
         break;
     case 0x607F000A:
         if (r.name === "granule_start_count") {
-            s = "High3bits first granule; low5bits granule count minus one";
+            s = "High 3 bits first granule; low 5 bits granule count minus one";
         }
         break;
     case 0x607F000B:
@@ -102,13 +102,13 @@ function sx_diskremaining_comment(r, id) {
         break;
     case 0x607F000C:
         if (r.name === "header_size_minus_two") {
-            s = "Native variant stores29 for a31-byte physical header";
+            s = "Native variant stores 29 for a31-byte physical header";
         } else if (r.name === "unknown_01") {
             s = "Not interpreted by the native Savage reader";
         } else if (r.name === "unknown_0f") {
             s = "Native Savage grammar does not interpret these stored bytes";
         } else if (r.name === "disk_crc16") {
-            s = "CRC16 of the decoded901120-byte disk";
+            s = "CRC16 of the decoded 901120-byte disk";
         }
         break;
     case 0x607F000D:
@@ -129,14 +129,14 @@ function sx_diskremaining_comment(r, id) {
         break;
     case 0x607F000F:
         if (r.name === "size_code") {
-            s = "Sector size128<<code; native requires1";
+            s = "Sector size 128<<code; native requires 1";
         } else if (r.name === "crc16_or_token") {
             s = "Stored CRC16 or F7F7 controller-generated-CRC token";
         }
         break;
     case 0x607F0010:
         if (r.name === "size_code") {
-            s = "Sector size128<<code; native requires1";
+            s = "Sector size 128<<code; native requires 1";
         } else if (r.name === "crc16_or_token") {
             s = "Stored CRC16 or F7F7 controller-generated-CRC token";
         }
@@ -160,13 +160,13 @@ function sx_diskremaining_comment(r, id) {
         if (r.name === "prologue") {
             s = "D5AA96 for16sector or D5AAB5 for13sector address framing";
         } else if (r.name === "volume_4and4") {
-            s = "Original4-and-4 encoded8-bit volume; decoded=(first<<1|1)&second";
+            s = "Original 4-and-4 encoded 8-bit volume; decoded=(first<<1|1)&second";
         } else if (r.name === "track_4and4") {
-            s = "Original4-and-4 encoded8-bit track";
+            s = "Original 4-and-4 encoded 8-bit track";
         } else if (r.name === "sector_4and4") {
-            s = "Original4-and-4 encoded8-bit sector";
+            s = "Original 4-and-4 encoded 8-bit sector";
         } else if (r.name === "xor_checksum_4and4") {
-            s = "Original4-and-4 encoding of volume XOR track XOR sector";
+            s = "Original 4-and-4 encoding of volume XOR track XOR sector";
         } else if (r.name === "epilogue") {
             s = "Standard DEAAEB epilogue; native authenticates the significant prefix";
         }
@@ -183,7 +183,7 @@ function sx_diskremaining_comment(r, id) {
         break;
     case 0x607F0017:
         if (r.name === "current_sector_flags") {
-            s = "bit7 marks first sector;40hex encodes zero in low7bits";
+            s = "bit7 marks first sector;40hex encodes zero in low 7 bits";
         } else if (r.name === "next_track_flags") {
             s = "bit7 marks end of chain and points back to its firstsector";
         }
@@ -197,23 +197,23 @@ function sx_diskremaining_comment(r, id) {
         break;
     case 0x607F0019:
         if (r.name === "first_track_flags") {
-            s = "Low7bits track;40hex encodes zero";
+            s = "Low 7 bits track;40hex encodes zero";
         } else if (r.name === "first_sector_flags") {
-            s = "Low7bits sector;40hex encodes zero";
+            s = "Low 7 bits sector;40hex encodes zero";
         } else if (r.name === "type_high_ascii") {
-            s = "Low7bits space/L/M/P";
+            s = "Low 7 bits space/L/M/P";
         } else if (r.name === "carriage_return") {
             s = "8Dhex";
         }
         break;
     case 0x607F001A:
         if (r.name === "riff_bytes") {
-            s = "Size excluding the first8 bytes";
+            s = "Size excluding the first 8 bytes";
         }
         break;
     case 0x607F001B:
         if (r.name === "data_bytes") {
-            s = "Payload size excluding8-byte header and alignment byte";
+            s = "Payload size excluding 8-byte header and alignment byte";
         }
         break;
     case 0x607F001C:
@@ -265,7 +265,7 @@ function sx_diskremaining_comment(r, id) {
         break;
     case 0x607F0025:
         if (r.name === "bundle_version") {
-            s = "Native supports versions1 and2; the version key may be absent";
+            s = "Native supports versions 1 and 2; the version key may be absent";
         }
         break;
     case 0x607F0026:
@@ -277,7 +277,7 @@ function sx_diskremaining_comment(r, id) {
         if (r.name === "cylinders_minus_35") {
             s = "LDOS interpretation; native geometry is separately validated";
         } else if (r.name === "geometry_flags") {
-            s = "LDOS low3bits granules-per-track minus1,bit5 sides,bit6 density";
+            s = "LDOS low 3 bits granules-per-track minus 1,bit5 sides,bit6 density";
         }
         break;
     case 0x607F0028:
@@ -289,152 +289,152 @@ function sx_diskremaining_comment(r, id) {
         if (r.name === "sync_bitcells") {
             s = "Three MFM missing-clock sync words; LSB-first physical bits, startingbit0";
         } else if (r.name === "address_mark_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit0; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit0; boundary bytes may also contain adjacent bits";
         } else if (r.name === "cylinder_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit0; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit0; boundary bytes may also contain adjacent bits";
         } else if (r.name === "head_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit0; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit0; boundary bytes may also contain adjacent bits";
         } else if (r.name === "sector_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit0; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit0; boundary bytes may also contain adjacent bits";
         } else if (r.name === "size_code_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit0; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit0; boundary bytes may also contain adjacent bits";
         } else if (r.name === "crc_high_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit0; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit0; boundary bytes may also contain adjacent bits";
         } else if (r.name === "crc_low_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit0; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit0; boundary bytes may also contain adjacent bits";
         }
         break;
     case 0x607F002A:
         if (r.name === "sync_bitcells") {
             s = "Three MFM missing-clock sync words; LSB-first physical bits, startingbit1";
         } else if (r.name === "address_mark_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit1; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit1; boundary bytes may also contain adjacent bits";
         } else if (r.name === "cylinder_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit1; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit1; boundary bytes may also contain adjacent bits";
         } else if (r.name === "head_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit1; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit1; boundary bytes may also contain adjacent bits";
         } else if (r.name === "sector_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit1; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit1; boundary bytes may also contain adjacent bits";
         } else if (r.name === "size_code_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit1; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit1; boundary bytes may also contain adjacent bits";
         } else if (r.name === "crc_high_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit1; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit1; boundary bytes may also contain adjacent bits";
         } else if (r.name === "crc_low_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit1; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit1; boundary bytes may also contain adjacent bits";
         }
         break;
     case 0x607F002B:
         if (r.name === "sync_bitcells") {
             s = "Three MFM missing-clock sync words; LSB-first physical bits, startingbit2";
         } else if (r.name === "address_mark_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit2; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit2; boundary bytes may also contain adjacent bits";
         } else if (r.name === "cylinder_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit2; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit2; boundary bytes may also contain adjacent bits";
         } else if (r.name === "head_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit2; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit2; boundary bytes may also contain adjacent bits";
         } else if (r.name === "sector_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit2; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit2; boundary bytes may also contain adjacent bits";
         } else if (r.name === "size_code_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit2; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit2; boundary bytes may also contain adjacent bits";
         } else if (r.name === "crc_high_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit2; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit2; boundary bytes may also contain adjacent bits";
         } else if (r.name === "crc_low_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit2; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit2; boundary bytes may also contain adjacent bits";
         }
         break;
     case 0x607F002C:
         if (r.name === "sync_bitcells") {
             s = "Three MFM missing-clock sync words; LSB-first physical bits, startingbit3";
         } else if (r.name === "address_mark_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit3; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit3; boundary bytes may also contain adjacent bits";
         } else if (r.name === "cylinder_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit3; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit3; boundary bytes may also contain adjacent bits";
         } else if (r.name === "head_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit3; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit3; boundary bytes may also contain adjacent bits";
         } else if (r.name === "sector_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit3; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit3; boundary bytes may also contain adjacent bits";
         } else if (r.name === "size_code_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit3; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit3; boundary bytes may also contain adjacent bits";
         } else if (r.name === "crc_high_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit3; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit3; boundary bytes may also contain adjacent bits";
         } else if (r.name === "crc_low_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit3; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit3; boundary bytes may also contain adjacent bits";
         }
         break;
     case 0x607F002D:
         if (r.name === "sync_bitcells") {
             s = "Three MFM missing-clock sync words; LSB-first physical bits, startingbit4";
         } else if (r.name === "address_mark_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit4; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit4; boundary bytes may also contain adjacent bits";
         } else if (r.name === "cylinder_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit4; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit4; boundary bytes may also contain adjacent bits";
         } else if (r.name === "head_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit4; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit4; boundary bytes may also contain adjacent bits";
         } else if (r.name === "sector_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit4; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit4; boundary bytes may also contain adjacent bits";
         } else if (r.name === "size_code_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit4; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit4; boundary bytes may also contain adjacent bits";
         } else if (r.name === "crc_high_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit4; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit4; boundary bytes may also contain adjacent bits";
         } else if (r.name === "crc_low_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit4; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit4; boundary bytes may also contain adjacent bits";
         }
         break;
     case 0x607F002E:
         if (r.name === "sync_bitcells") {
             s = "Three MFM missing-clock sync words; LSB-first physical bits, startingbit5";
         } else if (r.name === "address_mark_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit5; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit5; boundary bytes may also contain adjacent bits";
         } else if (r.name === "cylinder_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit5; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit5; boundary bytes may also contain adjacent bits";
         } else if (r.name === "head_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit5; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit5; boundary bytes may also contain adjacent bits";
         } else if (r.name === "sector_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit5; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit5; boundary bytes may also contain adjacent bits";
         } else if (r.name === "size_code_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit5; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit5; boundary bytes may also contain adjacent bits";
         } else if (r.name === "crc_high_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit5; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit5; boundary bytes may also contain adjacent bits";
         } else if (r.name === "crc_low_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit5; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit5; boundary bytes may also contain adjacent bits";
         }
         break;
     case 0x607F002F:
         if (r.name === "sync_bitcells") {
             s = "Three MFM missing-clock sync words; LSB-first physical bits, startingbit6";
         } else if (r.name === "address_mark_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit6; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit6; boundary bytes may also contain adjacent bits";
         } else if (r.name === "cylinder_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit6; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit6; boundary bytes may also contain adjacent bits";
         } else if (r.name === "head_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit6; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit6; boundary bytes may also contain adjacent bits";
         } else if (r.name === "sector_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit6; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit6; boundary bytes may also contain adjacent bits";
         } else if (r.name === "size_code_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit6; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit6; boundary bytes may also contain adjacent bits";
         } else if (r.name === "crc_high_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit6; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit6; boundary bytes may also contain adjacent bits";
         } else if (r.name === "crc_low_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit6; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit6; boundary bytes may also contain adjacent bits";
         }
         break;
     case 0x607F0030:
         if (r.name === "sync_bitcells") {
             s = "Three MFM missing-clock sync words; LSB-first physical bits, startingbit7";
         } else if (r.name === "address_mark_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit7; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit7; boundary bytes may also contain adjacent bits";
         } else if (r.name === "cylinder_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit7; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit7; boundary bytes may also contain adjacent bits";
         } else if (r.name === "head_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit7; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit7; boundary bytes may also contain adjacent bits";
         } else if (r.name === "sector_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit7; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit7; boundary bytes may also contain adjacent bits";
         } else if (r.name === "size_code_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit7; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit7; boundary bytes may also contain adjacent bits";
         } else if (r.name === "crc_high_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit7; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit7; boundary bytes may also contain adjacent bits";
         } else if (r.name === "crc_low_mfm_bitcells") {
-            s = "Physical16-bit MFM clock/data window begins at LSB-first bit7; boundary bytes may also contain adjacent bits";
+            s = "Physical 16-bit MFM clock/data window begins at LSB-first bit7; boundary bytes may also contain adjacent bits";
         }
         break;
     case 0x607F0031:
@@ -488,9 +488,9 @@ function sx_diskremaining_comment(r, id) {
         break;
     case 0x607F0032:
         if (r.name === "density") {
-            s = "0 MFM at250kbit/s;1 FM at125kbit/s";
+            s = "0 MFM at 250kbit/s;1 FM at 125kbit/s";
         } else if (r.name === "cylinders_and_sides") {
-            s = "Low7bits cylinders;highbit selects two sides";
+            s = "Low 7 bits cylinders;highbit selects two sides";
         }
         break;
     case 0x607F0033:

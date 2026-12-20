@@ -363,7 +363,7 @@ function sx_music38_amiga_comment(r, id) {
         }
     } else if (id === 0x60AF0005) {
         if (r.name === "kind") {
-            s = "Stored tag1 identifies a sampled-instrument record; the loader counts consecutive14-byte records with this value.";
+            s = "Stored tag 1 identifies a sampled-instrument record; the loader counts consecutive 14-byte records with this value.";
         } else if (sxStrstr(r.name, "length_words")) {
             s = "Length in two-byte PCM words; multiply by two for bytes.";
         } else {
@@ -371,7 +371,7 @@ function sx_music38_amiga_comment(r, id) {
         }
     } else if (id === 0x60AF0006) {
         if (r.name === "form_size") {
-            s = "Big-endian byte length following the eight-byte FORM identifier and size. The Barrett ripper advances by104 plus the BODY byte length.";
+            s = "Big-endian byte length following the eight-byte FORM identifier and size. The Barrett ripper advances by 104 plus the BODY byte length.";
         } else if (r.name === "form_type") {
             s = "8SVX sampled-audio form carried by this Barrett module.";
         } else {

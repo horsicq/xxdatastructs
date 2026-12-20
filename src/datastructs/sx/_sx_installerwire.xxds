@@ -113,13 +113,13 @@ function sx_installerwire_comment(r, id) {
         text = "Serialization handle, not a physical file offset.";
         break;
     case 0x60790021:
-        text = "The following ZIP bytes are stored with an additive transform of0x67. The banner itself is plain.";
+        text = "The following ZIP bytes are stored with an additive transform of 0x67. The banner itself is plain.";
         break;
     case 0x60790034:
-        text = "Length is low31 bits plus high shifted left31; the high flag in the low word selects this encoding.";
+        text = "Length is low 31 bits plus high shifted left31; the high flag in the low word selects this encoding.";
         break;
     case 0x60790042:
-        text = "Stream flags include7-bit stream number and encrypted-content bit15; time shift is temporal, not a file position.";
+        text = "Stream flags include 7-bit stream number and encrypted-content bit15; time shift is temporal, not a file position.";
         break;
     case 0x6079004C:
         text = "Original little-endian UTF16 code units, including any trailing NUL. Supplementary characters occupy a surrogate pair.";
@@ -140,7 +140,7 @@ function sx_installerwire_comment(r, id) {
         text = "CRC16 checksum, not format magic.";
         break;
     case 0x60790054:
-        text = "Stored at file offset0x68. Each stored byte has swapped nibbles; adjacent bytes are swapped. Indexed fragments refer to the little-endian LZMA-alone dictionary and size words. UINT64_MAX decoded size means unknown.";
+        text = "Stored at file offset 0x68. Each stored byte has swapped nibbles; adjacent bytes are swapped. Indexed fragments refer to the little-endian LZMA-alone dictionary and size words. UINT64_MAX decoded size means unknown.";
         break;
     case 0x60790055:
         text = "Dahua replaces the first local signature PK with DH; all remaining fields retain ZIP wire encoding. CRC32 is a checksum; DOS date/time are packed words.";
@@ -152,10 +152,10 @@ function sx_installerwire_comment(r, id) {
         text = "ZIP comment bytes; no unconditional character encoding is assumed.";
         break;
     case 0x6079005D:
-        text = "Split size/time words are encoded high/low16 bits, not independent byte quantities.";
+        text = "Split size/time words are encoded high/low 16 bits, not independent byte quantities.";
         break;
     case 0x6079005E:
-        text = "Split size/time words are encoded high/low16 bits, not independent byte quantities.";
+        text = "Split size/time words are encoded high/low 16 bits, not independent byte quantities.";
         break;
     case 0x6079005F:
         text = "Physical pathname bytes, including the trailing NUL.";
@@ -197,7 +197,7 @@ function sx_installerwire_comment(r, id) {
         break;
     }
     if (r.name === "creation_filetime") {
-        text = "FILETIME ticks of100 nanoseconds since1601-01-01 UTC, not Unix seconds.";
+        text = "FILETIME ticks of 100 nanoseconds since 1601-01-01 UTC, not Unix seconds.";
     }
     return text === null || sxSetComment(r, text);
 }

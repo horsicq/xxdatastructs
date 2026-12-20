@@ -68,7 +68,7 @@ function sx_darkwave_comment(r, id) {
         break;
     case 0x60A60002:
         if (r.name === "ticks_per_beat") {
-            text = "Version4 stores this IEEE-754 binary32 ticks-per-beat value. Version3 has no stored field; the original reader supplies16 at runtime.";
+            text = "Version 4 stores this IEEE-754 binary32 ticks-per-beat value. Version 3 has no stored field; the original reader supplies 16 at runtime.";
         }
         break;
     case 0x60A60003:
@@ -78,10 +78,10 @@ function sx_darkwave_comment(r, id) {
         break;
     case 0x60A60004:
         if (r.name === "name") {
-            text = "Original fixed1024-byte machine name; raw_value preserves all bytes after the first NUL.";
+            text = "Original fixed 1024-byte machine name; raw_value preserves all bytes after the first NUL.";
         }
         if (r.name === "unique_id") {
-            text = "Original fixed1024-byte machine unique identifier; not an on-disk pointer.";
+            text = "Original fixed 1024-byte machine unique identifier; not an on-disk pointer.";
         }
         if (r.name === "x") {
             text = "Signed saved horizontal editor coordinate.";
@@ -96,7 +96,7 @@ function sx_darkwave_comment(r, id) {
             text = "Signed byte length of the following plugin-specific property block, which remains raw.";
         }
         if (r.name === "is_inner") {
-            text = "Original one-byte C++ bool identifying the saved property representation; physical byte is retained without requiring0/1.";
+            text = "Original one-byte C++ bool identifying the saved property representation; physical byte is retained without requiring 0/1.";
         }
         break;
     case 0x60A60005:
@@ -121,7 +121,7 @@ function sx_darkwave_comment(r, id) {
         break;
     case 0x60A60009:
         if (r.name === "connection_count") {
-            text = "Signed number of24-byte connection rows in this machine section.";
+            text = "Signed number of 24-byte connection rows in this machine section.";
         }
         break;
     case 0x60A6000A:
@@ -138,7 +138,7 @@ function sx_darkwave_comment(r, id) {
             text = "Signed output-machine port index.";
         }
         if (r.name === "power_ratio") {
-            text = "Version3/4 original IEEE-754 binary64 connection power ratio. Older float/no-volume variants are outside this provider scope.";
+            text = "Version 3/4 original IEEE-754 binary64 connection power ratio. Older float/no-volume variants are outside this provider scope.";
         }
         break;
     case 0x60A6000B:
@@ -154,10 +154,10 @@ function sx_darkwave_comment(r, id) {
             text = "Signed pattern length in the original editor time grid.";
         }
         if (r.name === "name") {
-            text = "Original fixed1024-byte pattern name; raw bytes after NUL retained.";
+            text = "Original fixed 1024-byte pattern name; raw bytes after NUL retained.";
         }
         if (r.name === "note_count") {
-            text = "Signed number of following12-byte note rows.";
+            text = "Signed number of following 12-byte note rows.";
         }
         if (r.name === "control_track_count") {
             text = "Signed number of subsequent control tracks and their event arrays.";
@@ -185,7 +185,7 @@ function sx_darkwave_comment(r, id) {
             text = "Signed target property index.";
         }
         if (r.name === "event_count") {
-            text = "Signed number of following6-byte control events.";
+            text = "Signed number of following 6-byte control events.";
         }
         break;
     case 0x60A6000F:
@@ -212,7 +212,7 @@ function sx_darkwave_comment(r, id) {
             text = "Signed saved port index.";
         }
         if (r.name === "event_count") {
-            text = "Signed number of following8-byte sequence events; original struct calls this Size.";
+            text = "Signed number of following 8-byte sequence events; original struct calls this Size.";
         }
         break;
     case 0x60A60012:
@@ -225,7 +225,7 @@ function sx_darkwave_comment(r, id) {
         break;
     case 0x60A60013:
         if (r.name === "text") {
-            text = "Original project information bytes including the producer NUL terminator when present. Values over4096 bytes remain raw; no implicit character encoding conversion.";
+            text = "Original project information bytes including the producer NUL terminator when present. Values over 4096 bytes remain raw; no implicit character encoding conversion.";
         }
         break;
     default:

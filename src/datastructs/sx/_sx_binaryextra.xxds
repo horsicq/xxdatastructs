@@ -583,7 +583,7 @@ function sx_binaryextra_comment(r, id) {
         break;
     case 0x60300069:
         if (r.name === "offset_and_kind") {
-            text = "Low2bits=0; upper30bits are a signed word displacement from the word after this pointer.";
+            text = "Low 2 bits=0; upper 30 bits are a signed word displacement from the word after this pointer.";
         }
         if (r.name === "data_word_count") {
             text = "Number of 64-bit words in the struct data section.";
@@ -591,15 +591,15 @@ function sx_binaryextra_comment(r, id) {
         break;
     case 0x6030006A:
         if (r.name === "offset_and_kind") {
-            text = "Low2bits=1; upper30bits are a signed word displacement.";
+            text = "Low 2 bits=1; upper 30 bits are a signed word displacement.";
         }
         if (r.name === "count_and_element_size") {
-            text = "Low3bits are element-size code; upper29bits are element count, or word count for inline-composite lists.";
+            text = "Low 3 bits are element-size code; upper 29 bits are element count, or word count for inline-composite lists.";
         }
         break;
     case 0x6030006B:
         if (r.name === "element_count_and_kind") {
-            text = "Low2bits=0; upper30bits are the element count.";
+            text = "Low 2 bits=0; upper 30 bits are the element count.";
         }
         break;
     case 0x6030006F:
@@ -663,7 +663,7 @@ function sx_binaryextra_comment(r, id) {
         break;
     case 0x6030009F:
         if (r.name === "size_and_flags") {
-            text = "Low31bits are record payload byte count; top bit is preserved as an encoded flag.";
+            text = "Low 31 bits are record payload byte count; top bit is preserved as an encoded flag.";
         }
         break;
     case 0x603000A3:
@@ -684,7 +684,7 @@ function sx_binaryextra_comment(r, id) {
         break;
     case 0x603000A9:
         if (r.name === "type_and_reference") {
-            text = "Low7bits are the Python marshal type code; highbit reserves a reference slot.";
+            text = "Low 7 bits are the Python marshal type code; highbit reserves a reference slot.";
         }
         break;
     case 0x603000B3:
@@ -694,7 +694,7 @@ function sx_binaryextra_comment(r, id) {
         break;
     case 0x603000B5:
         if (r.name === "entry_size") {
-            text = "Includes this fixed18-byte prefix and padded NUL-terminated name.";
+            text = "Includes this fixed 18-byte prefix and padded NUL-terminated name.";
         }
         if (r.name === "data_offset") {
             text = "Relative to the CArchive package start.";
@@ -705,7 +705,7 @@ function sx_binaryextra_comment(r, id) {
             text = "Relative to the embedded Metakit container.";
         }
         if (r.name === "root_size_and_tag") {
-            text = "Highbit is the commit tag; low31bits are the root descriptor byte count.";
+            text = "Highbit is the commit tag; low 31 bits are the root descriptor byte count.";
         }
         if (r.name === "root_offset") {
             text = "Relative to the embedded Metakit container.";
@@ -713,7 +713,7 @@ function sx_binaryextra_comment(r, id) {
         break;
     case 0x603000B8:
         if (r.name === "schema_size_and_tag") {
-            text = "Highbit terminates this encoded length; low7bits are schema string size.";
+            text = "Highbit terminates this encoded length; low 7 bits are schema string size.";
         }
         break;
     case 0x603000E9:

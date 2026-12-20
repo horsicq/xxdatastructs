@@ -151,7 +151,7 @@ function sx_archiveend_comment(r, id) {
         text = "Context index selected after decoding the corresponding symbol.";
         break;
     case 0x60840027:
-        text = "Total header size=first byte+2. Header checksum is byte sum from method through header end modulo256. DOS date/time is packed, not Unix seconds.";
+        text = "Total header size=first byte+2. Header checksum is byte sum from method through header end modulo 256. DOS date/time is packed, not Unix seconds.";
         break;
     case 0x6084002B:
         text = "Six-bit characters encode decoded bytes. Tilde followed by an encoded count expands a zero run; no decoded-byte coordinates are invented.";
@@ -217,7 +217,7 @@ function sx_archiveend_comment(r, id) {
         text = "GEMDOS sizes are bytes. Physical archive starts at 28+text_size and is bounded by data_size.";
         break;
     case 0x60840040:
-        text = "LArc PFX level0 LZ5/LH1 header. Stored packed length may exceed the authenticated DATA segment in known producer variants; its encoded value is preserved. DOS timestamp/attributes remain encoded.";
+        text = "LArc PFX level 0 LZ5/LH1 header. Stored packed length may exceed the authenticated DATA segment in known producer variants; its encoded value is preserved. DOS timestamp/attributes remain encoded.";
         break;
     case 0x60840041:
         text = "Known PFX LZ5 producer variants do not enforce the stored CRC; no checksum verification is implied by this field role.";

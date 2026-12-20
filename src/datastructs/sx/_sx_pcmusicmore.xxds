@@ -155,7 +155,7 @@ function sx_pcmusicmore_comment(r, id) {
         return true;
     }
     if (id === sxpcmore_webfoot_dmf_panning.id && r.name === "panning") {
-        return sxSetComment(r, "Signed channel pan values, normally -64 through64; value100 selects surround. All32 saved slots are preserved.");
+        return sxSetComment(r, "Signed channel pan values, normally -64 through 64; value 100 selects surround. All 32 saved slots are preserved.");
     }
     if (id === sxpcmore_webfoot_dmf_track_reference.id && r.name === "logical_track_index") {
         return sxSetComment(r, "Stored track reference into the logical track map; zero selects an empty track.");
@@ -167,19 +167,19 @@ function sx_pcmusicmore_comment(r, id) {
         return sxSetComment(r, "One-based sample-data identity/order, not a source-file byte offset; multiple headers may share sample data.");
     }
     if (id === sxpcmore_webfoot_dmf_sample.id && r.name === "sample_value_count") {
-        return sxSetComment(r, "Number of8-bit mono delta-PCM sample values; encoded audio remains raw.");
+        return sxSetComment(r, "Number of 8-bit mono delta-PCM sample values; encoded audio remains raw.");
     }
     if (id === sxpcmore_webfoot_dmf_sample.id && r.name === "loop_start") {
-        return sxSetComment(r, "Stored sample-value position; loop_end is exclusive and the compact record stores only its low24 bits.");
+        return sxSetComment(r, "Stored sample-value position; loop_end is exclusive and the compact record stores only its low 24 bits.");
     }
     if (id === sxpcmore_webfoot_dmf_sample.id && r.name === "loop_end") {
-        return sxSetComment(r, "Stored sample-value position; loop_end is exclusive and the compact record stores only its low24 bits.");
+        return sxSetComment(r, "Stored sample-value position; loop_end is exclusive and the compact record stores only its low 24 bits.");
     }
     if (id === sxpcmore_webfoot_dmf_sample.id && r.name === "sample_rate") {
         return sxSetComment(r, "Stored C-4/C-5 reference sample playback frequency, in hertz; the maintained loader uses it directly as its C-5 speed.");
     }
     if (id === sxpcmore_webfoot_dmf_sample.id && r.name === "volume") {
-        return sxSetComment(r, "Stored linear volume, normally0..64; the physical value is not rescaled.");
+        return sxSetComment(r, "Stored linear volume, normally 0..64; the physical value is not rescaled.");
     }
     if (id === sxpcmore_webfoot_dmf_track_map.id && r.name === "physical_track_index") {
         return sxSetComment(r, "One-based packed-track identity; zero selects an empty track, and duplicate identities share the same physical record.");
@@ -194,7 +194,7 @@ function sx_pcmusicmore_comment(r, id) {
         return sxSetComment(r, "Stored byte offset relative to the beginning of the decompressed IXS buffer; this is not an offset into the physical compressed source file.");
     }
     if (id === sxpcmore_ixs_compressed_header.id && r.name === "decoded_sample_table_offset") {
-        return sxSetComment(r, "Stored signed32-bit displacement relative to the decompressed IXS buffer, as loaded by the retained player; this is not a physical compressed-source offset and is never followed here.");
+        return sxSetComment(r, "Stored signed 32-bit displacement relative to the decompressed IXS buffer, as loaded by the retained player; this is not a physical compressed-source offset and is never followed here.");
     }
     if (id === sxpcmore_ixs_compressed_header.id && r.name === "decoded_synth_table_offset") {
         return sxSetComment(r, "Stored byte offset relative to the beginning of the decompressed IXS buffer; this is not an offset into the physical compressed source file.");
@@ -203,10 +203,10 @@ function sx_pcmusicmore_comment(r, id) {
         return sxSetComment(r, "Original player multiplies final audio by this IEEE754 output-volume value; the physical float is retained unchanged.");
     }
     if (id === sxpcmore_ixs_compressed_header.id && r.name === "packed_byte_length") {
-        return sxSetComment(r, "Byte length of the zlib-compressed body immediately after the56-byte physical header; the body remains raw.");
+        return sxSetComment(r, "Byte length of the zlib-compressed body immediately after the 56-byte physical header; the body remains raw.");
     }
     if (id === sxpcmore_mdc_header.id && r.name === "opaque_version_words") {
-        return sxSetComment(r, "Native identification expects bytes00080040; no independent field names are established for these stored words.");
+        return sxSetComment(r, "Native identification expects bytes 00080040; no independent field names are established for these stored words.");
     }
     if (id === sxpcmore_mdc_header.id && r.name === "midi_resolution") {
         return sxSetComment(r, "Stored MIDI ticks per quarter note, read by the maintained MDC converter.");
@@ -218,7 +218,7 @@ function sx_pcmusicmore_comment(r, id) {
         return sxSetComment(r, "Stored MIDI channel identifier; the converter applies its own output-channel mapping.");
     }
     if (id === sxpcmore_mtc_chunk.id && r.name === "payload_byte_length") {
-        return sxSetComment(r, "Payload bytes excluding the8-byte header and the optional one-byte padding used for two-byte alignment.");
+        return sxSetComment(r, "Payload bytes excluding the 8-byte header and the optional one-byte padding used for two-byte alignment.");
     }
     if (id === sxpcmore_mtc_chunk.id && r.name === "chunk_id") {
         return sxSetComment(r, "MTC1 contains global metadata and TRCK chunks; TRCK contains DATA and metadata. Other payloads remain raw unless their literal text grammar is known.");
@@ -230,25 +230,25 @@ function sx_pcmusicmore_comment(r, id) {
         return sxSetComment(r, "Stored section or nested-record tag;0xFFFF terminates a full-width chunk list.");
     }
     if (id === sxpcmore_skm_file_payload.id && r.name === "serialized_version") {
-        return sxSetComment(r, "Stored writer version multiplied by10000; later0.80/0.81 application saves may still contain7600. It does not select instrument layout.");
+        return sxSetComment(r, "Stored writer version multiplied by 10000; later 0.80/0.81 application saves may still contain 7600. It does not select instrument layout.");
     }
     if (id === sxpcmore_skm_message.id && r.name === "message_and_padding") {
-        return sxSetComment(r, "Physical message region including trailing NUL padding, bounded by the final8-byte timing trailer; no fixed ten-byte footer is assumed.");
+        return sxSetComment(r, "Physical message region including trailing NUL padding, bounded by the final 8-byte timing trailer; no fixed ten-byte footer is assumed.");
     }
     if (id === sxpcmore_skm_song_timing.id && r.name === "opaque_zero") {
         return sxSetComment(r, "Byte observed zero in the retained authentic application saves; no independent semantic meaning is asserted.");
     }
     if (id === sxpcmore_skm_orders.id && r.name === "order_pattern_ids") {
-        return sxSetComment(r, "All256 saved pattern-ID slots; entries beyond song_length may contain inactive saved state.");
+        return sxSetComment(r, "All 256 saved pattern-ID slots; entries beyond song_length may contain inactive saved state.");
     }
     if (id === sxpcmore_skm_orders.id && r.name === "repeat_position") {
         return sxSetComment(r, "Stored zero-based order-list restart position, not a byte offset.");
     }
     if (id === sxpcmore_skm_pattern.id && r.name === "row_count") {
-        return sxSetComment(r, "Little-endian row count, including256 encoded as0001; event bytes are kept raw.");
+        return sxSetComment(r, "Little-endian row count, including 256 encoded as 0001; event bytes are kept raw.");
     }
     if (id === sxpcmore_skm_track_chunk.id && r.name === "tag") {
-        return sxSetComment(r, "Tag1 holds a channel-index byte and encoded events;0xFF ends the half-width track list.");
+        return sxSetComment(r, "Tag 1 holds a channel-index byte and encoded events;0xFF ends the half-width track list.");
     }
     if (id === sxpcmore_mvx_connection.id && r.name === "source_machine") {
         return sxSetComment(r, "Stored machine-graph source identifier; the native format rule accepts the endpoint equal to machine_count.");

@@ -199,7 +199,7 @@ function sx_music37_amiga_comment(r, id) {
         }
     } else if (id === 0x60AC0003) {
         if (r.name === "song_length") {
-            s = "Number of active order positions; Check2 also checks the following order byte.";
+            s = "Number of active order positions; Check 2 also checks the following order byte.";
         } else {
             s = "Order position selected when playback reaches the song length.";
         }

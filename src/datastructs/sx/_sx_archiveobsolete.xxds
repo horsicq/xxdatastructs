@@ -52,17 +52,17 @@ function sx_archiveobsolete_comment(r, id) {
         break;
     case 0x6070000D:
         if (r.name === "last_block_size") {
-            text = "Earlier blocks decode to16384 bytes each";
+            text = "Earlier blocks decode to 16384 bytes each";
         }
         break;
     case 0x6070000E:
         if (r.name === "compressed_size") {
-            text = "Stored if equal to this block plain size; otherwise independent12-bit LZW";
+            text = "Stored if equal to this block plain size; otherwise independent 12-bit LZW";
         }
         break;
     case 0x6070000F:
         if (r.name === "version") {
-            text = "Below0x17 uses directory CRC and old solid coder";
+            text = "Below 0x17 uses directory CRC and old solid coder";
         }
         if (r.name === "window_bits") {
             text = "Encoded power of two,10..21";
@@ -70,7 +70,7 @@ function sx_archiveobsolete_comment(r, id) {
         break;
     case 0x60700011:
         if (r.name === "length_high") {
-            text = "Bit7 is set; low7 bits are upper length bits";
+            text = "Bit7 is set; low 7 bits are upper length bits";
         }
         if (r.name === "length_low") {
             text = "Full byte length=((length_high&0x7f)<<8)|length_low";
@@ -117,7 +117,7 @@ function sx_archiveobsolete_comment(r, id) {
         break;
     case 0x6070001E:
         if (r.name === "version") {
-            text = "0x0100 LH1 or0x0110 stop-symbol LZHUF";
+            text = "0x0100 LH1 or 0x0110 stop-symbol LZHUF";
         }
         break;
     case 0x6070001F:
@@ -138,7 +138,7 @@ function sx_archiveobsolete_comment(r, id) {
             text = "Algorithm not established";
         }
         if (r.name === "modification_time") {
-            text = "Unix seconds since1970-01-01";
+            text = "Unix seconds since 1970-01-01";
         }
         if (r.name === "crc16") {
             text = "CRC16/ARC of plaintext";
@@ -167,10 +167,10 @@ function sx_archiveobsolete_comment(r, id) {
             text = "Declared whole member stream, possibly continued in next volume";
         }
         if (r.name === "dos_date_word") {
-            text = "Low16 bits contain DOS date";
+            text = "Low 16 bits contain DOS date";
         }
         if (r.name === "dos_time_word") {
-            text = "Low16 bits contain DOS time";
+            text = "Low 16 bits contain DOS time";
         }
         break;
     case 0x6070002F:
@@ -186,7 +186,7 @@ function sx_archiveobsolete_comment(r, id) {
             text = "Path or volume identifier";
         }
         if (r.name === "size_and_stored_flag") {
-            text = "Bit31 means stored, low31 bits are unreliable for stored members";
+            text = "Bit31 means stored, low 31 bits are unreliable for stored members";
         }
         break;
     case 0x60700035:
@@ -210,12 +210,12 @@ function sx_archiveobsolete_comment(r, id) {
         break;
     case 0x60700037:
         if (r.name === "crc16") {
-            text = "CRC16/IBM-3740 over header bytes2 through header_size-3";
+            text = "CRC16/IBM-3740 over header bytes 2 through header_size-3";
         }
         break;
     case 0x60700038:
         if (r.name === "crc16") {
-            text = "CRC16/IBM-3740 of up to4094 coded bytes; whole declared segment must be physically present";
+            text = "CRC16/IBM-3740 of up to 4094 coded bytes; whole declared segment must be physically present";
         }
         break;
     case 0x6070003A:
@@ -241,7 +241,7 @@ function sx_archiveobsolete_comment(r, id) {
         break;
     case 0x6070003F:
         if (r.name === "literal_mode") {
-            text = "0 direct or1 Huffman literals";
+            text = "0 direct or 1 Huffman literals";
         }
         if (r.name === "dictionary_bits") {
             text = "4=1KiB,5=2KiB,6=4KiB; encoded power,not byte count";

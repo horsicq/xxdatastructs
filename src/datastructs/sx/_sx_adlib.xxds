@@ -17,7 +17,7 @@ function sx_adlib_comment(r, id) {
         break;
     case 0x600F0005:
         if (r.name === "pattern_or_jump") {
-            comment = "Bit7 selects a jump to the low7-bit order index; otherwise a pattern number.";
+            comment = "Bit7 selects a jump to the low 7-bit order index; otherwise a pattern number.";
         }
         break;
     case 0x600F0006:
@@ -27,7 +27,7 @@ function sx_adlib_comment(r, id) {
         break;
     case 0x600F0007:
         if (r.name === "row_flags") {
-            comment = "Bits0..6: row number; bit7: last row in this pattern.";
+            comment = "Bits 0..6: row number; bit7: last row in this pattern.";
         }
         break;
     case 0x600F0008:
@@ -35,7 +35,7 @@ function sx_adlib_comment(r, id) {
             comment = "Low nibble: channel; bit7: final channel entry in the row.";
         }
         if (r.name === "note_octave") {
-            comment = "Low4 bits: note; bits4..6: octave; bit7 supplies instrument bit4.";
+            comment = "Low 4 bits: note; bits 4..6: octave; bit7 supplies instrument bit4.";
         }
         if (r.name === "instrument_effect") {
             comment = "Instrument and effect selector bits; nonzero low nibble has a following parameter.";
@@ -46,7 +46,7 @@ function sx_adlib_comment(r, id) {
             comment = "Low nibble: channel; bit7: final channel entry in the row.";
         }
         if (r.name === "note_octave") {
-            comment = "Low4 bits: note; bits4..6: octave; bit7 supplies instrument bit4.";
+            comment = "Low 4 bits: note; bits 4..6: octave; bit7 supplies instrument bit4.";
         }
         if (r.name === "instrument_effect") {
             comment = "Instrument and effect selector bits; nonzero low nibble has a following parameter.";
@@ -92,15 +92,15 @@ function sx_adlib_comment(r, id) {
         break;
     case 0x600F000B:
         if (r.name === "pattern_or_jump_or_end") {
-            comment = "0..127: pattern; bit7: order jump; values0xB2..0xFF end the order list.";
+            comment = "0..127: pattern; bit7: order jump; values 0xB2..0xFF end the order list.";
         }
         break;
     case 0x600F000C:
         if (r.name === "note_or_instrument") {
-            comment = "Bit7 selects an instrument-change event; otherwise a note, with127 for key-off.";
+            comment = "Bit7 selects an instrument-change event; otherwise a note, with 127 for key-off.";
         }
         if (r.name === "effect_or_instrument") {
-            comment = "Instrument index when byte0 bit7 is set; otherwise packed effect and parameter.";
+            comment = "Instrument index when byte 0 bit7 is set; otherwise packed effect and parameter.";
         }
         break;
     case 0x600F0011:
@@ -160,12 +160,12 @@ function sx_adlib_comment(r, id) {
         break;
     case 0x600F001F:
         if (r.name === "instrument_mask") {
-            comment = "Bits31..0 indicate which of32 instrument records are present.";
+            comment = "Bits 31..0 indicate which of 32 instrument records are present.";
         }
         break;
     case 0x600F0021:
         if (r.name === "channel_mask") {
-            comment = "Bits31..23 indicate which of9 channel streams are present.";
+            comment = "Bits 31..23 indicate which of 9 channel streams are present.";
         }
         break;
     case 0x600F0022:
@@ -175,12 +175,12 @@ function sx_adlib_comment(r, id) {
         break;
     case 0x600F0023:
         if (r.name === "repeat_count_encoded") {
-            comment = "Low6 bits encode repeat count; playback decrements by one.";
+            comment = "Low 6 bits encode repeat count; playback decrements by one.";
         }
         break;
     case 0x600F0024:
         if (r.name === "delay_flags") {
-            comment = "Low6 bits: delay; bit7 indicates delay; bit6 announces a following command.";
+            comment = "Low 6 bits: delay; bit7 indicates delay; bit6 announces a following command.";
         }
         break;
     case 0x600F0025:
@@ -195,12 +195,12 @@ function sx_adlib_comment(r, id) {
         break;
     case 0x600F002D:
         if (r.name === "note_flags") {
-            comment = "Packed octave/note; bit7 announces an effect byte, low nibble0xF is key-off.";
+            comment = "Packed octave/note; bit7 announces an effect byte, low nibble 0xF is key-off.";
         }
         break;
     case 0x600F002E:
         if (r.name === "effect_parameter") {
-            comment = "Top3 bits: effect selector; low5 bits: parameter or instrument index.";
+            comment = "Top 3 bits: effect selector; low 5 bits: parameter or instrument index.";
         }
         break;
     case 0x600F0030:
@@ -216,7 +216,7 @@ function sx_adlib_comment(r, id) {
             comment = "Byte offset from the pattern-word pool; physical value is even.";
         }
         if (r.name === "transpose_flags") {
-            comment = "Bit7 selects instrument transposition; bits0..6 encode a signed7-bit transpose.";
+            comment = "Bit7 selects instrument transposition; bits 0..6 encode a signed 7-bit transpose.";
         }
         break;
     case 0x600F0034:
@@ -236,7 +236,7 @@ function sx_adlib_comment(r, id) {
         break;
     case 0x600F0043:
         if (r.name === "note_flags") {
-            comment = "Low7 bits: note; bit7: key-off.";
+            comment = "Low 7 bits: note; bit7: key-off.";
         }
         if (r.name === "delay_minus_one") {
             comment = "Encoded duration; playback adds one tick.";
@@ -244,31 +244,31 @@ function sx_adlib_comment(r, id) {
         break;
     case 0x600F0044:
         if (r.name === "modulator_characteristics") {
-            comment = "Encoded JBM OPL value; scale-level bytes invert low6 output bits; byte8 packs both waveforms and feedback.";
+            comment = "Encoded JBM OPL value; scale-level bytes invert low 6 output bits; byte 8 packs both waveforms and feedback.";
         }
         if (r.name === "modulator_scale_level_encoded") {
-            comment = "Encoded JBM OPL value; scale-level bytes invert low6 output bits; byte8 packs both waveforms and feedback.";
+            comment = "Encoded JBM OPL value; scale-level bytes invert low 6 output bits; byte 8 packs both waveforms and feedback.";
         }
         if (r.name === "modulator_attack_decay") {
-            comment = "Encoded JBM OPL value; scale-level bytes invert low6 output bits; byte8 packs both waveforms and feedback.";
+            comment = "Encoded JBM OPL value; scale-level bytes invert low 6 output bits; byte 8 packs both waveforms and feedback.";
         }
         if (r.name === "modulator_sustain_release") {
-            comment = "Encoded JBM OPL value; scale-level bytes invert low6 output bits; byte8 packs both waveforms and feedback.";
+            comment = "Encoded JBM OPL value; scale-level bytes invert low 6 output bits; byte 8 packs both waveforms and feedback.";
         }
         if (r.name === "carrier_characteristics") {
-            comment = "Encoded JBM OPL value; scale-level bytes invert low6 output bits; byte8 packs both waveforms and feedback.";
+            comment = "Encoded JBM OPL value; scale-level bytes invert low 6 output bits; byte 8 packs both waveforms and feedback.";
         }
         if (r.name === "carrier_scale_level_encoded") {
-            comment = "Encoded JBM OPL value; scale-level bytes invert low6 output bits; byte8 packs both waveforms and feedback.";
+            comment = "Encoded JBM OPL value; scale-level bytes invert low 6 output bits; byte 8 packs both waveforms and feedback.";
         }
         if (r.name === "carrier_attack_decay") {
-            comment = "Encoded JBM OPL value; scale-level bytes invert low6 output bits; byte8 packs both waveforms and feedback.";
+            comment = "Encoded JBM OPL value; scale-level bytes invert low 6 output bits; byte 8 packs both waveforms and feedback.";
         }
         if (r.name === "carrier_sustain_release") {
-            comment = "Encoded JBM OPL value; scale-level bytes invert low6 output bits; byte8 packs both waveforms and feedback.";
+            comment = "Encoded JBM OPL value; scale-level bytes invert low 6 output bits; byte 8 packs both waveforms and feedback.";
         }
         if (r.name === "waveforms_feedback") {
-            comment = "Encoded JBM OPL value; scale-level bytes invert low6 output bits; byte8 packs both waveforms and feedback.";
+            comment = "Encoded JBM OPL value; scale-level bytes invert low 6 output bits; byte 8 packs both waveforms and feedback.";
         }
         break;
     case 0x600F0046:
@@ -308,7 +308,7 @@ function sx_adlib_comment(r, id) {
         break;
     case 0x600F0049:
         if (r.name === "packed_note_event") {
-            comment = "Bits0..5: note;6..7: note/volume action;8..11: track;12..31: event tick. Not a wall-clock timestamp.";
+            comment = "Bits 0..5: note;6..7: note/volume action;8..11: track;12..31: event tick. Not a wall-clock timestamp.";
         }
         break;
     case 0x600F004B:

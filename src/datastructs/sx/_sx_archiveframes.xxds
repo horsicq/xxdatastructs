@@ -95,7 +95,7 @@ function sx_archiveframes_comment(r, id) {
         break;
     case 0x60540016:
         if (r.name === "method_and_lengths") {
-            text = "LSB-first: bits0..4 method/flags, bits5..24 uncompressed length, bits25..44 stored chunk advance excluding six-byte signature; upper3 bits are padding";
+            text = "LSB-first: bits 0..4 method/flags, bits 5..24 uncompressed length, bits 25..44 stored chunk advance excluding six-byte signature; upper 3 bits are padding";
         }
         break;
     case 0x60540018:
@@ -154,7 +154,7 @@ function sx_archiveframes_comment(r, id) {
         break;
     case 0x60540023:
         if (r.name === "flags_and_size") {
-            text = "Zero terminates; bit15 selects stored, bits0..14 count physical block bytes including its eight-byte running-MD5 tail";
+            text = "Zero terminates; bit15 selects stored, bits 0..14 count physical block bytes including its eight-byte running-MD5 tail";
         }
         break;
     case 0x60540024:
@@ -175,7 +175,7 @@ function sx_archiveframes_comment(r, id) {
             text = "CRC-32 of consumed compressed prefix, not plaintext or the entire upper-bound run";
         }
         if (r.name === "method_and_name_size") {
-            text = "Bit7 selects method B instead of A; low7 bits are physical name length";
+            text = "Bit7 selects method B instead of A; low 7 bits are physical name length";
         }
         break;
     case 0x60540029:

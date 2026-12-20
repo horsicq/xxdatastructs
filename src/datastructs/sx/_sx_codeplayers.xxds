@@ -223,7 +223,7 @@ function sx_codeplayers_comment(r, id) {
         return sxSetComment(r, "Sample-relative byte offset, unlike the length and repeat-length words in this record.");
     }
     if (!sxStrcmp(n, "sample_start_offset")) {
-        return sxSetComment(r, "Sample-relative byte offset used by the version3 instrument player; retained separately from hardware word lengths.");
+        return sxSetComment(r, "Sample-relative byte offset used by the version 3 instrument player; retained separately from hardware word lengths.");
     }
     if (id === sxcodeplayers_avp_envelope.id) {
         if (!sxStrcmp(n, "trailing_wait")) {

@@ -287,15 +287,15 @@ function sx_diskmeta_comment(r, id) {
     } else if (id === sx_dm_parallels_bat_cluster.id) {
         s = "File-relative index in cluster_sectors*512 bytes; zero means unallocated";
     } else if (id === sx_dm_vhdx_bat_entry.id) {
-        s = "Bits0..2: state; bits3..19: reserved; bits20..63: file byte offset (MiB aligned); states0 not present,1 undefined,2 zero,3 unmapped,6 fully present,7 partially present";
+        s = "Bits 0..2: state; bits 3..19: reserved; bits 20..63: file byte offset (MiB aligned); states0 not present,1 undefined,2 zero,3 unmapped,6 fully present,7 partially present";
     } else if (id === sx_dm_chd_map_v12.id) {
-        s = "Packed 64-bit map word: low44 bits file byte offset, high20 bits stored length";
+        s = "Packed 64-bit map word: low 44 bits file byte offset, high 20 bits stored length";
     } else if (id === sx_dm_chd_map_v34.id && r.name === "offset_or_reference") {
         s = "Meaning depends on flags: file byte offset, self/parent hunk index, or repeated eight-byte literal";
     } else if (id === sx_dm_chd_map_v34.id && r.name === "length_low") {
-        s = "Low16 bits of stored byte length; combined with length_high shifted16";
+        s = "Low 16 bits of stored byte length; combined with length_high shifted 16";
     } else if (id === sx_dm_chd_map_v34.id && r.name === "length_high") {
-        s = "High8 bits of stored byte length; not a complete byte size";
+        s = "High 8 bits of stored byte length; not a complete byte size";
     } else if (id === sx_dm_chd_map_v5_uncompressed.id) {
         s = "File offset divided by hunk_bytes; zero denotes unallocated/inherited data";
     } else if (id === sx_dm_vhd_parent_locator.id && r.name === "platform_data_space") {
@@ -307,11 +307,11 @@ function sx_diskmeta_comment(r, id) {
     } else if (r.name === "segment_shift" || r.name === "block_shift" || r.name === "write_shift") {
         s = "Base-two logarithm of the byte size; an encoded shift, not a byte count";
     } else if (r.name === "file_size_low") {
-        s = "Low32 bits of file size; combine with high word subject to the format's unused-high sentinel";
+        s = "Low 32 bits of file size; combine with high word subject to the format's unused-high sentinel";
     } else if (r.name === "file_size_high") {
-        s = "High32 bits of file size; 0xFFFFFFFF means unused in legacy YAFFS images";
+        s = "High 32 bits of file size; 0xFFFFFFFF means unused in legacy YAFFS images";
     } else if (r.name === "key_type_and_value") {
-        s = "High3 bits: key kind (0 inode,1 data,2 directory entry,3 xattr); low29 bits: block index or name hash";
+        s = "High 3 bits: key kind (0 inode,1 data,2 directory entry,3 xattr); low 29 bits: block index or name hash";
     } else if (id === sx_dm_ubi_volume_identifier_header.id && r.name === "volume_id") {
         s = v === 0x7FFFEFFF ? "UBI_LAYOUT_VOLUME_ID" : null;
     } else if (r.name === "volume_type") {

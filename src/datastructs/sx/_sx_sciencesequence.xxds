@@ -256,7 +256,7 @@ function sx_sciencesequence_comment(r, id) {
     case 0x60730033:
         return sxSetComment(r, "GFA native-supported value type: A=character, i=signed integer, f=single-precision-compatible real, Z=string, H=hexadecimal bytes.");
     case 0x60730034:
-        return sxSetComment(r, "Stored signed32-compatible GFA integer; semantic meaning depends on the tag.");
+        return sxSetComment(r, "Stored signed 32-compatible GFA integer; semantic meaning depends on the tag.");
     case 0x60730035:
         return sxSetComment(r, "Original GFA decimal real token validated as finite single-precision-compatible by the native reader; source value is not rounded.");
     case 0x60730036:
@@ -276,7 +276,7 @@ function sx_sciencesequence_comment(r, id) {
     case 0x6073003D:
         return sxSetComment(r, "Original MD5 directive/name token. Quoted content retains source spelling; no command or shader is executed.");
     case 0x6073003E:
-        return sxSetComment(r, "MD5 text format version; native subset supports10.");
+        return sxSetComment(r, "MD5 text format version; native subset supports 10.");
     case 0x6073003F:
         return sxSetComment(r, "Number of MD5 records/components.");
     case 0x60730040:
@@ -312,13 +312,13 @@ function sx_sciencesequence_comment(r, id) {
     case 0x6073004F:
         return sxSetComment(r, "Number of influences assigned to this vertex.");
     case 0x60730050:
-        return sxSetComment(r, "Bits0..5 select animated translation X/Y/Z and quaternion X/Y/Z components.");
+        return sxSetComment(r, "Bits 0..5 select animated translation X/Y/Z and quaternion X/Y/Z components.");
     case 0x60730051:
         return sxSetComment(r, "Stored texture coordinates; shader-specific mapping, no unit conversion.");
     case 0x60730052:
         return sxSetComment(r, "Stored texture coordinates; shader-specific mapping, no unit conversion.");
     case 0x60730053:
-        return sxSetComment(r, "Dimensionless skinning influence; native weights for each vertex sum approximately to1.");
+        return sxSetComment(r, "Dimensionless skinning influence; native weights for each vertex sum approximately to 1.");
     case 0x60730054:
         return sxSetComment(r, "Stored model-space coordinate in engine/model units; no world transform or byte address.");
     case 0x60730055:

@@ -154,9 +154,9 @@ function sx_textwire_comment(r, id) {
         if (text !== null) {
             return sxSetComment(r, text);
         }
-        return sxSetComment(r, "Native old-format tag8 indeterminate-length packet; algorithm1 is ZIP/raw DEFLATE. Decompressed OpenPGP packet fields have no physical source offsets.");
+        return sxSetComment(r, "Native old-format tag 8 indeterminate-length packet; algorithm 1 is ZIP/raw DEFLATE. Decompressed OpenPGP packet fields have no physical source offsets.");
     case 0x6071004B:
-        return sxSetComment(r, "RFC1950 compressed stream header: CMF low4 bits compression method, high4 bits window size; FLG includes dictionary flag and level.");
+        return sxSetComment(r, "RFC1950 compressed stream header: CMF low 4 bits compression method, high 4 bits window size; FLG includes dictionary flag and level.");
     case 0x6071004D:
         if (numeric && r.name === "record_type") {
             switch (v) {

@@ -71,7 +71,7 @@ function sx_scientificextra_static_comment(r, id) {
             text = "Divide this stored value by cell_multiplier to obtain the cell parameter.";
         }
         if (r.name === "density_multiplier") {
-            text = "Stored density scale multiplied by100.";
+            text = "Stored density scale multiplied by 100.";
         }
         break;
     case 0x60310007:
@@ -108,7 +108,7 @@ function sx_scientificextra_static_comment(r, id) {
             text = "Divide this stored value by cell_multiplier to obtain the cell parameter.";
         }
         if (r.name === "density_multiplier") {
-            text = "Stored density scale multiplied by100.";
+            text = "Stored density scale multiplied by 100.";
         }
         break;
     case 0x6031000A:
@@ -123,7 +123,7 @@ function sx_scientificextra_static_comment(r, id) {
         break;
     case 0x6031000C:
         if (r.name === "record_text") {
-            text = "Fixed80-byte metadata record. Space-delimited numeric/text fields are preserved verbatim.";
+            text = "Fixed 80-byte metadata record. Space-delimited numeric/text fields are preserved verbatim.";
         }
         break;
     case 0x60310010:
@@ -348,25 +348,25 @@ function sx_scientificextra_comment(r, id) {
     if ((id === sxscx_iplab_header_le.id || id === sxscx_iplab_header_be.id) && r.name === "sample_type") {
         switch (v) {
         case 0:
-            text = "Unsigned8-bit intensity";
+            text = "Unsigned 8-bit intensity";
             break;
         case 1:
-            text = "Signed16-bit intensity";
+            text = "Signed 16-bit intensity";
             break;
         case 2:
-            text = "Unsigned16-bit intensity";
+            text = "Unsigned 16-bit intensity";
             break;
         case 3:
-            text = "Signed32-bit intensity";
+            text = "Signed 32-bit intensity";
             break;
         case 4:
             text = "IEEE754 float32";
             break;
         case 5:
-            text = "Unsigned8-bit data";
+            text = "Unsigned 8-bit data";
             break;
         case 6:
-            text = "Unsigned16-bit data";
+            text = "Unsigned 16-bit data";
             break;
         case 10:
             text = "IEEE754 float64";

@@ -418,7 +418,7 @@ function sx_disknext_comment(r, id) {
         break;
     case 0x60780005:
         if (r.name === "checksum") {
-            s = "Low8bits of type+length+payload sum";
+            s = "Low 8 bits of type+length+payload sum";
         }
         break;
     case 0x60780006:
@@ -427,14 +427,14 @@ function sx_disknext_comment(r, id) {
         } else if (r.name === "start_or_parameter") {
             s = "C:load address; B/D:format-specific parameter";
         } else if (r.name === "stored_sector_count") {
-            s = "Number of256-byte sectors";
+            s = "Number of 256-byte sectors";
         } else if (r.name === "header_checksum") {
-            s = "105+257*sum(first15bytes), reduced to16bits";
+            s = "105+257*sum(first 15 bytes), reduced to 16 bits";
         }
         break;
     case 0x60780007:
         if (r.name === "stored_sector_count") {
-            s = "Number of256-byte sectors";
+            s = "Number of 256-byte sectors";
         }
         break;
     case 0x6078000A:
@@ -454,7 +454,7 @@ function sx_disknext_comment(r, id) {
         break;
     case 0x6078000D:
         if (r.name === "compression_and_name_length") {
-            s = "Low3bits=compression; remaining bits are producer-defined";
+            s = "Low 3 bits=compression; remaining bits are producer-defined";
         }
         break;
     case 0x6078000E:
@@ -464,7 +464,7 @@ function sx_disknext_comment(r, id) {
         break;
     case 0x6078000F:
         if (r.name === "last_sector_bytes") {
-            s = "Zero denotes a full256-byte last sector";
+            s = "Zero denotes a full 256-byte last sector";
         }
         break;
     case 0x60780011:
@@ -477,7 +477,7 @@ function sx_disknext_comment(r, id) {
         } else if (r.name === "extent_4_sector") {
             s = "256-byte logical sector number";
         } else if (r.name === "next_or_last_bytes") {
-            s = "Continued flag:next directory index; otherwise last-sector bytes with0=256";
+            s = "Continued flag:next directory index; otherwise last-sector bytes with 0=256";
         }
         break;
     case 0x60780012:
@@ -504,9 +504,9 @@ function sx_disknext_comment(r, id) {
         break;
     case 0x60780014:
         if (r.name === "total_block_size") {
-            s = "Includes this2-byte length word";
+            s = "Includes this 2-byte length word";
         } else if (r.name === "index_size") {
-            s = "From this index-size word, including its2bytes";
+            s = "From this index-size word, including its 2 bytes";
         }
         break;
     case 0x60780015:
@@ -518,7 +518,7 @@ function sx_disknext_comment(r, id) {
         break;
     case 0x60780016:
         if (r.name === "format_value") {
-            s = "Native accepts4..32; exact unit unestablished";
+            s = "Native accepts 4..32; exact unit unestablished";
         } else if (r.name === "compression") {
             s = "0=stored,1=RDC block stream";
         }
@@ -530,12 +530,12 @@ function sx_disknext_comment(r, id) {
         break;
     case 0x60780019:
         if (r.name === "count_and_repeat") {
-            s = "Low15bits=byte count; highbit=set for repeated byte, clear for literal run";
+            s = "Low 15 bits=byte count; highbit=set for repeated byte, clear for literal run";
         }
         break;
     case 0x6078001C:
         if (r.name === "track_headers_size") {
-            s = "387-byte track descriptors plus1byte checksum";
+            s = "387-byte track descriptors plus 1 byte checksum";
         }
         break;
     case 0x6078001E:
@@ -544,22 +544,22 @@ function sx_disknext_comment(r, id) {
         } else if (r.name === "sector_size_code") {
             s = "128<<code bytes";
         } else if (r.name === "biased_payload_offset") {
-            s = "Stored offset includes0x16ad bias; relative to following segment data after subtractingbias";
+            s = "Stored offset includes 0x16ad bias; relative to following segment data after subtractingbias";
         }
         break;
     case 0x6078001F:
         if (r.name === "checksum") {
-            s = "Sum of387-byte descriptors modulo256";
+            s = "Sum of 387-byte descriptors modulo 256";
         }
         break;
     case 0x60780022:
         if (r.name === "type_count_continue") {
-            s = "Low2bits=sector type; bits2..6=low5count-minus-one bits; bit7=continuation";
+            s = "Low 2 bits=sector type; bits 2..6=low5count-minus-one bits; bit7=continuation";
         }
         break;
     case 0x60780023:
         if (r.name === "count_continue") {
-            s = "Low7bits extend count; highbit=continuation";
+            s = "Low 7 bits extend count; highbit=continuation";
         }
         break;
     case 0x60780024:
@@ -569,7 +569,7 @@ function sx_disknext_comment(r, id) {
         break;
     case 0x60780027:
         if (r.name === "payload_size") {
-            s = "EOF type13 uses0x0d0d sentinel with no payload";
+            s = "EOF type 13 uses 0x0d0d sentinel with no payload";
         }
         break;
     case 0x60780028:
@@ -600,15 +600,15 @@ function sx_disknext_comment(r, id) {
         break;
     case 0x6078002C:
         if (r.name === "user_or_status") {
-            s = "CP/M user0..15;0xe5=deleted";
+            s = "CP/M user 0..15;0xe5=deleted";
         } else if (r.name === "filename_and_flags") {
-            s = "High bits retained; remaining7bits are filename characters";
+            s = "High bits retained; remaining 7 bits are filename characters";
         } else if (r.name === "extension_and_flags") {
             s = "Extension high bits hold read-only/system/archive flags";
         } else if (r.name === "record_count") {
             s = "128-byte records in this extent";
         } else if (r.name === "allocation_blocks") {
-            s = "Fixed SIMH CP/M allocation uses16-bit block indices";
+            s = "Fixed SIMH CP/M allocation uses 16-bit block indices";
         }
         break;
     case 0x6078002D:
@@ -618,12 +618,12 @@ function sx_disknext_comment(r, id) {
         break;
     case 0x6078002E:
         if (r.name === "value") {
-            s = "Stored256-byte blocks per track";
+            s = "Stored 256-byte blocks per track";
         }
         break;
     case 0x60780031:
         if (r.name === "value") {
-            s = "Encoded sector-size selector; stored blocks are always256bytes";
+            s = "Encoded sector-size selector; stored blocks are always 256 bytes";
         }
         break;
     case 0x60780033:
@@ -681,7 +681,7 @@ function sx_disknext_comment(r, id) {
         break;
     case 0x60780047:
         if (r.name === "variant") {
-            s = "Native accepts values0..3; producer meaning unestablished";
+            s = "Native accepts values 0..3; producer meaning unestablished";
         } else if (r.name === "sector_count") {
             s = "512-byte sectors in the following FAT image";
         }
@@ -738,7 +738,7 @@ function sx_disknext_comment(r, id) {
         if (r.name === "root_fd_sector") {
             s = "256-byte logical sector number";
         } else if (r.name === "creation_ymdhm") {
-            s = "Calendar bytes, year relative1900";
+            s = "Calendar bytes, year relative 1900";
         } else if (r.name === "volume_name") {
             s = "Last character has bit7 set";
         }
@@ -754,9 +754,9 @@ function sx_disknext_comment(r, id) {
         break;
     case 0x60780062:
         if (r.name === "modification_ymdhm") {
-            s = "Calendar bytes, year relative1900";
+            s = "Calendar bytes, year relative 1900";
         } else if (r.name === "creation_ymd") {
-            s = "Calendar bytes, year relative1900";
+            s = "Calendar bytes, year relative 1900";
         }
         break;
     case 0x60780063:
@@ -788,7 +788,7 @@ function sx_disknext_comment(r, id) {
         break;
     case 0x6078006E:
         if (r.name === "msf_position") {
-            s = "Minute:second:frame;75frames per second";
+            s = "Minute:second:frame;75 frames per second";
         }
         break;
     case 0x6078006F:

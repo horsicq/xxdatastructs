@@ -328,23 +328,23 @@ function sx_sciencemesh_comment(r, id) {
     case 0x6063006F:
         return sxSetComment(r, "Netgen geometry implementation code.");
     case 0x60630070:
-        return sxSetComment(r, "Normalized color component in0..1.");
+        return sxSetComment(r, "Normalized color component in 0..1.");
     case 0x60630071:
-        return sxSetComment(r, "Normalized color component in0..1.");
+        return sxSetComment(r, "Normalized color component in 0..1.");
     case 0x60630072:
-        return sxSetComment(r, "Normalized color component in0..1.");
+        return sxSetComment(r, "Normalized color component in 0..1.");
     case 0x60630073:
-        return sxSetComment(r, "Normalized color component in0..1.");
+        return sxSetComment(r, "Normalized color component in 0..1.");
     case 0x6063007B:
         return sxSetComment(r, "Integer material/flag assignment, not a file offset.");
     case 0x6063007C:
-        return sxSetComment(r, "NASTRAN coordinate system identifier; native subset requires0.");
+        return sxSetComment(r, "NASTRAN coordinate system identifier; native subset requires 0.");
     case 0x6063007D:
-        return sxSetComment(r, "NASTRAN GRID CD displacement coordinate-system identifier; native subset requires0.");
+        return sxSetComment(r, "NASTRAN GRID CD displacement coordinate-system identifier; native subset requires 0.");
     case 0x6063007E:
-        return sxSetComment(r, "NASTRAN GRID PS permanent constraint component digits; native subset requires0.");
+        return sxSetComment(r, "NASTRAN GRID PS permanent constraint component digits; native subset requires 0.");
     case 0x6063007F:
-        return sxSetComment(r, "NASTRAN GRID SEID superelement identifier; native subset requires0.");
+        return sxSetComment(r, "NASTRAN GRID SEID superelement identifier; native subset requires 0.");
     case 0x60630080:
         return sxSetComment(r, "NASTRAN stored real; E/D and implicit exponent spellings retain exact source bytes.");
     case 0x60630081:
@@ -358,9 +358,9 @@ function sx_sciencemesh_comment(r, id) {
     case 0x60630085:
         return sxSetComment(r, "NASTRAN stored real; E/D and implicit exponent spellings retain exact source bytes.");
     case 0x60630086:
-        return sxSetComment(r, "Native GMV signed32 entry count.");
+        return sxSetComment(r, "Native GMV signed 32 entry count.");
     case 0x60630087:
-        return sxSetComment(r, "Native GMV signed32 entry count.");
+        return sxSetComment(r, "Native GMV signed 32 entry count.");
     case 0x60630088:
         return sxSetComment(r, "Native GMV physical integer/index; not a file offset.");
     case 0x60630089:

@@ -285,16 +285,16 @@ function sx_classicdata_comment(r, id) {
     var n = r.name;
     var v = sxVarU64(r.value);
     if (id === sxcd_infogrames_subsong_offset.id) {
-        return sxSetComment(r, "Absolute file offset of the subsong header. Current native identity recognizes the single-subsong layout with this word equal to2.");
+        return sxSetComment(r, "Absolute file offset of the subsong header. Current native identity recognizes the single-subsong layout with this word equal to 2.");
     }
     if (id === sxcd_infogrames_song_header.id) {
         if (!sxStrcmp(n, "speed")) {
-            return sxSetComment(r, "Stored playback speed word. The original player uses its low byte; the physical16-bit value is retained.");
+            return sxSetComment(r, "Stored playback speed word. The original player uses its low byte; the physical 16-bit value is retained.");
         }
         if (!sxStrcmp(n, "unused_word")) {
             return sxSetComment(r, "Stored word skipped by the original player; no address or size meaning is inferred from the detector heuristic.");
         }
-        return sxSetComment(r, "Stored byte displacement relative to this16-byte subsong header. Original ADDA.W and maintained unsigned loaders differ for bit15; those targets are not followed.");
+        return sxSetComment(r, "Stored byte displacement relative to this 16-byte subsong header. Original ADDA.W and maintained unsigned loaders differ for bit15; those targets are not followed.");
     }
     if (id === sxcd_infogrames_command_offset.id) {
         return sxSetComment(r, "Stored byte displacement from the subsong header to command bytecode. The pointer table ends at the first explicit region; bytecode remains raw.");
@@ -307,13 +307,13 @@ function sx_classicdata_comment(r, id) {
     }
     if (id === sxcd_infogrames_volume_envelope.id || id === sxcd_infogrames_period_envelope.id) {
         if (!sxStrcmp(n, "control")) {
-            return sxSetComment(r, sxAnd64(v, 128) ? "CONTINUOUS (bit7); low7 bits are the amount subtracted on each envelope cycle." : "ONE_SHOT (bit7 clear); low7 bits are the envelope cycle adjustment amount.");
+            return sxSetComment(r, sxAnd64(v, 128) ? "CONTINUOUS (bit7); low 7 bits are the amount subtracted on each envelope cycle." : "ONE_SHOT (bit7 clear); low 7 bits are the envelope cycle adjustment amount.");
         }
         if (!sxStrcmp(n, "unused_byte")) {
             return sxSetComment(r, "Stored leading period-envelope byte skipped by the player. One-shot/continuous mode comes from command bytecode.");
         }
         if (sxStrstr(n, "_delta")) {
-            return sxSetComment(r, "Signed8-bit increment applied to the accumulated slide value.");
+            return sxSetComment(r, "Signed 8-bit increment applied to the accumulated slide value.");
         }
         if (sxStrstr(n, "_repeat")) {
             return sxSetComment(r, "Number of delay intervals before advancing to the next envelope phase; encoded byte is retained.");
@@ -337,13 +337,13 @@ function sx_classicdata_comment(r, id) {
     }
     if (id === sxcd_tme_instrument.id) {
         if (!sxStrcmp(n, "stored_sample_address")) {
-            return sxSetComment(r, "Serialized32-bit runtime address slot, overwritten by InitData. Never followed as a file offset or synthesized pointer.");
+            return sxSetComment(r, "Serialized 32-bit runtime address slot, overwritten by InitData. Never followed as a file offset or synthesized pointer.");
         }
         if (!sxStrcmp(n, "sample_byte_length")) {
-            return sxSetComment(r, "Stored sample payload byte count. Sample data follows the256 instruction lists and remains raw.");
+            return sxSetComment(r, "Stored sample payload byte count. Sample data follows the 256 instruction lists and remains raw.");
         }
         if (!sxStrcmp(n, "initial_length_words") || !sxStrcmp(n, "repeat_length_words")) {
-            return sxSetComment(r, "Stored length in two-byte hardware words. The original playback path uses the low16 bits; the complete32-bit field is retained.");
+            return sxSetComment(r, "Stored length in two-byte hardware words. The original playback path uses the low 16 bits; the complete 32-bit field is retained.");
         }
         if (!sxStrcmp(n, "repeat_offset_words")) {
             return sxSetComment(r, "Stored sample-relative displacement in two-byte words; the player shifts it left once. This is not a byte offset or an absolute address.");
@@ -355,7 +355,7 @@ function sx_classicdata_comment(r, id) {
             return sxSetComment(r, "Declared samp_flags word; no named bit meanings are established by the preserved player.");
         }
         if (!sxStrcmp(n, "name")) {
-            return sxSetComment(r, "Fixed32-byte instrument name; a nonzero first byte indicates a stored sample payload to InitData.");
+            return sxSetComment(r, "Fixed 32-byte instrument name; a nonzero first byte indicates a stored sample payload to InitData.");
         }
         if (!sxStrcmp(n, "volume")) {
             return sxSetComment(r, "Stored instrument base-volume byte; event volume_add is added before signed extension.");
@@ -374,7 +374,7 @@ function sx_classicdata_comment(r, id) {
             var name = sxShr64(v, 4) < 9 ? sx_classicdata_comment_names[sxShr64(v, 4)] : "UNKNOWN";
             text[0] = 0;
             sxWappend(text, 192, name);
-            sxWappend(text, 192, " (high nibble). Low nibble selects LFO for level commands. Exactly0x00 terminates a serialized list.");
+            sxWappend(text, 192, " (high nibble). Low nibble selects LFO for level commands. Exactly 0x00 terminates a serialized list.");
             return sxSetComment(r, text);
         }
         if (!sxStrcmp(n, "value")) {
@@ -384,34 +384,34 @@ function sx_classicdata_comment(r, id) {
     }
     if (id === sxcd_tme_arpeggio.id) {
         if (!sxStrcmp(n, "length_speed")) {
-            return sxSetComment(r, "High nibble is arpeggio length (zero means8); low nibble is speed with countdown interval value+1.");
+            return sxSetComment(r, "High nibble is arpeggio length (zero means 8); low nibble is speed with countdown interval value+1.");
         }
-        return sxSetComment(r, "Eight stored pitch-step bytes; added with8-bit arithmetic to the base note, without interpreting runtime pitch.");
+        return sxSetComment(r, "Eight stored pitch-step bytes; added with 8-bit arithmetic to the base note, without interpreting runtime pitch.");
     }
     if (id === sxcd_tme_lfo.id) {
-        return sxSetComment(r, "128 stored signed8-bit waveform samples; the player indexes them modulo128.");
+        return sxSetComment(r, "128 stored signed 8-bit waveform samples; the player indexes them modulo 128.");
     }
     if (id === sxcd_tme_counts.id) {
         if (!sxStrcmp(n, "entry_count")) {
-            return sxSetComment(r, "Number of12-byte sequence entries immediately following this fixed header.");
+            return sxSetComment(r, "Number of 12-byte sequence entries immediately following this fixed header.");
         }
         if (!sxStrcmp(n, "event_count")) {
-            return sxSetComment(r, "Number of6-byte events after the sequence entries; this is not the number of32-row tracks.");
+            return sxSetComment(r, "Number of 6-byte events after the sequence entries; this is not the number of 32-row tracks.");
         }
         if (!sxStrcmp(n, "instructions_word")) {
-            return sxSetComment(r, "Stored song_instructions word. InitData nevertheless walks256 zero-terminated lists; this word is not used as their count.");
+            return sxSetComment(r, "Stored song_instructions word. InitData nevertheless walks 256 zero-terminated lists; this word is not used as their count.");
         }
-        return sxSetComment(r, "Fixed32-byte song name.");
+        return sxSetComment(r, "Fixed 32-byte song name.");
     }
     if (id === sxcd_tme_entry.id) {
         if (sxStrstr(n, "_track")) {
-            return sxSetComment(r, "Zero-based32-row track index into the event table; not a byte offset.");
+            return sxSetComment(r, "Zero-based 32-row track index into the event table; not a byte offset.");
         }
-        return sxSetComment(r, "Stored8-bit transposition/addition applied modulo256 by the player. Signed display preserves negative adjustments.");
+        return sxSetComment(r, "Stored 8-bit transposition/addition applied modulo 256 by the player. Signed display preserves negative adjustments.");
     }
     if (id === sxcd_tme_event.id) {
         if (!sxStrcmp(n, "note")) {
-            return sxSetComment(r, "Low7 bits:0=no note,126=RELEASE,127=VOICE_OFF; bit7 suppresses retriggering the envelope/sample.");
+            return sxSetComment(r, "Low 7 bits:0=no note,126=RELEASE,127=VOICE_OFF; bit7 suppresses retriggering the envelope/sample.");
         }
         if (!sxStrcmp(n, "sample")) {
             return sxSetComment(r, "Stored one-based instrument selector; zero keeps the current instrument.");
@@ -420,12 +420,12 @@ function sx_classicdata_comment(r, id) {
             return sxSetComment(r, "Stored instruction-list index; zero selects the instrument's16 embedded instructions.");
         }
         if (!sxStrcmp(n, "volume_add")) {
-            return sxSetComment(r, "Signed8-bit volume adjustment; addition to instrument volume is modulo256 before signed extension.");
+            return sxSetComment(r, "Signed 8-bit volume adjustment; addition to instrument volume is modulo 256 before signed extension.");
         }
         if (!sxStrcmp(n, "flags")) {
             return sxSetComment(r, "ARPEGGIO=0x01|SIMPLEGLIDE=0x02|NONOTEADD=0x04|NOINSTADD=0x08|SUPERGLIDE=0x10|ARPONCE=0x20|ARPBLOW=0x40; bit7 is unknown.");
         }
-        return sxSetComment(r, "Opcode/flag-dependent parameter: signed8-bit increment for SIMPLEGLIDE, unsigned arpeggio index or glide duration otherwise.");
+        return sxSetComment(r, "Opcode/flag-dependent parameter: signed 8-bit increment for SIMPLEGLIDE, unsigned arpeggio index or glide duration otherwise.");
     }
     return true;
 }

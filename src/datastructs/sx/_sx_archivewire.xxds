@@ -604,376 +604,376 @@ function sx_archivewire_comment(r, id) {
     var text = null;
     switch (id) {
     case 0x608D0003:
-        text = "FLS adaptive-phrase stream tag0x53; not a member header.";
+        text = "FLS adaptive-phrase stream tag 0x53; not a member header.";
         break;
     case 0x608D0005:
-        text = "Native-supported12-byte SPACK profile. Remaining profile bytes are preserved without inferred length or address semantics.";
+        text = "Native-supported 12-byte SPACK profile. Remaining profile bytes are preserved without inferred length or address semantics.";
         break;
     case 0x608D0006:
-        text = "0=literal8-bit byte;1=match or stream terminator.";
+        text = "0=literal 8-bit byte;1=match or stream terminator.";
         break;
     case 0x608D0007:
-        text = "0=literal8-bit byte;1=match or stream terminator.";
+        text = "0=literal 8-bit byte;1=match or stream terminator.";
         break;
     case 0x608D0008:
-        text = "0=literal8-bit byte;1=match or stream terminator.";
+        text = "0=literal 8-bit byte;1=match or stream terminator.";
         break;
     case 0x608D0009:
-        text = "0=literal8-bit byte;1=match or stream terminator.";
+        text = "0=literal 8-bit byte;1=match or stream terminator.";
         break;
     case 0x608D000A:
-        text = "0=literal8-bit byte;1=match or stream terminator.";
+        text = "0=literal 8-bit byte;1=match or stream terminator.";
         break;
     case 0x608D000B:
-        text = "0=literal8-bit byte;1=match or stream terminator.";
+        text = "0=literal 8-bit byte;1=match or stream terminator.";
         break;
     case 0x608D000C:
-        text = "0=literal8-bit byte;1=match or stream terminator.";
+        text = "0=literal 8-bit byte;1=match or stream terminator.";
         break;
     case 0x608D000D:
-        text = "0=literal8-bit byte;1=match or stream terminator.";
+        text = "0=literal 8-bit byte;1=match or stream terminator.";
         break;
     case 0x608D000E:
-        text = "1 selects7-bit distance;0 selects11-bit distance.";
+        text = "1 selects 7-bit distance;0 selects 11-bit distance.";
         break;
     case 0x608D000F:
-        text = "1 selects7-bit distance;0 selects11-bit distance.";
+        text = "1 selects 7-bit distance;0 selects 11-bit distance.";
         break;
     case 0x608D0010:
-        text = "1 selects7-bit distance;0 selects11-bit distance.";
+        text = "1 selects 7-bit distance;0 selects 11-bit distance.";
         break;
     case 0x608D0011:
-        text = "1 selects7-bit distance;0 selects11-bit distance.";
+        text = "1 selects 7-bit distance;0 selects 11-bit distance.";
         break;
     case 0x608D0012:
-        text = "1 selects7-bit distance;0 selects11-bit distance.";
+        text = "1 selects 7-bit distance;0 selects 11-bit distance.";
         break;
     case 0x608D0013:
-        text = "1 selects7-bit distance;0 selects11-bit distance.";
+        text = "1 selects 7-bit distance;0 selects 11-bit distance.";
         break;
     case 0x608D0014:
-        text = "1 selects7-bit distance;0 selects11-bit distance.";
+        text = "1 selects 7-bit distance;0 selects 11-bit distance.";
         break;
     case 0x608D0015:
-        text = "1 selects7-bit distance;0 selects11-bit distance.";
+        text = "1 selects 7-bit distance;0 selects 11-bit distance.";
         break;
     case 0x608D001E:
-        text = "Distance back in decoded output bytes, not a physical file offset. Short distance0 is the end marker.";
+        text = "Distance back in decoded output bytes, not a physical file offset. Short distance 0 is the end marker.";
         break;
     case 0x608D001F:
-        text = "Distance back in decoded output bytes, not a physical file offset. Short distance0 is the end marker.";
+        text = "Distance back in decoded output bytes, not a physical file offset. Short distance 0 is the end marker.";
         break;
     case 0x608D0020:
-        text = "Distance back in decoded output bytes, not a physical file offset. Short distance0 is the end marker.";
+        text = "Distance back in decoded output bytes, not a physical file offset. Short distance 0 is the end marker.";
         break;
     case 0x608D0021:
-        text = "Distance back in decoded output bytes, not a physical file offset. Short distance0 is the end marker.";
+        text = "Distance back in decoded output bytes, not a physical file offset. Short distance 0 is the end marker.";
         break;
     case 0x608D0022:
-        text = "Distance back in decoded output bytes, not a physical file offset. Short distance0 is the end marker.";
+        text = "Distance back in decoded output bytes, not a physical file offset. Short distance 0 is the end marker.";
         break;
     case 0x608D0023:
-        text = "Distance back in decoded output bytes, not a physical file offset. Short distance0 is the end marker.";
+        text = "Distance back in decoded output bytes, not a physical file offset. Short distance 0 is the end marker.";
         break;
     case 0x608D0024:
-        text = "Distance back in decoded output bytes, not a physical file offset. Short distance0 is the end marker.";
+        text = "Distance back in decoded output bytes, not a physical file offset. Short distance 0 is the end marker.";
         break;
     case 0x608D0025:
-        text = "Distance back in decoded output bytes, not a physical file offset. Short distance0 is the end marker.";
+        text = "Distance back in decoded output bytes, not a physical file offset. Short distance 0 is the end marker.";
         break;
     case 0x608D0026:
-        text = "Distance back in decoded output bytes, not a physical file offset. Short distance0 is the end marker.";
+        text = "Distance back in decoded output bytes, not a physical file offset. Short distance 0 is the end marker.";
         break;
     case 0x608D0027:
-        text = "Distance back in decoded output bytes, not a physical file offset. Short distance0 is the end marker.";
+        text = "Distance back in decoded output bytes, not a physical file offset. Short distance 0 is the end marker.";
         break;
     case 0x608D0028:
-        text = "Distance back in decoded output bytes, not a physical file offset. Short distance0 is the end marker.";
+        text = "Distance back in decoded output bytes, not a physical file offset. Short distance 0 is the end marker.";
         break;
     case 0x608D0029:
-        text = "Distance back in decoded output bytes, not a physical file offset. Short distance0 is the end marker.";
+        text = "Distance back in decoded output bytes, not a physical file offset. Short distance 0 is the end marker.";
         break;
     case 0x608D002A:
-        text = "Distance back in decoded output bytes, not a physical file offset. Short distance0 is the end marker.";
+        text = "Distance back in decoded output bytes, not a physical file offset. Short distance 0 is the end marker.";
         break;
     case 0x608D002B:
-        text = "Distance back in decoded output bytes, not a physical file offset. Short distance0 is the end marker.";
+        text = "Distance back in decoded output bytes, not a physical file offset. Short distance 0 is the end marker.";
         break;
     case 0x608D002C:
-        text = "Distance back in decoded output bytes, not a physical file offset. Short distance0 is the end marker.";
+        text = "Distance back in decoded output bytes, not a physical file offset. Short distance 0 is the end marker.";
         break;
     case 0x608D002D:
-        text = "Distance back in decoded output bytes, not a physical file offset. Short distance0 is the end marker.";
+        text = "Distance back in decoded output bytes, not a physical file offset. Short distance 0 is the end marker.";
         break;
     case 0x608D002E:
-        text = "First2bits:0..2 means length2..4;3 introduces a second2-bit prefix.";
+        text = "First 2 bits:0..2 means length 2..4;3 introduces a second 2-bit prefix.";
         break;
     case 0x608D002F:
-        text = "First2bits:0..2 means length2..4;3 introduces a second2-bit prefix.";
+        text = "First 2 bits:0..2 means length 2..4;3 introduces a second 2-bit prefix.";
         break;
     case 0x608D0030:
-        text = "First2bits:0..2 means length2..4;3 introduces a second2-bit prefix.";
+        text = "First 2 bits:0..2 means length 2..4;3 introduces a second 2-bit prefix.";
         break;
     case 0x608D0031:
-        text = "First2bits:0..2 means length2..4;3 introduces a second2-bit prefix.";
+        text = "First 2 bits:0..2 means length 2..4;3 introduces a second 2-bit prefix.";
         break;
     case 0x608D0032:
-        text = "First2bits:0..2 means length2..4;3 introduces a second2-bit prefix.";
+        text = "First 2 bits:0..2 means length 2..4;3 introduces a second 2-bit prefix.";
         break;
     case 0x608D0033:
-        text = "First2bits:0..2 means length2..4;3 introduces a second2-bit prefix.";
+        text = "First 2 bits:0..2 means length 2..4;3 introduces a second 2-bit prefix.";
         break;
     case 0x608D0034:
-        text = "First2bits:0..2 means length2..4;3 introduces a second2-bit prefix.";
+        text = "First 2 bits:0..2 means length 2..4;3 introduces a second 2-bit prefix.";
         break;
     case 0x608D0035:
-        text = "First2bits:0..2 means length2..4;3 introduces a second2-bit prefix.";
+        text = "First 2 bits:0..2 means length 2..4;3 introduces a second 2-bit prefix.";
         break;
     case 0x608D0036:
-        text = "Second2bits:0..2 means length5..7;3 introduces4-bit extension groups.";
+        text = "Second 2 bits:0..2 means length 5..7;3 introduces 4-bit extension groups.";
         break;
     case 0x608D0037:
-        text = "Second2bits:0..2 means length5..7;3 introduces4-bit extension groups.";
+        text = "Second 2 bits:0..2 means length 5..7;3 introduces 4-bit extension groups.";
         break;
     case 0x608D0038:
-        text = "Second2bits:0..2 means length5..7;3 introduces4-bit extension groups.";
+        text = "Second 2 bits:0..2 means length 5..7;3 introduces 4-bit extension groups.";
         break;
     case 0x608D0039:
-        text = "Second2bits:0..2 means length5..7;3 introduces4-bit extension groups.";
+        text = "Second 2 bits:0..2 means length 5..7;3 introduces 4-bit extension groups.";
         break;
     case 0x608D003A:
-        text = "Second2bits:0..2 means length5..7;3 introduces4-bit extension groups.";
+        text = "Second 2 bits:0..2 means length 5..7;3 introduces 4-bit extension groups.";
         break;
     case 0x608D003B:
-        text = "Second2bits:0..2 means length5..7;3 introduces4-bit extension groups.";
+        text = "Second 2 bits:0..2 means length 5..7;3 introduces 4-bit extension groups.";
         break;
     case 0x608D003C:
-        text = "Second2bits:0..2 means length5..7;3 introduces4-bit extension groups.";
+        text = "Second 2 bits:0..2 means length 5..7;3 introduces 4-bit extension groups.";
         break;
     case 0x608D003D:
-        text = "Second2bits:0..2 means length5..7;3 introduces4-bit extension groups.";
+        text = "Second 2 bits:0..2 means length 5..7;3 introduces 4-bit extension groups.";
         break;
     case 0x608D003E:
-        text = "Extension nibble adds to a base length8;15 requires another extension nibble. Physical encoded value is retained.";
+        text = "Extension nibble adds to a base length 8;15 requires another extension nibble. Physical encoded value is retained.";
         break;
     case 0x608D003F:
-        text = "Extension nibble adds to a base length8;15 requires another extension nibble. Physical encoded value is retained.";
+        text = "Extension nibble adds to a base length 8;15 requires another extension nibble. Physical encoded value is retained.";
         break;
     case 0x608D0040:
-        text = "Extension nibble adds to a base length8;15 requires another extension nibble. Physical encoded value is retained.";
+        text = "Extension nibble adds to a base length 8;15 requires another extension nibble. Physical encoded value is retained.";
         break;
     case 0x608D0041:
-        text = "Extension nibble adds to a base length8;15 requires another extension nibble. Physical encoded value is retained.";
+        text = "Extension nibble adds to a base length 8;15 requires another extension nibble. Physical encoded value is retained.";
         break;
     case 0x608D0042:
-        text = "Extension nibble adds to a base length8;15 requires another extension nibble. Physical encoded value is retained.";
+        text = "Extension nibble adds to a base length 8;15 requires another extension nibble. Physical encoded value is retained.";
         break;
     case 0x608D0043:
-        text = "Extension nibble adds to a base length8;15 requires another extension nibble. Physical encoded value is retained.";
+        text = "Extension nibble adds to a base length 8;15 requires another extension nibble. Physical encoded value is retained.";
         break;
     case 0x608D0044:
-        text = "Extension nibble adds to a base length8;15 requires another extension nibble. Physical encoded value is retained.";
+        text = "Extension nibble adds to a base length 8;15 requires another extension nibble. Physical encoded value is retained.";
         break;
     case 0x608D0045:
-        text = "Extension nibble adds to a base length8;15 requires another extension nibble. Physical encoded value is retained.";
+        text = "Extension nibble adds to a base length 8;15 requires another extension nibble. Physical encoded value is retained.";
         break;
     case 0x608D0046:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D0047:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D0048:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D0049:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D004A:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D004B:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D004C:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D004D:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D004E:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D004F:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D0050:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D0051:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D0052:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D0053:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D0054:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D0055:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D0056:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D0057:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D0058:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D0059:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D005A:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D005B:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D005C:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D005D:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D005E:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D005F:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D0060:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D0061:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D0062:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D0063:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D0064:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D0065:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D0066:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D0067:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D0068:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D0069:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D006A:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D006B:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D006C:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D006D:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D006E:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D006F:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D0070:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D0071:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D0072:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D0073:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D0074:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D0075:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D0076:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D0077:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D0078:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D0079:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D007A:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D007B:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D007C:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D007D:
-        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to9bits. Larger codes reference the adaptive dictionary.";
+        text = "0..255 literal;256 END;257 BUMP increments stored code width;258 CLEAR resets to 9 bits. Larger codes reference the adaptive dictionary.";
         break;
     case 0x608D007E:
-        text = "Stored SPACK12-bit code:0 ends stream; otherwise subtract1 to obtain literal/pair-tree code.";
+        text = "Stored SPACK12-bit code:0 ends stream; otherwise subtract 1 to obtain literal/pair-tree code.";
         break;
     case 0x608D007F:
-        text = "Stored SPACK12-bit code:0 ends stream; otherwise subtract1 to obtain literal/pair-tree code.";
+        text = "Stored SPACK12-bit code:0 ends stream; otherwise subtract 1 to obtain literal/pair-tree code.";
         break;
     case 0x608D0080:
-        text = "First of six code-width classes, stored anew every500 tokens; must be0..5.";
+        text = "First of six code-width classes, stored anew every 500 tokens; must be 0..5.";
         break;
     case 0x608D0081:
-        text = "First of six code-width classes, stored anew every500 tokens; must be0..5.";
+        text = "First of six code-width classes, stored anew every 500 tokens; must be 0..5.";
         break;
     case 0x608D0082:
-        text = "First of six code-width classes, stored anew every500 tokens; must be0..5.";
+        text = "First of six code-width classes, stored anew every 500 tokens; must be 0..5.";
         break;
     case 0x608D0083:
-        text = "First of six code-width classes, stored anew every500 tokens; must be0..5.";
+        text = "First of six code-width classes, stored anew every 500 tokens; must be 0..5.";
         break;
     case 0x608D0084:
-        text = "First of six code-width classes, stored anew every500 tokens; must be0..5.";
+        text = "First of six code-width classes, stored anew every 500 tokens; must be 0..5.";
         break;
     case 0x608D0085:
-        text = "First of six code-width classes, stored anew every500 tokens; must be0..5.";
+        text = "First of six code-width classes, stored anew every 500 tokens; must be 0..5.";
         break;
     case 0x608D0086:
-        text = "First of six code-width classes, stored anew every500 tokens; must be0..5.";
+        text = "First of six code-width classes, stored anew every 500 tokens; must be 0..5.";
         break;
     case 0x608D0087:
-        text = "First of six code-width classes, stored anew every500 tokens; must be0..5.";
+        text = "First of six code-width classes, stored anew every 500 tokens; must be 0..5.";
         break;
     case 0x608D0088:
         text = "Second distinct code-width class. The other classes follow in ascending order.";
@@ -1024,148 +1024,148 @@ function sx_archivewire_comment(r, id) {
         text = "0/1 select first/second class;2/3 introduce one extra selector bit.";
         break;
     case 0x608D0098:
-        text = "For prefix2/3, selected rank is2*prefix-2+this bit.";
+        text = "For prefix 2/3, selected rank is 2*prefix-2+this bit.";
         break;
     case 0x608D0099:
-        text = "For prefix2/3, selected rank is2*prefix-2+this bit.";
+        text = "For prefix 2/3, selected rank is 2*prefix-2+this bit.";
         break;
     case 0x608D009A:
-        text = "For prefix2/3, selected rank is2*prefix-2+this bit.";
+        text = "For prefix 2/3, selected rank is 2*prefix-2+this bit.";
         break;
     case 0x608D009B:
-        text = "For prefix2/3, selected rank is2*prefix-2+this bit.";
+        text = "For prefix 2/3, selected rank is 2*prefix-2+this bit.";
         break;
     case 0x608D009C:
-        text = "For prefix2/3, selected rank is2*prefix-2+this bit.";
+        text = "For prefix 2/3, selected rank is 2*prefix-2+this bit.";
         break;
     case 0x608D009D:
-        text = "For prefix2/3, selected rank is2*prefix-2+this bit.";
+        text = "For prefix 2/3, selected rank is 2*prefix-2+this bit.";
         break;
     case 0x608D009E:
-        text = "For prefix2/3, selected rank is2*prefix-2+this bit.";
+        text = "For prefix 2/3, selected rank is 2*prefix-2+this bit.";
         break;
     case 0x608D009F:
-        text = "For prefix2/3, selected rank is2*prefix-2+this bit.";
+        text = "For prefix 2/3, selected rank is 2*prefix-2+this bit.";
         break;
     case 0x608D00A0:
-        text = "Physical class-relative code. Class bases0,128,192,320,576,1600; code5695 ends stream. Reconstructing phrases is outside member display.";
+        text = "Physical class-relative code. Class bases 0,128,192,320,576,1600; code 5695 ends stream. Reconstructing phrases is outside member display.";
         break;
     case 0x608D00A1:
-        text = "Physical class-relative code. Class bases0,128,192,320,576,1600; code5695 ends stream. Reconstructing phrases is outside member display.";
+        text = "Physical class-relative code. Class bases 0,128,192,320,576,1600; code 5695 ends stream. Reconstructing phrases is outside member display.";
         break;
     case 0x608D00A2:
-        text = "Physical class-relative code. Class bases0,128,192,320,576,1600; code5695 ends stream. Reconstructing phrases is outside member display.";
+        text = "Physical class-relative code. Class bases 0,128,192,320,576,1600; code 5695 ends stream. Reconstructing phrases is outside member display.";
         break;
     case 0x608D00A3:
-        text = "Physical class-relative code. Class bases0,128,192,320,576,1600; code5695 ends stream. Reconstructing phrases is outside member display.";
+        text = "Physical class-relative code. Class bases 0,128,192,320,576,1600; code 5695 ends stream. Reconstructing phrases is outside member display.";
         break;
     case 0x608D00A4:
-        text = "Physical class-relative code. Class bases0,128,192,320,576,1600; code5695 ends stream. Reconstructing phrases is outside member display.";
+        text = "Physical class-relative code. Class bases 0,128,192,320,576,1600; code 5695 ends stream. Reconstructing phrases is outside member display.";
         break;
     case 0x608D00A5:
-        text = "Physical class-relative code. Class bases0,128,192,320,576,1600; code5695 ends stream. Reconstructing phrases is outside member display.";
+        text = "Physical class-relative code. Class bases 0,128,192,320,576,1600; code 5695 ends stream. Reconstructing phrases is outside member display.";
         break;
     case 0x608D00A6:
-        text = "Physical class-relative code. Class bases0,128,192,320,576,1600; code5695 ends stream. Reconstructing phrases is outside member display.";
+        text = "Physical class-relative code. Class bases 0,128,192,320,576,1600; code 5695 ends stream. Reconstructing phrases is outside member display.";
         break;
     case 0x608D00A7:
-        text = "Physical class-relative code. Class bases0,128,192,320,576,1600; code5695 ends stream. Reconstructing phrases is outside member display.";
+        text = "Physical class-relative code. Class bases 0,128,192,320,576,1600; code 5695 ends stream. Reconstructing phrases is outside member display.";
         break;
     case 0x608D00A8:
-        text = "Physical class-relative code. Class bases0,128,192,320,576,1600; code5695 ends stream. Reconstructing phrases is outside member display.";
+        text = "Physical class-relative code. Class bases 0,128,192,320,576,1600; code 5695 ends stream. Reconstructing phrases is outside member display.";
         break;
     case 0x608D00A9:
-        text = "Physical class-relative code. Class bases0,128,192,320,576,1600; code5695 ends stream. Reconstructing phrases is outside member display.";
+        text = "Physical class-relative code. Class bases 0,128,192,320,576,1600; code 5695 ends stream. Reconstructing phrases is outside member display.";
         break;
     case 0x608D00AA:
-        text = "Physical class-relative code. Class bases0,128,192,320,576,1600; code5695 ends stream. Reconstructing phrases is outside member display.";
+        text = "Physical class-relative code. Class bases 0,128,192,320,576,1600; code 5695 ends stream. Reconstructing phrases is outside member display.";
         break;
     case 0x608D00AB:
-        text = "Physical class-relative code. Class bases0,128,192,320,576,1600; code5695 ends stream. Reconstructing phrases is outside member display.";
+        text = "Physical class-relative code. Class bases 0,128,192,320,576,1600; code 5695 ends stream. Reconstructing phrases is outside member display.";
         break;
     case 0x608D00AC:
-        text = "Physical class-relative code. Class bases0,128,192,320,576,1600; code5695 ends stream. Reconstructing phrases is outside member display.";
+        text = "Physical class-relative code. Class bases 0,128,192,320,576,1600; code 5695 ends stream. Reconstructing phrases is outside member display.";
         break;
     case 0x608D00AD:
-        text = "Physical class-relative code. Class bases0,128,192,320,576,1600; code5695 ends stream. Reconstructing phrases is outside member display.";
+        text = "Physical class-relative code. Class bases 0,128,192,320,576,1600; code 5695 ends stream. Reconstructing phrases is outside member display.";
         break;
     case 0x608D00AE:
-        text = "Physical class-relative code. Class bases0,128,192,320,576,1600; code5695 ends stream. Reconstructing phrases is outside member display.";
+        text = "Physical class-relative code. Class bases 0,128,192,320,576,1600; code 5695 ends stream. Reconstructing phrases is outside member display.";
         break;
     case 0x608D00AF:
-        text = "Physical class-relative code. Class bases0,128,192,320,576,1600; code5695 ends stream. Reconstructing phrases is outside member display.";
+        text = "Physical class-relative code. Class bases 0,128,192,320,576,1600; code 5695 ends stream. Reconstructing phrases is outside member display.";
         break;
     case 0x608D00B0:
-        text = "Physical class-relative code. Class bases0,128,192,320,576,1600; code5695 ends stream. Reconstructing phrases is outside member display.";
+        text = "Physical class-relative code. Class bases 0,128,192,320,576,1600; code 5695 ends stream. Reconstructing phrases is outside member display.";
         break;
     case 0x608D00B1:
-        text = "Physical class-relative code. Class bases0,128,192,320,576,1600; code5695 ends stream. Reconstructing phrases is outside member display.";
+        text = "Physical class-relative code. Class bases 0,128,192,320,576,1600; code 5695 ends stream. Reconstructing phrases is outside member display.";
         break;
     case 0x608D00B2:
-        text = "Physical class-relative code. Class bases0,128,192,320,576,1600; code5695 ends stream. Reconstructing phrases is outside member display.";
+        text = "Physical class-relative code. Class bases 0,128,192,320,576,1600; code 5695 ends stream. Reconstructing phrases is outside member display.";
         break;
     case 0x608D00B3:
-        text = "Physical class-relative code. Class bases0,128,192,320,576,1600; code5695 ends stream. Reconstructing phrases is outside member display.";
+        text = "Physical class-relative code. Class bases 0,128,192,320,576,1600; code 5695 ends stream. Reconstructing phrases is outside member display.";
         break;
     case 0x608D00B4:
-        text = "Physical class-relative code. Class bases0,128,192,320,576,1600; code5695 ends stream. Reconstructing phrases is outside member display.";
+        text = "Physical class-relative code. Class bases 0,128,192,320,576,1600; code 5695 ends stream. Reconstructing phrases is outside member display.";
         break;
     case 0x608D00B5:
-        text = "Physical class-relative code. Class bases0,128,192,320,576,1600; code5695 ends stream. Reconstructing phrases is outside member display.";
+        text = "Physical class-relative code. Class bases 0,128,192,320,576,1600; code 5695 ends stream. Reconstructing phrases is outside member display.";
         break;
     case 0x608D00B6:
-        text = "Physical class-relative code. Class bases0,128,192,320,576,1600; code5695 ends stream. Reconstructing phrases is outside member display.";
+        text = "Physical class-relative code. Class bases 0,128,192,320,576,1600; code 5695 ends stream. Reconstructing phrases is outside member display.";
         break;
     case 0x608D00B7:
-        text = "Physical class-relative code. Class bases0,128,192,320,576,1600; code5695 ends stream. Reconstructing phrases is outside member display.";
+        text = "Physical class-relative code. Class bases 0,128,192,320,576,1600; code 5695 ends stream. Reconstructing phrases is outside member display.";
         break;
     case 0x608D00B8:
-        text = "Physical class-relative code. Class bases0,128,192,320,576,1600; code5695 ends stream. Reconstructing phrases is outside member display.";
+        text = "Physical class-relative code. Class bases 0,128,192,320,576,1600; code 5695 ends stream. Reconstructing phrases is outside member display.";
         break;
     case 0x608D00B9:
-        text = "Physical class-relative code. Class bases0,128,192,320,576,1600; code5695 ends stream. Reconstructing phrases is outside member display.";
+        text = "Physical class-relative code. Class bases 0,128,192,320,576,1600; code 5695 ends stream. Reconstructing phrases is outside member display.";
         break;
     case 0x608D00BA:
-        text = "Physical class-relative code. Class bases0,128,192,320,576,1600; code5695 ends stream. Reconstructing phrases is outside member display.";
+        text = "Physical class-relative code. Class bases 0,128,192,320,576,1600; code 5695 ends stream. Reconstructing phrases is outside member display.";
         break;
     case 0x608D00BB:
-        text = "Physical class-relative code. Class bases0,128,192,320,576,1600; code5695 ends stream. Reconstructing phrases is outside member display.";
+        text = "Physical class-relative code. Class bases 0,128,192,320,576,1600; code 5695 ends stream. Reconstructing phrases is outside member display.";
         break;
     case 0x608D00BC:
-        text = "Physical class-relative code. Class bases0,128,192,320,576,1600; code5695 ends stream. Reconstructing phrases is outside member display.";
+        text = "Physical class-relative code. Class bases 0,128,192,320,576,1600; code 5695 ends stream. Reconstructing phrases is outside member display.";
         break;
     case 0x608D00BD:
-        text = "Physical class-relative code. Class bases0,128,192,320,576,1600; code5695 ends stream. Reconstructing phrases is outside member display.";
+        text = "Physical class-relative code. Class bases 0,128,192,320,576,1600; code 5695 ends stream. Reconstructing phrases is outside member display.";
         break;
     case 0x608D00BE:
-        text = "Physical class-relative code. Class bases0,128,192,320,576,1600; code5695 ends stream. Reconstructing phrases is outside member display.";
+        text = "Physical class-relative code. Class bases 0,128,192,320,576,1600; code 5695 ends stream. Reconstructing phrases is outside member display.";
         break;
     case 0x608D00BF:
-        text = "Physical class-relative code. Class bases0,128,192,320,576,1600; code5695 ends stream. Reconstructing phrases is outside member display.";
+        text = "Physical class-relative code. Class bases 0,128,192,320,576,1600; code 5695 ends stream. Reconstructing phrases is outside member display.";
         break;
     case 0x608D00C0:
-        text = "Physical class-relative code. Class bases0,128,192,320,576,1600; code5695 ends stream. Reconstructing phrases is outside member display.";
+        text = "Physical class-relative code. Class bases 0,128,192,320,576,1600; code 5695 ends stream. Reconstructing phrases is outside member display.";
         break;
     case 0x608D00C1:
-        text = "Physical class-relative code. Class bases0,128,192,320,576,1600; code5695 ends stream. Reconstructing phrases is outside member display.";
+        text = "Physical class-relative code. Class bases 0,128,192,320,576,1600; code 5695 ends stream. Reconstructing phrases is outside member display.";
         break;
     case 0x608D00C2:
-        text = "Physical class-relative code. Class bases0,128,192,320,576,1600; code5695 ends stream. Reconstructing phrases is outside member display.";
+        text = "Physical class-relative code. Class bases 0,128,192,320,576,1600; code 5695 ends stream. Reconstructing phrases is outside member display.";
         break;
     case 0x608D00C3:
-        text = "Physical class-relative code. Class bases0,128,192,320,576,1600; code5695 ends stream. Reconstructing phrases is outside member display.";
+        text = "Physical class-relative code. Class bases 0,128,192,320,576,1600; code 5695 ends stream. Reconstructing phrases is outside member display.";
         break;
     case 0x608D00C4:
-        text = "Physical class-relative code. Class bases0,128,192,320,576,1600; code5695 ends stream. Reconstructing phrases is outside member display.";
+        text = "Physical class-relative code. Class bases 0,128,192,320,576,1600; code 5695 ends stream. Reconstructing phrases is outside member display.";
         break;
     case 0x608D00C5:
-        text = "Physical class-relative code. Class bases0,128,192,320,576,1600; code5695 ends stream. Reconstructing phrases is outside member display.";
+        text = "Physical class-relative code. Class bases 0,128,192,320,576,1600; code 5695 ends stream. Reconstructing phrases is outside member display.";
         break;
     case 0x608D00C6:
-        text = "Physical class-relative code. Class bases0,128,192,320,576,1600; code5695 ends stream. Reconstructing phrases is outside member display.";
+        text = "Physical class-relative code. Class bases 0,128,192,320,576,1600; code 5695 ends stream. Reconstructing phrases is outside member display.";
         break;
     case 0x608D00C7:
-        text = "Physical class-relative code. Class bases0,128,192,320,576,1600; code5695 ends stream. Reconstructing phrases is outside member display.";
+        text = "Physical class-relative code. Class bases 0,128,192,320,576,1600; code 5695 ends stream. Reconstructing phrases is outside member display.";
         break;
     case 0x608D00C9:
         text = "Number of Huffman symbols in this block; zero terminates the stream.";
@@ -1192,28 +1192,28 @@ function sx_archivewire_comment(r, id) {
         text = "Number of Huffman symbols in this block; zero terminates the stream.";
         break;
     case 0x608D00E1:
-        text = "Stored prefix:0..6 code length;7 extends by a unary run of1 bits terminated by0.";
+        text = "Stored prefix:0..6 code length;7 extends by a unary run of 1 bits terminated by 0.";
         break;
     case 0x608D00E2:
-        text = "Stored prefix:0..6 code length;7 extends by a unary run of1 bits terminated by0.";
+        text = "Stored prefix:0..6 code length;7 extends by a unary run of 1 bits terminated by 0.";
         break;
     case 0x608D00E3:
-        text = "Stored prefix:0..6 code length;7 extends by a unary run of1 bits terminated by0.";
+        text = "Stored prefix:0..6 code length;7 extends by a unary run of 1 bits terminated by 0.";
         break;
     case 0x608D00E4:
-        text = "Stored prefix:0..6 code length;7 extends by a unary run of1 bits terminated by0.";
+        text = "Stored prefix:0..6 code length;7 extends by a unary run of 1 bits terminated by 0.";
         break;
     case 0x608D00E5:
-        text = "Stored prefix:0..6 code length;7 extends by a unary run of1 bits terminated by0.";
+        text = "Stored prefix:0..6 code length;7 extends by a unary run of 1 bits terminated by 0.";
         break;
     case 0x608D00E6:
-        text = "Stored prefix:0..6 code length;7 extends by a unary run of1 bits terminated by0.";
+        text = "Stored prefix:0..6 code length;7 extends by a unary run of 1 bits terminated by 0.";
         break;
     case 0x608D00E7:
-        text = "Stored prefix:0..6 code length;7 extends by a unary run of1 bits terminated by0.";
+        text = "Stored prefix:0..6 code length;7 extends by a unary run of 1 bits terminated by 0.";
         break;
     case 0x608D00E8:
-        text = "Stored prefix:0..6 code length;7 extends by a unary run of1 bits terminated by0.";
+        text = "Stored prefix:0..6 code length;7 extends by a unary run of 1 bits terminated by 0.";
         break;
     case 0x608D00F1:
         text = "Number of additional zero-length entries inserted after the third pretree code.";
@@ -1240,58 +1240,58 @@ function sx_archivewire_comment(r, id) {
         text = "Number of additional zero-length entries inserted after the third pretree code.";
         break;
     case 0x608D0119:
-        text = "Code-length repeat extra bits:4bits add3,9bits add20; decoded count is not a stored field.";
+        text = "Code-length repeat extra bits:4 bits add 3,9 bits add 20; decoded count is not a stored field.";
         break;
     case 0x608D011A:
-        text = "Code-length repeat extra bits:4bits add3,9bits add20; decoded count is not a stored field.";
+        text = "Code-length repeat extra bits:4 bits add 3,9 bits add 20; decoded count is not a stored field.";
         break;
     case 0x608D011B:
-        text = "Code-length repeat extra bits:4bits add3,9bits add20; decoded count is not a stored field.";
+        text = "Code-length repeat extra bits:4 bits add 3,9 bits add 20; decoded count is not a stored field.";
         break;
     case 0x608D011C:
-        text = "Code-length repeat extra bits:4bits add3,9bits add20; decoded count is not a stored field.";
+        text = "Code-length repeat extra bits:4 bits add 3,9 bits add 20; decoded count is not a stored field.";
         break;
     case 0x608D011D:
-        text = "Code-length repeat extra bits:4bits add3,9bits add20; decoded count is not a stored field.";
+        text = "Code-length repeat extra bits:4 bits add 3,9 bits add 20; decoded count is not a stored field.";
         break;
     case 0x608D011E:
-        text = "Code-length repeat extra bits:4bits add3,9bits add20; decoded count is not a stored field.";
+        text = "Code-length repeat extra bits:4 bits add 3,9 bits add 20; decoded count is not a stored field.";
         break;
     case 0x608D011F:
-        text = "Code-length repeat extra bits:4bits add3,9bits add20; decoded count is not a stored field.";
+        text = "Code-length repeat extra bits:4 bits add 3,9 bits add 20; decoded count is not a stored field.";
         break;
     case 0x608D0120:
-        text = "Code-length repeat extra bits:4bits add3,9bits add20; decoded count is not a stored field.";
+        text = "Code-length repeat extra bits:4 bits add 3,9 bits add 20; decoded count is not a stored field.";
         break;
     case 0x608D0121:
-        text = "Code-length repeat extra bits:4bits add3,9bits add20; decoded count is not a stored field.";
+        text = "Code-length repeat extra bits:4 bits add 3,9 bits add 20; decoded count is not a stored field.";
         break;
     case 0x608D0122:
-        text = "Code-length repeat extra bits:4bits add3,9bits add20; decoded count is not a stored field.";
+        text = "Code-length repeat extra bits:4 bits add 3,9 bits add 20; decoded count is not a stored field.";
         break;
     case 0x608D0123:
-        text = "Code-length repeat extra bits:4bits add3,9bits add20; decoded count is not a stored field.";
+        text = "Code-length repeat extra bits:4 bits add 3,9 bits add 20; decoded count is not a stored field.";
         break;
     case 0x608D0124:
-        text = "Code-length repeat extra bits:4bits add3,9bits add20; decoded count is not a stored field.";
+        text = "Code-length repeat extra bits:4 bits add 3,9 bits add 20; decoded count is not a stored field.";
         break;
     case 0x608D0125:
-        text = "Code-length repeat extra bits:4bits add3,9bits add20; decoded count is not a stored field.";
+        text = "Code-length repeat extra bits:4 bits add 3,9 bits add 20; decoded count is not a stored field.";
         break;
     case 0x608D0126:
-        text = "Code-length repeat extra bits:4bits add3,9bits add20; decoded count is not a stored field.";
+        text = "Code-length repeat extra bits:4 bits add 3,9 bits add 20; decoded count is not a stored field.";
         break;
     case 0x608D0127:
-        text = "Code-length repeat extra bits:4bits add3,9bits add20; decoded count is not a stored field.";
+        text = "Code-length repeat extra bits:4 bits add 3,9 bits add 20; decoded count is not a stored field.";
         break;
     case 0x608D0128:
-        text = "Code-length repeat extra bits:4bits add3,9bits add20; decoded count is not a stored field.";
+        text = "Code-length repeat extra bits:4 bits add 3,9 bits add 20; decoded count is not a stored field.";
         break;
     case 0x608D0129:
         text = "Physical copy of diskette BPB plus declared compressed stream size and CRC32 of decoded disk image. Sector counts are not byte offsets. Geometry bytes retain unknown subfields.";
         break;
     case 0x608D012A:
-        text = "Final51-byte ARDI trailer. Copyright year is decimal text, not a timestamp.";
+        text = "Final 51-byte ARDI trailer. Copyright year is decimal text, not a timestamp.";
         break;
     case 0x608D012B:
         text = "Encoded WBITS prefix from RFC7932, not a byte count. Window size is(1<<WBITS)-16 after decoding the prefix.";
@@ -1303,28 +1303,28 @@ function sx_archivewire_comment(r, id) {
         text = "Encoded WBITS prefix from RFC7932, not a byte count. Window size is(1<<WBITS)-16 after decoding the prefix.";
         break;
     case 0x608D013E:
-        text = "Encoded0/1/2 mean4/5/6 nibbles;3 selects a metadata-only meta-block.";
+        text = "Encoded 0/1/2 mean 4/5/6 nibbles;3 selects a metadata-only meta-block.";
         break;
     case 0x608D013F:
-        text = "Encoded0/1/2 mean4/5/6 nibbles;3 selects a metadata-only meta-block.";
+        text = "Encoded 0/1/2 mean 4/5/6 nibbles;3 selects a metadata-only meta-block.";
         break;
     case 0x608D0140:
-        text = "Encoded0/1/2 mean4/5/6 nibbles;3 selects a metadata-only meta-block.";
+        text = "Encoded 0/1/2 mean 4/5/6 nibbles;3 selects a metadata-only meta-block.";
         break;
     case 0x608D0141:
-        text = "Encoded0/1/2 mean4/5/6 nibbles;3 selects a metadata-only meta-block.";
+        text = "Encoded 0/1/2 mean 4/5/6 nibbles;3 selects a metadata-only meta-block.";
         break;
     case 0x608D0142:
-        text = "Encoded0/1/2 mean4/5/6 nibbles;3 selects a metadata-only meta-block.";
+        text = "Encoded 0/1/2 mean 4/5/6 nibbles;3 selects a metadata-only meta-block.";
         break;
     case 0x608D0143:
-        text = "Encoded0/1/2 mean4/5/6 nibbles;3 selects a metadata-only meta-block.";
+        text = "Encoded 0/1/2 mean 4/5/6 nibbles;3 selects a metadata-only meta-block.";
         break;
     case 0x608D0144:
-        text = "Encoded0/1/2 mean4/5/6 nibbles;3 selects a metadata-only meta-block.";
+        text = "Encoded 0/1/2 mean 4/5/6 nibbles;3 selects a metadata-only meta-block.";
         break;
     case 0x608D0145:
-        text = "Encoded0/1/2 mean4/5/6 nibbles;3 selects a metadata-only meta-block.";
+        text = "Encoded 0/1/2 mean 4/5/6 nibbles;3 selects a metadata-only meta-block.";
         break;
     case 0x608D0146:
         text = "Explicit metadata-only reserved bit; must be zero.";
@@ -1351,148 +1351,148 @@ function sx_archivewire_comment(r, id) {
         text = "Explicit metadata-only reserved bit; must be zero.";
         break;
     case 0x608D0156:
-        text = "Stored metadata byte length minus1; applies only when length-byte count is nonzero.";
+        text = "Stored metadata byte length minus 1; applies only when length-byte count is nonzero.";
         break;
     case 0x608D0157:
-        text = "Stored metadata byte length minus1; applies only when length-byte count is nonzero.";
+        text = "Stored metadata byte length minus 1; applies only when length-byte count is nonzero.";
         break;
     case 0x608D0158:
-        text = "Stored metadata byte length minus1; applies only when length-byte count is nonzero.";
+        text = "Stored metadata byte length minus 1; applies only when length-byte count is nonzero.";
         break;
     case 0x608D0159:
-        text = "Stored metadata byte length minus1; applies only when length-byte count is nonzero.";
+        text = "Stored metadata byte length minus 1; applies only when length-byte count is nonzero.";
         break;
     case 0x608D015A:
-        text = "Stored metadata byte length minus1; applies only when length-byte count is nonzero.";
+        text = "Stored metadata byte length minus 1; applies only when length-byte count is nonzero.";
         break;
     case 0x608D015B:
-        text = "Stored metadata byte length minus1; applies only when length-byte count is nonzero.";
+        text = "Stored metadata byte length minus 1; applies only when length-byte count is nonzero.";
         break;
     case 0x608D015C:
-        text = "Stored metadata byte length minus1; applies only when length-byte count is nonzero.";
+        text = "Stored metadata byte length minus 1; applies only when length-byte count is nonzero.";
         break;
     case 0x608D015D:
-        text = "Stored metadata byte length minus1; applies only when length-byte count is nonzero.";
+        text = "Stored metadata byte length minus 1; applies only when length-byte count is nonzero.";
         break;
     case 0x608D015E:
-        text = "Stored metadata byte length minus1; applies only when length-byte count is nonzero.";
+        text = "Stored metadata byte length minus 1; applies only when length-byte count is nonzero.";
         break;
     case 0x608D015F:
-        text = "Stored metadata byte length minus1; applies only when length-byte count is nonzero.";
+        text = "Stored metadata byte length minus 1; applies only when length-byte count is nonzero.";
         break;
     case 0x608D0160:
-        text = "Stored metadata byte length minus1; applies only when length-byte count is nonzero.";
+        text = "Stored metadata byte length minus 1; applies only when length-byte count is nonzero.";
         break;
     case 0x608D0161:
-        text = "Stored metadata byte length minus1; applies only when length-byte count is nonzero.";
+        text = "Stored metadata byte length minus 1; applies only when length-byte count is nonzero.";
         break;
     case 0x608D0162:
-        text = "Stored metadata byte length minus1; applies only when length-byte count is nonzero.";
+        text = "Stored metadata byte length minus 1; applies only when length-byte count is nonzero.";
         break;
     case 0x608D0163:
-        text = "Stored metadata byte length minus1; applies only when length-byte count is nonzero.";
+        text = "Stored metadata byte length minus 1; applies only when length-byte count is nonzero.";
         break;
     case 0x608D0164:
-        text = "Stored metadata byte length minus1; applies only when length-byte count is nonzero.";
+        text = "Stored metadata byte length minus 1; applies only when length-byte count is nonzero.";
         break;
     case 0x608D0165:
-        text = "Stored metadata byte length minus1; applies only when length-byte count is nonzero.";
+        text = "Stored metadata byte length minus 1; applies only when length-byte count is nonzero.";
         break;
     case 0x608D0166:
-        text = "Stored metadata byte length minus1; applies only when length-byte count is nonzero.";
+        text = "Stored metadata byte length minus 1; applies only when length-byte count is nonzero.";
         break;
     case 0x608D0167:
-        text = "Stored metadata byte length minus1; applies only when length-byte count is nonzero.";
+        text = "Stored metadata byte length minus 1; applies only when length-byte count is nonzero.";
         break;
     case 0x608D0168:
-        text = "Stored metadata byte length minus1; applies only when length-byte count is nonzero.";
+        text = "Stored metadata byte length minus 1; applies only when length-byte count is nonzero.";
         break;
     case 0x608D0169:
-        text = "Stored metadata byte length minus1; applies only when length-byte count is nonzero.";
+        text = "Stored metadata byte length minus 1; applies only when length-byte count is nonzero.";
         break;
     case 0x608D016A:
-        text = "Stored metadata byte length minus1; applies only when length-byte count is nonzero.";
+        text = "Stored metadata byte length minus 1; applies only when length-byte count is nonzero.";
         break;
     case 0x608D016B:
-        text = "Stored metadata byte length minus1; applies only when length-byte count is nonzero.";
+        text = "Stored metadata byte length minus 1; applies only when length-byte count is nonzero.";
         break;
     case 0x608D016C:
-        text = "Stored metadata byte length minus1; applies only when length-byte count is nonzero.";
+        text = "Stored metadata byte length minus 1; applies only when length-byte count is nonzero.";
         break;
     case 0x608D016D:
-        text = "Stored metadata byte length minus1; applies only when length-byte count is nonzero.";
+        text = "Stored metadata byte length minus 1; applies only when length-byte count is nonzero.";
         break;
     case 0x608D016E:
-        text = "Stored meta-block output byte length minus1; this is not the physical compressed extent.";
+        text = "Stored meta-block output byte length minus 1; this is not the physical compressed extent.";
         break;
     case 0x608D016F:
-        text = "Stored meta-block output byte length minus1; this is not the physical compressed extent.";
+        text = "Stored meta-block output byte length minus 1; this is not the physical compressed extent.";
         break;
     case 0x608D0170:
-        text = "Stored meta-block output byte length minus1; this is not the physical compressed extent.";
+        text = "Stored meta-block output byte length minus 1; this is not the physical compressed extent.";
         break;
     case 0x608D0171:
-        text = "Stored meta-block output byte length minus1; this is not the physical compressed extent.";
+        text = "Stored meta-block output byte length minus 1; this is not the physical compressed extent.";
         break;
     case 0x608D0172:
-        text = "Stored meta-block output byte length minus1; this is not the physical compressed extent.";
+        text = "Stored meta-block output byte length minus 1; this is not the physical compressed extent.";
         break;
     case 0x608D0173:
-        text = "Stored meta-block output byte length minus1; this is not the physical compressed extent.";
+        text = "Stored meta-block output byte length minus 1; this is not the physical compressed extent.";
         break;
     case 0x608D0174:
-        text = "Stored meta-block output byte length minus1; this is not the physical compressed extent.";
+        text = "Stored meta-block output byte length minus 1; this is not the physical compressed extent.";
         break;
     case 0x608D0175:
-        text = "Stored meta-block output byte length minus1; this is not the physical compressed extent.";
+        text = "Stored meta-block output byte length minus 1; this is not the physical compressed extent.";
         break;
     case 0x608D0176:
-        text = "Stored meta-block output byte length minus1; this is not the physical compressed extent.";
+        text = "Stored meta-block output byte length minus 1; this is not the physical compressed extent.";
         break;
     case 0x608D0177:
-        text = "Stored meta-block output byte length minus1; this is not the physical compressed extent.";
+        text = "Stored meta-block output byte length minus 1; this is not the physical compressed extent.";
         break;
     case 0x608D0178:
-        text = "Stored meta-block output byte length minus1; this is not the physical compressed extent.";
+        text = "Stored meta-block output byte length minus 1; this is not the physical compressed extent.";
         break;
     case 0x608D0179:
-        text = "Stored meta-block output byte length minus1; this is not the physical compressed extent.";
+        text = "Stored meta-block output byte length minus 1; this is not the physical compressed extent.";
         break;
     case 0x608D017A:
-        text = "Stored meta-block output byte length minus1; this is not the physical compressed extent.";
+        text = "Stored meta-block output byte length minus 1; this is not the physical compressed extent.";
         break;
     case 0x608D017B:
-        text = "Stored meta-block output byte length minus1; this is not the physical compressed extent.";
+        text = "Stored meta-block output byte length minus 1; this is not the physical compressed extent.";
         break;
     case 0x608D017C:
-        text = "Stored meta-block output byte length minus1; this is not the physical compressed extent.";
+        text = "Stored meta-block output byte length minus 1; this is not the physical compressed extent.";
         break;
     case 0x608D017D:
-        text = "Stored meta-block output byte length minus1; this is not the physical compressed extent.";
+        text = "Stored meta-block output byte length minus 1; this is not the physical compressed extent.";
         break;
     case 0x608D017E:
-        text = "Stored meta-block output byte length minus1; this is not the physical compressed extent.";
+        text = "Stored meta-block output byte length minus 1; this is not the physical compressed extent.";
         break;
     case 0x608D017F:
-        text = "Stored meta-block output byte length minus1; this is not the physical compressed extent.";
+        text = "Stored meta-block output byte length minus 1; this is not the physical compressed extent.";
         break;
     case 0x608D0180:
-        text = "Stored meta-block output byte length minus1; this is not the physical compressed extent.";
+        text = "Stored meta-block output byte length minus 1; this is not the physical compressed extent.";
         break;
     case 0x608D0181:
-        text = "Stored meta-block output byte length minus1; this is not the physical compressed extent.";
+        text = "Stored meta-block output byte length minus 1; this is not the physical compressed extent.";
         break;
     case 0x608D0182:
-        text = "Stored meta-block output byte length minus1; this is not the physical compressed extent.";
+        text = "Stored meta-block output byte length minus 1; this is not the physical compressed extent.";
         break;
     case 0x608D0183:
-        text = "Stored meta-block output byte length minus1; this is not the physical compressed extent.";
+        text = "Stored meta-block output byte length minus 1; this is not the physical compressed extent.";
         break;
     case 0x608D0184:
-        text = "Stored meta-block output byte length minus1; this is not the physical compressed extent.";
+        text = "Stored meta-block output byte length minus 1; this is not the physical compressed extent.";
         break;
     case 0x608D0185:
-        text = "Stored meta-block output byte length minus1; this is not the physical compressed extent.";
+        text = "Stored meta-block output byte length minus 1; this is not the physical compressed extent.";
         break;
     case 0x608D018E:
         text = "Explicit zero fill to the next byte boundary; compressed payload bits are never labeled padding.";
@@ -1543,100 +1543,100 @@ function sx_archivewire_comment(r, id) {
         text = "LEN and bitwise complement NLEN; declared stored bytes follow. NLEN is not another size.";
         break;
     case 0x608D01B6:
-        text = "Three-bit code length in RFC1951 permutation16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15.";
+        text = "Three-bit code length in RFC1951 permutation 16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15.";
         break;
     case 0x608D01B7:
-        text = "Three-bit code length in RFC1951 permutation16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15.";
+        text = "Three-bit code length in RFC1951 permutation 16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15.";
         break;
     case 0x608D01B8:
-        text = "Three-bit code length in RFC1951 permutation16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15.";
+        text = "Three-bit code length in RFC1951 permutation 16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15.";
         break;
     case 0x608D01B9:
-        text = "Three-bit code length in RFC1951 permutation16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15.";
+        text = "Three-bit code length in RFC1951 permutation 16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15.";
         break;
     case 0x608D01BA:
-        text = "Three-bit code length in RFC1951 permutation16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15.";
+        text = "Three-bit code length in RFC1951 permutation 16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15.";
         break;
     case 0x608D01BB:
-        text = "Three-bit code length in RFC1951 permutation16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15.";
+        text = "Three-bit code length in RFC1951 permutation 16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15.";
         break;
     case 0x608D01BC:
-        text = "Three-bit code length in RFC1951 permutation16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15.";
+        text = "Three-bit code length in RFC1951 permutation 16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15.";
         break;
     case 0x608D01BD:
-        text = "Three-bit code length in RFC1951 permutation16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15.";
+        text = "Three-bit code length in RFC1951 permutation 16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15.";
         break;
     case 0x608D01BE:
-        text = "Physical repeat extra bits: widths2/3 add3, width7 adds11. Previous decoded prefix selects repeat meaning.";
+        text = "Physical repeat extra bits: widths 2/3 add 3, width 7 adds 11. Previous decoded prefix selects repeat meaning.";
         break;
     case 0x608D01BF:
-        text = "Physical repeat extra bits: widths2/3 add3, width7 adds11. Previous decoded prefix selects repeat meaning.";
+        text = "Physical repeat extra bits: widths 2/3 add 3, width 7 adds 11. Previous decoded prefix selects repeat meaning.";
         break;
     case 0x608D01C0:
-        text = "Physical repeat extra bits: widths2/3 add3, width7 adds11. Previous decoded prefix selects repeat meaning.";
+        text = "Physical repeat extra bits: widths 2/3 add 3, width 7 adds 11. Previous decoded prefix selects repeat meaning.";
         break;
     case 0x608D01C1:
-        text = "Physical repeat extra bits: widths2/3 add3, width7 adds11. Previous decoded prefix selects repeat meaning.";
+        text = "Physical repeat extra bits: widths 2/3 add 3, width 7 adds 11. Previous decoded prefix selects repeat meaning.";
         break;
     case 0x608D01C2:
-        text = "Physical repeat extra bits: widths2/3 add3, width7 adds11. Previous decoded prefix selects repeat meaning.";
+        text = "Physical repeat extra bits: widths 2/3 add 3, width 7 adds 11. Previous decoded prefix selects repeat meaning.";
         break;
     case 0x608D01C3:
-        text = "Physical repeat extra bits: widths2/3 add3, width7 adds11. Previous decoded prefix selects repeat meaning.";
+        text = "Physical repeat extra bits: widths 2/3 add 3, width 7 adds 11. Previous decoded prefix selects repeat meaning.";
         break;
     case 0x608D01C4:
-        text = "Physical repeat extra bits: widths2/3 add3, width7 adds11. Previous decoded prefix selects repeat meaning.";
+        text = "Physical repeat extra bits: widths 2/3 add 3, width 7 adds 11. Previous decoded prefix selects repeat meaning.";
         break;
     case 0x608D01C5:
-        text = "Physical repeat extra bits: widths2/3 add3, width7 adds11. Previous decoded prefix selects repeat meaning.";
+        text = "Physical repeat extra bits: widths 2/3 add 3, width 7 adds 11. Previous decoded prefix selects repeat meaning.";
         break;
     case 0x608D01C6:
-        text = "Physical repeat extra bits: widths2/3 add3, width7 adds11. Previous decoded prefix selects repeat meaning.";
+        text = "Physical repeat extra bits: widths 2/3 add 3, width 7 adds 11. Previous decoded prefix selects repeat meaning.";
         break;
     case 0x608D01C7:
-        text = "Physical repeat extra bits: widths2/3 add3, width7 adds11. Previous decoded prefix selects repeat meaning.";
+        text = "Physical repeat extra bits: widths 2/3 add 3, width 7 adds 11. Previous decoded prefix selects repeat meaning.";
         break;
     case 0x608D01C8:
-        text = "Physical repeat extra bits: widths2/3 add3, width7 adds11. Previous decoded prefix selects repeat meaning.";
+        text = "Physical repeat extra bits: widths 2/3 add 3, width 7 adds 11. Previous decoded prefix selects repeat meaning.";
         break;
     case 0x608D01C9:
-        text = "Physical repeat extra bits: widths2/3 add3, width7 adds11. Previous decoded prefix selects repeat meaning.";
+        text = "Physical repeat extra bits: widths 2/3 add 3, width 7 adds 11. Previous decoded prefix selects repeat meaning.";
         break;
     case 0x608D01CA:
-        text = "Physical repeat extra bits: widths2/3 add3, width7 adds11. Previous decoded prefix selects repeat meaning.";
+        text = "Physical repeat extra bits: widths 2/3 add 3, width 7 adds 11. Previous decoded prefix selects repeat meaning.";
         break;
     case 0x608D01CB:
-        text = "Physical repeat extra bits: widths2/3 add3, width7 adds11. Previous decoded prefix selects repeat meaning.";
+        text = "Physical repeat extra bits: widths 2/3 add 3, width 7 adds 11. Previous decoded prefix selects repeat meaning.";
         break;
     case 0x608D01CC:
-        text = "Physical repeat extra bits: widths2/3 add3, width7 adds11. Previous decoded prefix selects repeat meaning.";
+        text = "Physical repeat extra bits: widths 2/3 add 3, width 7 adds 11. Previous decoded prefix selects repeat meaning.";
         break;
     case 0x608D01CD:
-        text = "Physical repeat extra bits: widths2/3 add3, width7 adds11. Previous decoded prefix selects repeat meaning.";
+        text = "Physical repeat extra bits: widths 2/3 add 3, width 7 adds 11. Previous decoded prefix selects repeat meaning.";
         break;
     case 0x608D01CE:
-        text = "Physical repeat extra bits: widths2/3 add3, width7 adds11. Previous decoded prefix selects repeat meaning.";
+        text = "Physical repeat extra bits: widths 2/3 add 3, width 7 adds 11. Previous decoded prefix selects repeat meaning.";
         break;
     case 0x608D01CF:
-        text = "Physical repeat extra bits: widths2/3 add3, width7 adds11. Previous decoded prefix selects repeat meaning.";
+        text = "Physical repeat extra bits: widths 2/3 add 3, width 7 adds 11. Previous decoded prefix selects repeat meaning.";
         break;
     case 0x608D01D0:
-        text = "Physical repeat extra bits: widths2/3 add3, width7 adds11. Previous decoded prefix selects repeat meaning.";
+        text = "Physical repeat extra bits: widths 2/3 add 3, width 7 adds 11. Previous decoded prefix selects repeat meaning.";
         break;
     case 0x608D01D1:
-        text = "Physical repeat extra bits: widths2/3 add3, width7 adds11. Previous decoded prefix selects repeat meaning.";
+        text = "Physical repeat extra bits: widths 2/3 add 3, width 7 adds 11. Previous decoded prefix selects repeat meaning.";
         break;
     case 0x608D01D2:
-        text = "Physical repeat extra bits: widths2/3 add3, width7 adds11. Previous decoded prefix selects repeat meaning.";
+        text = "Physical repeat extra bits: widths 2/3 add 3, width 7 adds 11. Previous decoded prefix selects repeat meaning.";
         break;
     case 0x608D01D3:
-        text = "Physical repeat extra bits: widths2/3 add3, width7 adds11. Previous decoded prefix selects repeat meaning.";
+        text = "Physical repeat extra bits: widths 2/3 add 3, width 7 adds 11. Previous decoded prefix selects repeat meaning.";
         break;
     case 0x608D01D4:
-        text = "Physical repeat extra bits: widths2/3 add3, width7 adds11. Previous decoded prefix selects repeat meaning.";
+        text = "Physical repeat extra bits: widths 2/3 add 3, width 7 adds 11. Previous decoded prefix selects repeat meaning.";
         break;
     case 0x608D01D5:
-        text = "Physical repeat extra bits: widths2/3 add3, width7 adds11. Previous decoded prefix selects repeat meaning.";
+        text = "Physical repeat extra bits: widths 2/3 add 3, width 7 adds 11. Previous decoded prefix selects repeat meaning.";
         break;
     case 0x608D01D6:
         text = "Physical Huffman prefix bits interpreted using preceding pretree; numeric bit pattern is not a decoded symbol value.";
@@ -2191,7 +2191,7 @@ function sx_archivewire_comment(r, id) {
         text = "Physical Huffman prefix window interpreted using preceding code-length tree. Display preserves LSB-window bit value, not the decoded symbol.";
         break;
     case 0x608D028E:
-        text = "7-Zip Brotli MT framing: header payload size is8; compressed bytes follow the16-byte frame header. The output limit is stored in65536-byte units, not bytes. Each frame contains an independent raw Brotli stream.";
+        text = "7-Zip Brotli MT framing: header payload size is 8; compressed bytes follow the 16-byte frame header. The output limit is stored in 65536-byte units, not bytes. Each frame contains an independent raw Brotli stream.";
         break;
     default:
         break;

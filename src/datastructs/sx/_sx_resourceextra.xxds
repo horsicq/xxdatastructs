@@ -39,7 +39,7 @@ function sx_resourceextra_comment(r, id) {
             text = "Native preserves the kind word without assigning an enumeration.";
         }
         if (r.name === "rectangle_0") {
-            text = "Screen placement rectangle word0; axis/order not established.";
+            text = "Screen placement rectangle word 0; axis/order not established.";
         }
         break;
     case 0x603F000C:
@@ -66,7 +66,7 @@ function sx_resourceextra_comment(r, id) {
             text = "Native preserves the kind word without assigning an enumeration.";
         }
         if (r.name === "rectangle_0") {
-            text = "Screen placement rectangle word0; axis/order not established.";
+            text = "Screen placement rectangle word 0; axis/order not established.";
         }
         break;
     case 0x603F0013:
@@ -81,22 +81,22 @@ function sx_resourceextra_comment(r, id) {
         break;
     case 0x603F0016:
         if (r.name === "record_count") {
-            text = "Count of following opaque6-byte records.";
+            text = "Count of following opaque 6-byte records.";
         }
         break;
     case 0x603F0017:
         if (r.name === "present") {
-            text = "Nonzero introduces27 opaque bytes and a one-byte-length string.";
+            text = "Nonzero introduces 27 opaque bytes and a one-byte-length string.";
         }
         break;
     case 0x603F0018:
         if (r.name === "record_count") {
-            text = "Count of following opaque14-byte records.";
+            text = "Count of following opaque 14-byte records.";
         }
         break;
     case 0x603F0019:
         if (r.name === "record_count") {
-            text = "Each row has14 opaque bytes, a4-byte size, and that many payload bytes.";
+            text = "Each row has 14 opaque bytes, a4-byte size, and that many payload bytes.";
         }
         break;
     default:

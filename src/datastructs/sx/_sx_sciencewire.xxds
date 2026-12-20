@@ -183,7 +183,7 @@ function sx_sciencewire_static_comment(r, id) {
         break;
     case 0x602D0019:
         if (r.name === "flags") {
-            text = "Bits0..1 compression, bits2..5 layout, bit31 sample identifiers. Native scope is uncompressed layout1.";
+            text = "Bits 0..1 compression, bits 2..5 layout, bit31 sample identifiers. Native scope is uncompressed layout 1.";
         }
         break;
     case 0x602D001E:
@@ -196,10 +196,10 @@ function sx_sciencewire_static_comment(r, id) {
             text = "In-memory pointer slot preserved verbatim; not a file offset.";
         }
         if (r.name === "creationDate") {
-            text = "Seconds since1904-01-01.";
+            text = "Seconds since 1904-01-01.";
         }
         if (r.name === "modDate") {
-            text = "Seconds since1904-01-01.";
+            text = "Seconds since 1904-01-01.";
         }
         if (r.name === "dFolder") {
             text = "In-memory pointer slot preserved verbatim; not a file offset.";
@@ -249,10 +249,10 @@ function sx_sciencewire_static_comment(r, id) {
             text = "In-memory pointer slot preserved verbatim; not a file offset.";
         }
         if (r.name === "creationDate") {
-            text = "Seconds since1904-01-01.";
+            text = "Seconds since 1904-01-01.";
         }
         if (r.name === "modDate") {
-            text = "Seconds since1904-01-01.";
+            text = "Seconds since 1904-01-01.";
         }
         if (r.name === "dFolder") {
             text = "In-memory pointer slot preserved verbatim; not a file offset.";
@@ -360,7 +360,7 @@ function sx_sciencewire_static_comment(r, id) {
         break;
     case 0x602D0037:
         if (r.name === "descriptor") {
-            text = "Packed F-X-Y descriptor:2bits F,6bits X,8bits Y.";
+            text = "Packed F-X-Y descriptor:2 bits F,6 bits X,8 bits Y.";
         }
         break;
     case 0x602D0038:

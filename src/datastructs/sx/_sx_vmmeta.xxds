@@ -142,7 +142,7 @@ var sx_vmmeta_comment_met = [{ mask: 1, name: "ACC_PUBLIC" }, { mask: 2, name: "
     { mask: 4, name: "ACC_PROTECTED" }, { mask: 8, name: "ACC_STATIC" }, { mask: 16, name: "ACC_FINAL" },
     { mask: 32, name: "ACC_SYNCHRONIZED" }, { mask: 64, name: "ACC_BRIDGE" }, { mask: 128, name: "ACC_VARARGS" },
     { mask: 256, name: "ACC_NATIVE" }, { mask: 1024, name: "ACC_ABSTRACT" },
-    { mask: 2048, name: "ACC_STRICT (major versions46-60)" }, { mask: 4096, name: "ACC_SYNTHETIC" }];
+    { mask: 2048, name: "ACC_STRICT (major versions 46-60)" }, { mask: 4096, name: "ACC_SYNTHETIC" }];
 var sx_vmmeta_comment_flags = [{ mask: 1, name: "VARARG_HASARG" }, { mask: 2, name: "VARARG_ISVARARG" }, { mask: 4, name: "VARARG_NEEDSARG" }];
 var sx_vmmeta_comment_kinds = ["", "REF_getField", "REF_getStatic", "REF_putField", "REF_putStatic", "REF_invokeVirtual",
     "REF_invokeStatic", "REF_invokeSpecial", "REF_newInvokeSpecial", "REF_invokeInterface"];

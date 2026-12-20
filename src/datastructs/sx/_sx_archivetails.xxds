@@ -17,7 +17,7 @@ function sx_archivetails_comment(r, id) {
             text = "Upper bound for the high byte of chain_size";
         }
         if (r.name === "header_checksum") {
-            text = "Hobeta sum: sum(first15bytes)*0x101+0x69, low16 bits";
+            text = "Hobeta sum: sum(first 15 bytes)*0x101+0x69, low 16 bits";
         }
         break;
     case 0x60640002:
@@ -49,7 +49,7 @@ function sx_archivetails_comment(r, id) {
             text = "1 local member, 2 following-volume continuation";
         }
         if (r.name === "payload_offset1") {
-            text = "One-based offset relative to the container: subtract1 for the physical byte position";
+            text = "One-based offset relative to the container: subtract 1 for the physical byte position";
         }
         if (r.name === "folder_key") {
             text = "Opaque folder grouping key";
@@ -68,7 +68,7 @@ function sx_archivetails_comment(r, id) {
             text = "1 Gamos LZSS, 2 stored";
         }
         if (r.name === "uncompressed_size") {
-            text = "Stored method2 uses compressed_size and ignores this zero field";
+            text = "Stored method 2 uses compressed_size and ignores this zero field";
         }
         break;
     case 0x6064000D:
@@ -101,12 +101,12 @@ function sx_archivetails_comment(r, id) {
         break;
     case 0x60640010:
         if (r.name === "crc16_word") {
-            text = "CRC16/ARC of plaintext, zero-extended to32 bits";
+            text = "CRC16/ARC of plaintext, zero-extended to 32 bits";
         }
         break;
     case 0x60640011:
         if (r.name === "signature") {
-            text = "0xC8E9 or alternate0xC9EA";
+            text = "0xC8E9 or alternate 0xC9EA";
         }
         if (r.name === "stamp") {
             text = "Opaque stored stamp";
@@ -125,12 +125,12 @@ function sx_archivetails_comment(r, id) {
         break;
     case 0x60640014:
         if (r.name === "total_size") {
-            text = "Includes this80-byte header";
+            text = "Includes this 80-byte header";
         }
         break;
     case 0x60640018:
         if (r.name === "literal_mode") {
-            text = "0 direct or1 Huffman-coded literals";
+            text = "0 direct or 1 Huffman-coded literals";
         }
         if (r.name === "dictionary_bits") {
             text = "4=1KiB,5=2KiB,6=4KiB dictionary; encoded selector, not byte size";
@@ -138,17 +138,17 @@ function sx_archivetails_comment(r, id) {
         break;
     case 0x6064001A:
         if (r.name === "literal_code") {
-            text = "Bit0 is0; bits1..7 store literal byte count";
+            text = "Bit0 is 0; bits 1..7 store literal byte count";
         }
         break;
     case 0x6064001B:
         if (r.name === "match_code") {
-            text = "Bit0 is1; bits1..11 store backwards distance, bits12..15 store length minus3";
+            text = "Bit0 is 1; bits 1..11 store backwards distance, bits 12..15 store length minus 3";
         }
         break;
     case 0x6064001D:
         if (r.name === "dos_datetime") {
-            text = "DOS date in high16 bits, time in low16";
+            text = "DOS date in high 16 bits, time in low 16";
         }
         if (r.name === "packed_crc16") {
             text = "CRC16/CCITT-FALSE of physical packed bytes";
@@ -170,7 +170,7 @@ function sx_archivetails_comment(r, id) {
             text = "0 stored,1 XOR-filtered LZW";
         }
         if (r.name === "dos_datetime") {
-            text = "DOS date in high16 bits, time in low16";
+            text = "DOS date in high 16 bits, time in low 16";
         }
         if (r.name === "crc16") {
             text = "CRC16/BUYPASS of plaintext";

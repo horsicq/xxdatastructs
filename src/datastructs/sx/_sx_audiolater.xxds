@@ -398,54 +398,54 @@ function sx_audiolater_comment(r, id) {
         break;
     case 0x60380004:
         if (r.name === "decimal_parameter") {
-            text = "Low7 bits hold a decimal effect parameter.";
+            text = "Low 7 bits hold a decimal effect parameter.";
         }
         if (r.name === "instrument_effect") {
             text = "High nibble:low instrument bits;low nibble:effect.";
         }
         if (r.name === "note_instrument") {
-            text = "Bit0:high instrument bit;bits1..3:octave;bits4..7:note.";
+            text = "Bit0:high instrument bit;bits 1..3:octave;bits 4..7:note.";
         }
         break;
     case 0x60380005:
         if (r.name === "empty_row_run") {
-            text = "Bit7 marks a run;low7 bits give its row count.";
+            text = "Bit7 marks a run;low 7 bits give its row count.";
         }
         break;
     case 0x60380009:
         if (r.name === "version") {
-            text = "Native reader currently accepts1.0.";
+            text = "Native reader currently accepts 1.0.";
         }
         break;
     case 0x6038000A:
         if (r.name === "opl_parameter0") {
-            text = "Stored16-bit word;native values restricted to8 bits.";
+            text = "Stored 16-bit word;native values restricted to 8 bits.";
         }
         if (r.name === "opl_parameter1") {
-            text = "Stored16-bit word;native values restricted to8 bits.";
+            text = "Stored 16-bit word;native values restricted to 8 bits.";
         }
         if (r.name === "opl_parameter2") {
-            text = "Stored16-bit word;native values restricted to8 bits.";
+            text = "Stored 16-bit word;native values restricted to 8 bits.";
         }
         if (r.name === "opl_parameter3") {
-            text = "Stored16-bit word;native values restricted to8 bits.";
+            text = "Stored 16-bit word;native values restricted to 8 bits.";
         }
         if (r.name === "opl_parameter4") {
-            text = "Stored16-bit word;native values restricted to8 bits.";
+            text = "Stored 16-bit word;native values restricted to 8 bits.";
         }
         if (r.name === "opl_parameter5") {
-            text = "Stored16-bit word;native values restricted to8 bits.";
+            text = "Stored 16-bit word;native values restricted to 8 bits.";
         }
         if (r.name === "opl_parameter6") {
-            text = "Stored16-bit word;native values restricted to8 bits.";
+            text = "Stored 16-bit word;native values restricted to 8 bits.";
         }
         if (r.name === "opl_parameter7") {
-            text = "Stored16-bit word;native values restricted to8 bits.";
+            text = "Stored 16-bit word;native values restricted to 8 bits.";
         }
         break;
     case 0x6038000D:
         if (r.name === "version") {
-            text = "Native reader accepts version9.";
+            text = "Native reader accepts version 9.";
         }
         break;
     case 0x6038000E:
@@ -485,7 +485,7 @@ function sx_audiolater_comment(r, id) {
         break;
     case 0x60380016:
         if (r.name === "note_instrument") {
-            text = "Bits1..7:note;bit0:high instrument bit.";
+            text = "Bits 1..7:note;bit0:high instrument bit.";
         }
         if (r.name === "instrument_effect") {
             text = "High nibble:low instrument bits;low nibble:effect.";
@@ -496,7 +496,7 @@ function sx_audiolater_comment(r, id) {
         break;
     case 0x6038001A:
         if (r.name === "note_instrument") {
-            text = "Bits0..6:note;bit7:high instrument bit.";
+            text = "Bits 0..6:note;bit7:high instrument bit.";
         }
         if (r.name === "instrument_effect") {
             text = "High nibble:low instrument bits;low nibble:effect.";
@@ -512,7 +512,7 @@ function sx_audiolater_comment(r, id) {
         break;
     case 0x6038001F:
         if (r.name === "mode") {
-            text = "Low7 bits:channel mode;bit7 retains stored flag.";
+            text = "Low 7 bits:channel mode;bit7 retains stored flag.";
         }
         break;
     case 0x60380020:
@@ -677,7 +677,7 @@ function sx_audiolater_comment(r, id) {
             text = "Stored count minus one.";
         }
         if (r.name === "payload_bytes") {
-            text = "Stored byte size after the50-byte prefix.";
+            text = "Stored byte size after the 50-byte prefix.";
         }
         break;
     case 0x60380032:
@@ -726,7 +726,7 @@ function sx_audiolater_comment(r, id) {
             text = "Low nibble:note;high nibble:octave.";
         }
         if (r.name === "instrument") {
-            text = "Low6 bits:instrument.";
+            text = "Low 6 bits:instrument.";
         }
         break;
     case 0x6038003A:
@@ -751,7 +751,7 @@ function sx_audiolater_comment(r, id) {
         break;
     case 0x60380089:
         if (r.name === "header_bytes") {
-            text = "Measured from byte4; MPEG payload starts at header_bytes+4.";
+            text = "Measured from byte 4; MPEG payload starts at header_bytes+4.";
         }
         break;
     case 0x6038008A:
@@ -772,7 +772,7 @@ function sx_audiolater_comment(r, id) {
             text = "Informational stored value.";
         }
         if (r.name === "header_checksum") {
-            text = "Adler32 seed0 over header and NUL filename, with checksum bytes zeroed.";
+            text = "Adler32 seed 0 over header and NUL filename, with checksum bytes zeroed.";
         }
         if (r.name === "method") {
             text = "4=fast,5=standard,6=LPC8,7=LPC128.";

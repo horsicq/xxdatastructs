@@ -524,13 +524,13 @@ function sx_pcmusic_comment(r, id) {
         return sxSetComment(r, "Low six bits are initial speed; high two bits select loop, repeat or one-shot behavior.");
     }
     if (id === sxpcm_victracker_sequence_length.id && r.name === "last_row_index") {
-        return sxSetComment(r, "Inclusive last row index; the producer iterates rows zero through this value (maximum31).");
+        return sxSetComment(r, "Inclusive last row index; the producer iterates rows zero through this value (maximum 31).");
     }
     if (id === sxpcm_muap_header.id && r.name === "channel_offsets") {
         return sxSetComment(r, "Seventeen stored module-relative byte offsets into channel bytecode; the original player supports FM, SSG, rhythm and expanded channels.");
     }
     if (id === sxpcm_pmd_memo_header.id && r.name === "driver_marker") {
-        return sxSetComment(r, "Version0x40 does not validate this byte; later supported versions require marker0xFE.");
+        return sxSetComment(r, "Version 0x40 does not validate this byte; later supported versions require marker 0xFE.");
     }
     if (id === sxpcm_pmd_header.id && r.name === "fm_channel_offsets") {
         return sxSetComment(r, "Stored byte offset relative to module byte 1, immediately after target_mode; not relative to the field or absolute device origin.");
@@ -566,37 +566,37 @@ function sx_pcmusic_comment(r, id) {
         return sxSetComment(r, "Signed synthesizer parameter offset; this is not a byte offset into the source file.");
     }
     if (id === sxpcm_toast_instrument.id && r.name === "name_storage") {
-        return sxSetComment(r, "Pascal shortstring stores up to24 bytes; name_length selects meaningful bytes and remaining storage is preserved.");
+        return sxSetComment(r, "Pascal shortstring stores up to 24 bytes; name_length selects meaningful bytes and remaining storage is preserved.");
     }
     if (id === sxpcm_mvs_event.id && r.name === "octave_and_note") {
-        return sxSetComment(r, "Low nibble is serialized note code, high nibble the adjusted octave; C decrements the stored octave, and byte0 is blank.");
+        return sxSetComment(r, "Low nibble is serialized note code, high nibble the adjusted octave; C decrements the stored octave, and byte 0 is blank.");
     }
     if (id === sxpcm_mvs_event.id && r.name === "instrument") {
-        return sxSetComment(r, "Physical0xFF represents the editor's absent-instrument sentinel (-1).");
+        return sxSetComment(r, "Physical 0xFF represents the editor's absent-instrument sentinel (-1).");
     }
     if (id === sxpcm_axs_form.id && r.name === "form_byte_size") {
-        return sxSetComment(r, "Bytes following the8-byte FORM prefix, including theAXSF form type.");
+        return sxSetComment(r, "Bytes following the 8-byte FORM prefix, including theAXSF form type.");
     }
     if (id === sxpcm_axs_settings.id && r.name === "sync_flags") {
-        return sxSetComment(r, "Original AXS Check identifies0 as disabled and0x40 as enabled.");
+        return sxSetComment(r, "Original AXS Check identifies 0 as disabled and 0x40 as enabled.");
     }
     if (id === sxpcm_axs_settings.id && r.name === "delay_fraction_code") {
-        return sxSetComment(r, "Original parser maps codes1..6 to quarter-note fractions1/4,1/3,2/4,2/3,3/4,4/4.");
+        return sxSetComment(r, "Original parser maps codes 1..6 to quarter-note fractions 1/4,1/3,2/4,2/3,3/4,4/4.");
     }
     if (id === sxpcm_axs_settings.id && r.name === "delay_5ms_units") {
-        return sxSetComment(r, "Stored delay in units of5milliseconds; physical value is not multiplied.");
+        return sxSetComment(r, "Stored delay in units of 5 milliseconds; physical value is not multiplied.");
     }
     if (id === sxpcm_axs_sequence.id && r.name === "disabled_channel_mask") {
         return sxSetComment(r, "Original parser treats a set bit as channel disabled; sixteen channel bits, little-endian.");
     }
     if (id === sxpcm_beaver_sample_flags.id && r.name === "sample_flags") {
-        return sxSetComment(r, "Bit0 stores an embedded16-bit mono sample; bit1 enables looping and bit2 ping-pong looping.");
+        return sxSetComment(r, "Bit0 stores an embedded 16-bit mono sample; bit1 enables looping and bit2 ping-pong looping.");
     }
     if (id === sxpcm_beaver_song_header.id && r.name === "sequence_tick_units") {
         return sxSetComment(r, "Stored unit is sixteen sequence ticks; the original player computes def_seqtick=16*internal_seqtick.");
     }
     if (id === sxpcm_beaver_arpeggio_step.id && r.name === "note_indexes") {
-        return sxSetComment(r, "Indexes into the currently held-note list:0 is its first note and0xFF means no note; these are not voice indexes.");
+        return sxSetComment(r, "Indexes into the currently held-note list:0 is its first note and 0xFF means no note; these are not voice indexes.");
     }
     if (r.property & 0x00000004) {
         return sxSetComment(r, "Stored byte offset relative to the module start, unless the enclosing structure specifies another origin.");

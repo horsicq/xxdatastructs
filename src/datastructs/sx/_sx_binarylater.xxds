@@ -343,20 +343,20 @@ function sxbl_ion_integer_comment(r) {
     }
     return sxSetDisplay(r, out) && sxSetComment(r, sign ? negative && !v ? "Ion VarInt negative zero; physical sign bit retained." : "Decoded Ion VarInt: sign-magnitude, MSB-first seven-bit groups; final-byte high bit set." : "Decoded Ion VarUInt: MSB-first seven-bit groups; final-byte high bit set.");
 }
-var sx_binarylater_comment_major = ["CBOR unsigned integer; low5 bits hold the inline value or argument-width selector.",
-    "CBOR negative integer; logical value=-1-argument; low5 bits select inline argument or width.",
-    "CBOR byte string; low5 bits hold inline byte length or length-width selector.",
-    "CBOR UTF8 string; low5 bits hold inline byte length or length-width selector.",
-    "CBOR array; low5 bits hold inline item count or count-width selector.",
-    "CBOR map; low5 bits hold inline pair count or count-width selector.",
-    "CBOR semantic tag; low5 bits hold inline tag number or argument-width selector.",
-    "CBOR simple value or IEEE754 float; low5 bits select the representation."];
+var sx_binarylater_comment_major = ["CBOR unsigned integer; low 5 bits hold the inline value or argument-width selector.",
+    "CBOR negative integer; logical value=-1-argument; low 5 bits select inline argument or width.",
+    "CBOR byte string; low 5 bits hold inline byte length or length-width selector.",
+    "CBOR UTF8 string; low 5 bits hold inline byte length or length-width selector.",
+    "CBOR array; low 5 bits hold inline item count or count-width selector.",
+    "CBOR map; low 5 bits hold inline pair count or count-width selector.",
+    "CBOR semantic tag; low 5 bits hold inline tag number or argument-width selector.",
+    "CBOR simple value or IEEE754 float; low 5 bits select the representation."];
 var sx_binarylater_comment_names = ["nil", "reserved", "false", "true", "bin8", "bin16", "bin32", "ext8", "ext16", "ext32",
     "float32", "float64", "uint8", "uint16", "uint32", "uint64", "int8", "int16", "int32", "int64", "fixext1", "fixext2",
     "fixext4", "fixext8", "fixext16", "str8", "str16", "str32", "array16", "array32", "map16", "map32"];
 var sx_binarylater_comment_kind = ["Ion NOP padding; low nibble determines encoded payload length.",
     "Ion bool:0=false,1=true,15=null.bool.", "Ion nonnegative integer; low nibble determines magnitude byte length.",
-    "Ion negative integer; low nibble determines magnitude byte length.", "Ion float; payload width0,4 or8;15=null.float.",
+    "Ion negative integer; low nibble determines magnitude byte length.", "Ion float; payload width 0,4 or 8;15=null.float.",
     "Ion decimal; exponent VarInt followed by signed-magnitude coefficient bytes.",
     "Ion timestamp (outside native supported subset).", "Ion symbol ID.", "Ion UTF8 string.", "Ion character large object.",
     "Ion binary large object.", "Ion list.", "Ion S-expression.", "Ion struct; fields carry MSB VarUInt symbol IDs.",
@@ -382,11 +382,11 @@ function sx_binarylater_comment(r, id) {
         } else if (v >= 224) {
             text = "MessagePack negative fixint; signed value=byte-256.";
         } else if (v < 144) {
-            text = "MessagePack fixmap; low4 bits are key/value pair count.";
+            text = "MessagePack fixmap; low 4 bits are key/value pair count.";
         } else if (v < 160) {
-            text = "MessagePack fixarray; low4 bits are element count.";
+            text = "MessagePack fixarray; low 4 bits are element count.";
         } else if (v < 192) {
-            text = "MessagePack fixstr; low5 bits are UTF8 byte length.";
+            text = "MessagePack fixstr; low 5 bits are UTF8 byte length.";
         } else {
             text = sx_binarylater_comment_names[sxU64(v - 192)];
         }
@@ -398,10 +398,10 @@ function sx_binarylater_comment(r, id) {
         text = sx_binarylater_comment_names_2[sxAnd64(sxVarU64(r.value), 15)];
         break;
     case 0x6035003C:
-        text = "Thrift collection: low4 bits element type; high4 bits count,15 means following VarUInt count.";
+        text = "Thrift collection: low 4 bits element type; high 4 bits count,15 means following VarUInt count.";
         break;
     case 0x6035003D:
-        text = "Thrift map: high4 bits key type; low4 bits value type.";
+        text = "Thrift map: high 4 bits key type; low 4 bits value type.";
         break;
     case 0x60350041:
         v = sxVarU64(r.value);
@@ -453,11 +453,11 @@ function sx_binarylater_comment(r, id) {
                 text = "SET (constructed)";
                 break;
             default:
-                text = "Tag class=high2 bits;bit5=constructed;low5 bits=tag number.";
+                text = "Tag class=high 2 bits;bit5=constructed;low 5 bits=tag number.";
                 break;
             }
         } else if (r.name === "length_form") {
-            text = "High bit marks long form; low7 bits give following length-byte width.";
+            text = "High bit marks long form; low 7 bits give following length-byte width.";
         }
         break;
     case 0x603500E9:
@@ -506,11 +506,11 @@ function sx_binarylater_comment(r, id) {
                 text = "SET (constructed)";
                 break;
             default:
-                text = "Tag class=high2 bits;bit5=constructed;low5 bits=tag number.";
+                text = "Tag class=high 2 bits;bit5=constructed;low 5 bits=tag number.";
                 break;
             }
         } else if (r.name === "length_form") {
-            text = "High bit marks long form; low7 bits give following length-byte width.";
+            text = "High bit marks long form; low 7 bits give following length-byte width.";
         }
         break;
     case 0x603500EA:
@@ -559,11 +559,11 @@ function sx_binarylater_comment(r, id) {
                 text = "SET (constructed)";
                 break;
             default:
-                text = "Tag class=high2 bits;bit5=constructed;low5 bits=tag number.";
+                text = "Tag class=high 2 bits;bit5=constructed;low 5 bits=tag number.";
                 break;
             }
         } else if (r.name === "length_form") {
-            text = "High bit marks long form; low7 bits give following length-byte width.";
+            text = "High bit marks long form; low 7 bits give following length-byte width.";
         }
         break;
     case 0x603500EB:
@@ -612,11 +612,11 @@ function sx_binarylater_comment(r, id) {
                 text = "SET (constructed)";
                 break;
             default:
-                text = "Tag class=high2 bits;bit5=constructed;low5 bits=tag number.";
+                text = "Tag class=high 2 bits;bit5=constructed;low 5 bits=tag number.";
                 break;
             }
         } else if (r.name === "length_form") {
-            text = "High bit marks long form; low7 bits give following length-byte width.";
+            text = "High bit marks long form; low 7 bits give following length-byte width.";
         }
         break;
     case 0x603500EC:
@@ -665,11 +665,11 @@ function sx_binarylater_comment(r, id) {
                 text = "SET (constructed)";
                 break;
             default:
-                text = "Tag class=high2 bits;bit5=constructed;low5 bits=tag number.";
+                text = "Tag class=high 2 bits;bit5=constructed;low 5 bits=tag number.";
                 break;
             }
         } else if (r.name === "length_form") {
-            text = "High bit marks long form; low7 bits give following length-byte width.";
+            text = "High bit marks long form; low 7 bits give following length-byte width.";
         }
         break;
     case 0x60350035:
@@ -1170,7 +1170,7 @@ function sx_binarylater_comment(r, id) {
         break;
     case 0x60350095:
         if (r.name === "nanoseconds_and_seconds") {
-            text = "High30bits nanoseconds, low34bits seconds since Unix epoch.";
+            text = "High 30 bits nanoseconds, low 34 bits seconds since Unix epoch.";
         }
         break;
     case 0x60350099:
@@ -1185,22 +1185,22 @@ function sx_binarylater_comment(r, id) {
         break;
     case 0x603500D7:
         if (r.name === "version_and_message_type") {
-            text = "Low5bits protocol version, high3bits message type.";
+            text = "Low 5 bits protocol version, high 3 bits message type.";
         }
         break;
     case 0x603500DE:
         if (r.name === "signed_digit_count") {
-            text = "Absolute value is the number of15-bit limbs; sign is the integer sign.";
+            text = "Absolute value is the number of 15-bit limbs; sign is the integer sign.";
         }
         break;
     case 0x603500DF:
         if (r.name === "magnitude_digit") {
-            text = "Little-endian15-bit limb, least-significant limb first.";
+            text = "Little-endian 15-bit limb, least-significant limb first.";
         }
         break;
     case 0x603500E5:
         if (r.name === "wire_handle") {
-            text = "Handle values start at0x7e0000; not a byte address.";
+            text = "Handle values start at 0x7e0000; not a byte address.";
         }
         break;
     case 0x603500ED:
@@ -1223,12 +1223,12 @@ function sx_binarylater_comment(r, id) {
         break;
     case 0x603500F7:
         if (r.name === "padding_byte") {
-            text = "Sequential padding bytes1,2,...; no implicit bytes are represented.";
+            text = "Sequential padding bytes 1,2,...; no implicit bytes are represented.";
         }
         break;
     case 0x603500FA:
         if (r.name === "binary_size") {
-            text = "Legacy subtype2 inner data byte count; excludes this length field.";
+            text = "Legacy subtype 2 inner data byte count; excludes this length field.";
         }
         break;
     case 0x603500FC:
@@ -1293,7 +1293,7 @@ function sx_binarylater_comment(r, id) {
         break;
     case 0x60350119:
         if (r.name === "literal_byte") {
-            text = "RLP single-byte string0x00..0x7f; this byte is the payload itself.";
+            text = "RLP single-byte string 0x00..0x7f; this byte is the payload itself.";
         }
         break;
     default:

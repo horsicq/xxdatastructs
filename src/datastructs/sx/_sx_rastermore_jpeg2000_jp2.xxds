@@ -156,6 +156,12 @@ function sxrm_jp2_boxes(c, p, end, depth, budget) {
 function sx_jpeg2000_jp2_build(c) {
     var ok = false;
     var budget = [0];
-    ok = sxrm_jp2_boxes(c, 0, (c.size < 0 ? c.size + SX_U64_MAX : c.size), 0, budget);
+    var h = [];
+    var size = (c.size < 0 ? c.size + SX_U64_MAX : c.size);
+    // A bare codestream (SOC, SIZ) has the same file type as a JP2 file.
+    if (size >= 4 && sxrm_read(c, 0, h, 0, 4) && h[0] === 0xFF && h[1] === 0x4F && h[2] === 0xFF && h[3] === 0x51) {
+        return sxrm_j2k(c, 0, size);
+    }
+    ok = sxrm_jp2_boxes(c, 0, size, 0, budget);
     return ok;
 }

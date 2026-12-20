@@ -81,9 +81,9 @@ function sx_carriermeta_comment(r, id) {
     } else if (r.name === "original_last_character") {
         s = "Original filename's last character, replaced by underscore by the compressor; zero if unavailable";
     } else if (r.name === "modified_time") {
-        s = "Packed DOS time: hour bits11..15, minute bits5..10, seconds/2 bits0..4; not a Unix timestamp";
+        s = "Packed DOS time: hour bits 11..15, minute bits 5..10, seconds/2 bits 0..4; not a Unix timestamp";
     } else if (r.name === "modified_date") {
-        s = "Packed DOS date: year since1980 bits9..15, month bits5..8, day bits0..4; not a Unix timestamp";
+        s = "Packed DOS date: year since 1980 bits 9..15, month bits 5..8, day bits 0..4; not a Unix timestamp";
     } else if (r.name === "compression_method") {
         s = v === 0 ? "Stored" : null;
     } else if (id === sx_cm_winimage_zip_central_header.id && r.name === "local_header_offset") {

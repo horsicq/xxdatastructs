@@ -97,7 +97,7 @@ function sx_archiveremaining_comment(r, id) {
         text = "Physical payload offset=data_offset_div4*4. Size low 31 bits are stored bytes; bit 31 selects configured compression. Packed size 0 means RVZ packing is absent.";
         break;
     case 0x607C002E:
-        text = "Low31 bits are output byte length; bit 31 selects 68 bytes of PRNG seed instead of literal bytes.";
+        text = "Low 31 bits are output byte length; bit 31 selects 68 bytes of PRNG seed instead of literal bytes.";
         break;
     case 0x607C002F:
         text = "17 big-endian seed words for Dolphin RVZ lagged-Fibonacci padding generator.";

@@ -20,14 +20,24 @@ var sx_st_flic_frame_fields = layout([u32("size", SIZE), u16("type", ID), u16("c
 var sx_st_flic_frame = sxLayout(0x60080048, "flic_frame", LE, sx_st_flic_frame_fields);
 function sx_st_flic(c) {
     var magic;
+    var declared;
     var at = 128;
-    if ((magic = sx_u16(c, 4, false)) === null || !sx_add(c, magic === 0xAF11 ? sx_st_fli_header : sx_st_flc_header, 0, 128)) {
+    var size = (c.size < 0 ? c.size + SX_U64_MAX : c.size);
+    if ((magic = sx_u16(c, 4, false)) === null || (declared = sx_u32(c, 0, false)) === null || !sx_add(c, magic === 0xAF11 ? sx_st_fli_header : sx_st_flc_header, 0, 128)) {
         return false;
     }
-    while (at < (c.size < 0 ? c.size + SX_U64_MAX : c.size)) {
+    while (at < size) {
         var n;
         var type;
-        if ((n = sx_u32(c, (at >= SX_I64_MAX ? at - SX_U64_MAX : at), false)) === null || (type = sx_u16(c, (at >= SX_I64_MAX ? at - SX_U64_MAX : at) + 4, false)) === null || n < 6 || !sx_st_fits(c, at, n)) {
+        if ((n = sx_u32(c, (at >= SX_I64_MAX ? at - SX_U64_MAX : at), false)) === null || (type = sx_u16(c, (at >= SX_I64_MAX ? at - SX_U64_MAX : at) + 4, false)) === null) {
+            return false;
+        }
+        // The reader's rule: a file whose header declares one byte more than it has lacks the last chunk's pad byte
+        // (Pillow's hopper.fli).
+        if (declared === sxU64(size + 1) && sxU64(at + n) === declared && !(n & 1)) {
+            n = sxU64(n - 1);
+        }
+        if (n < 6 || !sx_st_fits(c, at, n)) {
             return false;
         }
         if (type === 0xF1FA) {

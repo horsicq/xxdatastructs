@@ -188,7 +188,7 @@ function sx_archivelater_comment(r, id) {
         break;
     case 0x60200033:
         if (r.name === "model_info") {
-            text = "Low 4 bits=order minus1; next 8=memory MiB minus1; high 4=variant minus A (7=H,8=I).";
+            text = "Low 4 bits=order minus 1; next 8=memory MiB minus 1; high 4=variant minus A (7=H,8=I).";
         }
         if (r.name === "name_size_and_restore") {
             text = "Variant I: low 14 bits=name byte length, high 2=model restore method. Variant H uses all 16 bits for length.";

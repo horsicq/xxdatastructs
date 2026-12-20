@@ -34,7 +34,7 @@ function sx_binaryresources_comment(r, id) {
             text = "SHA-256 of the geometry with this field zeroed.";
         }
         if (r.name === "logical_block_size") {
-            text = "Alignment in bytes; multiple of512.";
+            text = "Alignment in bytes; multiple of 512.";
         }
         break;
     case 0x603E0004:
@@ -99,13 +99,13 @@ function sx_binaryresources_comment(r, id) {
         break;
     case 0x603E0007:
         if (r.name === "num_sectors") {
-            text = "Length in512-byte sectors.";
+            text = "Length in 512-byte sectors.";
         }
         if (r.name === "target_type") {
             text = "LP_TARGET_TYPE_LINEAR=0; LP_TARGET_TYPE_ZERO=1.";
         }
         if (r.name === "target_data") {
-            text = "LINEAR: physical sector number in512-byte units; ZERO: reserved zero.";
+            text = "LINEAR: physical sector number in 512-byte units; ZERO: reserved zero.";
         }
         if (r.name === "target_source") {
             text = "LINEAR: block-device table index; ZERO: reserved zero.";
@@ -121,7 +121,7 @@ function sx_binaryresources_comment(r, id) {
         break;
     case 0x603E0009:
         if (r.name === "first_logical_sector") {
-            text = "First usable512-byte sector number.";
+            text = "First usable 512-byte sector number.";
         }
         if (r.name === "alignment") {
             text = "Partition alignment in bytes.";
@@ -135,16 +135,16 @@ function sx_binaryresources_comment(r, id) {
         break;
     case 0x603E000A:
         if (r.name === "version") {
-            text = "Low16 bits are DTS version; high16 bits are exporter version.";
+            text = "Low 16 bits are DTS version; high 16 bits are exporter version.";
         }
         if (r.name === "buffer_size_words") {
-            text = "Total buffer length in32-bit words.";
+            text = "Total buffer length in 32-bit words.";
         }
         if (r.name === "start16_words") {
-            text = "Start of16-bit buffer, measured in32-bit words from the end of this header.";
+            text = "Start of 16-bit buffer, measured in 32-bit words from the end of this header.";
         }
         if (r.name === "start8_words") {
-            text = "Start of8-bit buffer, measured in32-bit words from the end of this header.";
+            text = "Start of 8-bit buffer, measured in 32-bit words from the end of this header.";
         }
         break;
     case 0x603E000D:
@@ -163,7 +163,7 @@ function sx_binaryresources_comment(r, id) {
         break;
     case 0x603E0010:
         if (r.name === "x") {
-            text = "Quantized quaternion component; original signed16-bit encoding.";
+            text = "Quantized quaternion component; original signed 16-bit encoding.";
         }
         break;
     case 0x603E0017:
@@ -184,29 +184,29 @@ function sx_binaryresources_comment(r, id) {
         break;
     case 0x603E0019:
         if (r.name === "magic") {
-            text = "Unix compress signature1F9D.";
+            text = "Unix compress signature 1F9D.";
         }
         if (r.name === "dos_time") {
-            text = "Packed DOS time: bits0..4 seconds/2, bits5..10 minutes, bits11..15 hours.";
+            text = "Packed DOS time: bits 0..4 seconds/2, bits 5..10 minutes, bits 11..15 hours.";
         }
         if (r.name === "dos_date") {
-            text = "Packed DOS date: bits0..4 day, bits5..8 month, bits9..15 years since1980.";
+            text = "Packed DOS date: bits 0..4 day, bits 5..8 month, bits 9..15 years since 1980.";
         }
         if (r.name === "constant") {
-            text = "MWave wrapper constant0x0020.";
+            text = "MWave wrapper constant 0x0020.";
         }
         if (r.name === "compress_flags") {
-            text = "Low5 bits:max LZW code width; bit7:block mode; bits5..6 reserved.";
+            text = "Low 5 bits:max LZW code width; bit7:block mode; bits 5..6 reserved.";
         }
         break;
     case 0x603E001B:
         if (r.name === "method") {
-            text = "Native defined method0:stored.";
+            text = "Native defined method 0:stored.";
         }
         break;
     case 0x603E001C:
         if (r.name === "signature") {
-            text = "QNX startup signature0x00FF7EEB.";
+            text = "QNX startup signature 0x00FF7EEB.";
         }
         if (r.name === "flags1") {
             text = "Includes byte order and compression method encoding.";
@@ -226,7 +226,7 @@ function sx_binaryresources_comment(r, id) {
         break;
     case 0x603E001D:
         if (r.name === "signature") {
-            text = "QNX startup signature0x00FF7EEB.";
+            text = "QNX startup signature 0x00FF7EEB.";
         }
         if (r.name === "flags1") {
             text = "Includes byte order and compression method encoding.";
@@ -290,16 +290,16 @@ function sx_binaryresources_comment(r, id) {
         break;
     case 0x603E0027:
         if (r.name === "marker_05") {
-            text = "Native signature requires1.";
+            text = "Native signature requires 1.";
         }
         if (r.name === "marker_07") {
-            text = "Native signature requires1.";
+            text = "Native signature requires 1.";
         }
         if (r.name === "descriptor_count") {
-            text = "Includes one implicit descriptor before the stored12-byte descriptor records.";
+            text = "Includes one implicit descriptor before the stored 12-byte descriptor records.";
         }
         if (r.name === "marker_0e") {
-            text = "Native signature requires0xFFFF.";
+            text = "Native signature requires 0xFFFF.";
         }
         break;
     case 0x603E0028:
@@ -312,17 +312,17 @@ function sx_binaryresources_comment(r, id) {
         break;
     case 0x603E002B:
         if (r.name === "kind") {
-            text = "Native named-resource block type1.";
+            text = "Native named-resource block type 1.";
         }
         break;
     case 0x603E002D:
         if (r.name === "marker") {
-            text = "Native resource record marker1.";
+            text = "Native resource record marker 1.";
         }
         break;
     case 0x603E002E:
         if (r.name === "marker") {
-            text = "Native header marker12.";
+            text = "Native header marker 12.";
         }
         if (r.name === "field_10") {
             text = "Meaning unconfirmed; native reader requires nonzero.";
@@ -341,13 +341,13 @@ function sx_binaryresources_comment(r, id) {
             text = "TCJN";
         }
         if (r.name === "payload_size") {
-            text = "Bytes following this512-byte header.";
+            text = "Bytes following this 512-byte header.";
         }
         if (r.name === "continuation") {
             text = "Zero selects the initial volume; continuations need the initial volume.";
         }
         if (r.name === "field_19") {
-            text = "Meaning unconfirmed; native reader accepts0 or1.";
+            text = "Meaning unconfirmed; native reader accepts 0 or 1.";
         }
         break;
     case 0x603E0031:
@@ -357,10 +357,10 @@ function sx_binaryresources_comment(r, id) {
         break;
     case 0x603E0032:
         if (r.name === "compression_method_flags") {
-            text = "CM bits0..3=8:DEFLATE; CINFO bits4..7=window log2 minus8.";
+            text = "CM bits 0..3=8:DEFLATE; CINFO bits 4..7=window log2 minus 8.";
         }
         if (r.name === "flags") {
-            text = "FCHECK bits0..4; FDICT bit5; compression level bits6..7.";
+            text = "FCHECK bits 0..4; FDICT bit5; compression level bits 6..7.";
         }
         break;
     default:

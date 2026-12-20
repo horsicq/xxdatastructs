@@ -5,7 +5,8 @@
  *
  * Writes a minimal GZIP member and checks the provider contract: no
  * DataStructs before xx_datastructs_register(), the gz.xxds structures
- * after it, and none again after xx_datastructs_shutdown().
+ * after it, and none again after xx_datastructs_shutdown(). Also checks that a
+ * reader whose base info fails is not parsed again for every record list.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -30,6 +31,73 @@ static const unsigned char k_gzip[] = {
     0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03,
     0x03, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+
+/* A PNG: signature, IHDR (1x1 greyscale), IEND. */
+static const unsigned char k_png[] = {
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+    0x08, 0x00, 0x00, 0x00, 0x00, 0x3a, 0x7e, 0x9b, 0x55,
+    0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82};
+
+static int base_info_calls;
+
+/* Stands in for a reader that rejects a damaged file. */
+static bool failing_base_info(Abstractformat *self, xx_pd_struct *pd)
+{
+    (void)self;
+    (void)pd;
+    base_info_calls++;
+    return false;
+}
+
+static int write_file(const char *path, const unsigned char *data, size_t size)
+{
+    FILE *f = fopen(path, "wb");
+    if (!f) return 0;
+    if (fwrite(data, 1, size, f) != size) {
+        fclose(f);
+        return 0;
+    }
+    fclose(f);
+    return 1;
+}
+
+/* Lists the structures of a PNG whose base info always fails and reads the records of each. Returns the
+ * number of record lists read; *calls gets the number of base-info attempts (one is expected: the listing). */
+static long records_with_failing_reader(const char *path, int *calls)
+{
+    xx_io_device *device = xx_io_file_open(path, "rb");
+    Abstractformat *format;
+    xx_data_struct_state *state;
+    const xx_data_struct *ds;
+    long lists = 0;
+    *calls = -1;
+    if (!device) return -1;
+    format = xx_format_create_reader(XX_FILE_TYPE_PNG, device, 0);
+    if (!format) {
+        xx_io_close(device);
+        return -1;
+    }
+    format->handle_base_info = failing_base_info;
+    format->base_info_handled = false;
+    base_info_calls = 0;
+    state = xx_format_create_data_structs_reading(format, NULL);
+    for (ds = state ? xx_format_get_current_data_struct(format, state) : NULL; ds;) {
+        xx_data_struct copy = *ds;
+        xx_data_struct_record_state *records = xx_format_create_data_struct_records_reading(format, &copy, NULL);
+        if (records) {
+            lists++;
+            xx_format_free_data_struct_records_reading(format, records);
+        }
+        if (!xx_format_data_struct_move_to_next(format, state, NULL)) break;
+        ds = xx_format_get_current_data_struct(format, state);
+    }
+    if (state) xx_format_free_data_structs_reading(format, state);
+    *calls = base_info_calls;
+    xx_format_free_reader(format);
+    xx_io_close(device);
+    return lists;
+}
 
 /* Counts the structures and checks that one named `expect` is present. */
 static long count_structs(const char *path, const char *expect, int *found)
@@ -97,6 +165,18 @@ int main(int argc, char **argv)
     CHECK(n >= 1);
     CHECK(found);
     CHECK(xx_xxds_last_error()[0] == '\0');
+
+    /* A reader that rejects the file is tried once, not once per record list. */
+    {
+        char png[1024];
+        int calls;
+        snprintf(png, sizeof(png), "%s/tiny.png", argv[1]);
+        CHECK(write_file(png, k_png, sizeof(k_png)));
+        n = records_with_failing_reader(png, &calls);
+        CHECK(n >= 4);
+        CHECK(calls == 1);
+        if (calls != 1) fprintf(stderr, "base info tried %d times for %ld record lists\n", calls, n);
+    }
 
     xx_datastructs_shutdown();
     CHECK(xx_format_get_datastructs_provider() == NULL);

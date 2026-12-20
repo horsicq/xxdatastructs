@@ -87,24 +87,24 @@ function sx_music38modern_comment(r, id) {
         if (r.name === "signature") {
             s = "shro physical file signature.";
         } else if (r.name === "version") {
-            s = "Little-endian version2. The native format detector currently recognizes this version; Mariopants version3 is outside this provider.";
+            s = "Little-endian version 2. The native format detector currently recognizes this version; Mariopants version 3 is outside this provider.";
         } else if (r.name === "compression") {
             s = "0=UNCOMPRESSED. The Mariopants loader rejects nonzero compression modes.";
         } else if (r.name === "preferred_instrument_set") {
-            s = "Fixed32-byte preferred SHI instrument-set name. Mariopants writes default.shi and its loader ignores this preference.";
+            s = "Fixed 32-byte preferred SHI instrument-set name. Mariopants writes default.shi and its loader ignores this preference.";
         } else {
-            s = "Fixed32-byte stored metadata buffer, preserved without modifying the original text bytes.";
+            s = "Fixed 32-byte stored metadata buffer, preserved without modifying the original text bytes.";
         }
     } else if (id === 0x60B10002) {
         if (r.name === "pitch") {
-            s = sxVarU64(r.value) === 255 ? "0xFF=EMPTY_NOTE." : "Original staff pitch range is1..13;0xFF is empty. Other stored values are preserved. Three consecutive note records form one song row.";
+            s = sxVarU64(r.value) === 255 ? "0xFF=EMPTY_NOTE." : "Original staff pitch range is 1..13;0xFF is empty. Other stored values are preserved. Three consecutive note records form one song row.";
         } else {
-            s = sxVarU64(r.value) === 223 ? "0xDF=EMPTY_INSTRUMENT." : "Original instrument-bank range is0..14;0xDF is empty. Other stored values are preserved without imposing a different sample bank.";
+            s = sxVarU64(r.value) === 223 ? "0xDF=EMPTY_INSTRUMENT." : "Original instrument-bank range is 0..14;0xDF is empty. Other stored values are preserved without imposing a different sample bank.";
         }
     } else if (id === 0x60B10003) {
-        s = "Original Mario Paint tempo selector is normally0..159; other stored values remain visible without an inferred BPM conversion.";
+        s = "Original Mario Paint tempo selector is normally 0..159; other stored values remain visible without an inferred BPM conversion.";
     } else if (r.name === "song_length") {
-        s = "Logical song length in rows (normally1..96). The physical v2 file always stores all96 rows.";
+        s = "Logical song length in rows (normally 1..96). The physical v2 file always stores all 96 rows.";
     } else if (r.name === "loop_enabled") {
         s = "0=NO_LOOP; nonzero=LOOP_ENABLED in the original loader.";
     } else {

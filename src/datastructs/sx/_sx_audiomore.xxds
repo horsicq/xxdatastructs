@@ -437,19 +437,19 @@ function sx_audiomore_comment(r, id) {
         return sxSetComment(r, "CRI AWB subkey; does not imply payload decryption.");
     }
     if (id === 1613496328 && r.name === "build_time") {
-        return sxSetComment(r, "Windows FILETIME:100 ns intervals since1601-01-01 UTC.");
+        return sxSetComment(r, "Windows FILETIME:100 ns intervals since 1601-01-01 UTC.");
     }
     if (id === 1613496331 && r.name === "last_modified") {
-        return sxSetComment(r, "Windows FILETIME:100 ns intervals since1601-01-01 UTC.");
+        return sxSetComment(r, "Windows FILETIME:100 ns intervals since 1601-01-01 UTC.");
     }
     if (id === 1613496329 && r.name === "play_offset") {
         return sxSetComment(r, "Byte offset from the wave-data segment, not from the file start.");
     }
     if (id === 1613496329 && r.name === "flags_and_duration") {
-        return sxSetComment(r, "Bits0..3:entry flags; bits4..31:decoded duration in samples.");
+        return sxSetComment(r, "Bits 0..3:entry flags; bits 4..31:decoded duration in samples.");
     }
     if (id === 1613496329 && r.name === "mini_wave_format") {
-        return sxSetComment(r, "Bits0..1:codec;2..4:channels;5..22:sample rate;23..30:block alignment;31:16-bit PCM flag.");
+        return sxSetComment(r, "Bits 0..1:codec;2..4:channels;5..22:sample rate;23..30:block alignment;31:16-bit PCM flag.");
     }
     if (id === 1613496328 && r.name === "compact_format") {
         return sxSetComment(r, "Packed mini-wave format used by compact banks; native supported banks are noncompact.");
@@ -464,25 +464,25 @@ function sx_audiomore_comment(r, id) {
         return sxSetComment(r, "IEEE754 relative linear volume multiplier.");
     }
     if (id === 1613496349 && r.name === "volume_fixed16_16") {
-        return sxSetComment(r, "Unsigned16.16 fixed-point volume;65536 means1.0.");
+        return sxSetComment(r, "Unsigned 16.16 fixed-point volume;65536 means 1.0.");
     }
     if (id === 1613496347 && r.name === "form_bytes") {
-        return sxSetComment(r, "Byte length after the first8 bytes.");
+        return sxSetComment(r, "Byte length after the first 8 bytes.");
     }
     if (id === 1613496348 && r.name === "payload_size") {
-        return sxSetComment(r, "Payload bytes; excludes8-byte header and optional odd-byte pad.");
+        return sxSetComment(r, "Payload bytes; excludes 8-byte header and optional odd-byte pad.");
     }
     if (id === 1613496351 && r.name === "eof_offset") {
-        return sxSetComment(r, "Byte displacement from file byte4; zero has the version-specific absent/default meaning.");
+        return sxSetComment(r, "Byte displacement from file byte 4; zero has the version-specific absent/default meaning.");
     }
     if (id === 1613496351 && r.name === "gd3_offset") {
-        return sxSetComment(r, "Byte displacement from file byte20; zero has the version-specific absent/default meaning.");
+        return sxSetComment(r, "Byte displacement from file byte 20; zero has the version-specific absent/default meaning.");
     }
     if (id === 1613496351 && r.name === "loop_offset") {
-        return sxSetComment(r, "Byte displacement from file byte28; zero has the version-specific absent/default meaning.");
+        return sxSetComment(r, "Byte displacement from file byte 28; zero has the version-specific absent/default meaning.");
     }
     if (id === 1613496351 && r.name === "data_offset") {
-        return sxSetComment(r, "Byte displacement from file byte52; zero has the version-specific absent/default meaning.");
+        return sxSetComment(r, "Byte displacement from file byte 52; zero has the version-specific absent/default meaning.");
     }
     if (id === 1613496351 && r.name === "sn76489_clock") {
         return sxSetComment(r, "Clock frequency in Hz; high bits may carry chip configuration flags.");
@@ -500,16 +500,16 @@ function sx_audiomore_comment(r, id) {
         return sxSetComment(r, "Clock frequency in Hz; high bits may carry chip configuration flags.");
     }
     if (id === 1613496351 && r.name === "version") {
-        return sxSetComment(r, "Packed hexadecimal VGM version (for example0x160 means1.60).");
+        return sxSetComment(r, "Packed hexadecimal VGM version (for example 0x160 means 1.60).");
     }
     if (id === 1613496351 && r.name === "total_samples") {
-        return sxSetComment(r, "Total duration in44100-Hz sample ticks.");
+        return sxSetComment(r, "Total duration in 44100-Hz sample ticks.");
     }
     if (id === 1613496351 && r.name === "loop_samples") {
-        return sxSetComment(r, "Loop duration in44100-Hz sample ticks.");
+        return sxSetComment(r, "Loop duration in 44100-Hz sample ticks.");
     }
     if (id === 1613496356 && r.name === "wait_samples") {
-        return sxSetComment(r, "Delay in44100-Hz sample ticks.");
+        return sxSetComment(r, "Delay in 44100-Hz sample ticks.");
     }
     if (id === 1613496358 && r.name === "pcm_bank_offset") {
         return sxSetComment(r, "Byte offset into the concatenated PCM data bank, not a file position.");
@@ -527,64 +527,64 @@ function sx_audiomore_comment(r, id) {
         return sxSetComment(r, "PCM step size in bytes.");
     }
     if (id === 1613496362 && r.name === "length_mode") {
-        return sxSetComment(r, "Low2 bits:length mode; bit4:reverse; bit7:loop.");
+        return sxSetComment(r, "Low 2 bits:length mode; bit4:reverse; bit7:loop.");
     }
     if (id === 1613496365 && r.name === "sample_rate_and_frame_size_code") {
-        return sxSetComment(r, "Bits6..7:sample-rate code; bits0..5:frame-size code, not a byte count.");
+        return sxSetComment(r, "Bits 6..7:sample-rate code; bits 0..5:frame-size code, not a byte count.");
     }
     if (id === 1613496365 && r.name === "bitstream_id_and_mode") {
-        return sxSetComment(r, "Bits3..7:bitstream ID; bits0..2:bitstream mode. Native supports classic AC-3 bsid8.");
+        return sxSetComment(r, "Bits 3..7:bitstream ID; bits 0..2:bitstream mode. Native supports classic AC-3 bsid8.");
     }
     if (id === 1613496367 && r.name === "sync_version_layer_protection") {
         return sxSetComment(r, "11-bit sync, MPEG version, layer and protection-absent bit. Native supports MPEG1 LayerIII unprotected frames.");
     }
     if (id === 1613496367 && r.name === "bitrate_rate_padding_private") {
-        return sxSetComment(r, "Bits4..7:bitrate index;2..3:sample-rate index;1:padding;0:private.");
+        return sxSetComment(r, "Bits 4..7:bitrate index;2..3:sample-rate index;1:padding;0:private.");
     }
     if (id === 1613496367 && r.name === "channel_mode_extension_flags") {
-        return sxSetComment(r, "Bits6..7:channel mode;4..5:mode extension;3:copyright;2:original;0..1:emphasis.");
+        return sxSetComment(r, "Bits 6..7:channel mode;4..5:mode extension;3:copyright;2:original;0..1:emphasis.");
     }
     if (id === 1613496368 && r.name === "synchsafe_size") {
-        return sxSetComment(r, "Four7-bit groups, most significant first; decoded tag length excludes10-byte prefix.");
+        return sxSetComment(r, "Four 7-bit groups, most significant first; decoded tag length excludes 10-byte prefix.");
     }
     if (id === 1613496370 && r.name === "synchsafe_size") {
-        return sxSetComment(r, "Four7-bit groups, most significant first; decoded frame payload byte length.");
+        return sxSetComment(r, "Four 7-bit groups, most significant first; decoded frame payload byte length.");
     }
     if (id === 1613496371 && r.name === "sync_id_layer_protection") {
-        return sxSetComment(r, "Bits4..15:sync0xFFF;3:MPEG ID;1..2:layer;0:protection absent.");
+        return sxSetComment(r, "Bits 4..15:sync 0xFFF;3:MPEG ID;1..2:layer;0:protection absent.");
     }
     if (id === 1613496371 && r.name === "profile_sampling_private_channel_high") {
-        return sxSetComment(r, "Bits6..7:profile;2..5:sampling frequency index;1:private;0:channel configuration high bit.");
+        return sxSetComment(r, "Bits 6..7:profile;2..5:sampling frequency index;1:private;0:channel configuration high bit.");
     }
     if (id === 1613496371 && r.name === "channel_low_original_home_copyright_length_high") {
-        return sxSetComment(r, "Bits6..7:channel configuration low bits;5:original;4:home;3..2:copyright bits;1..0:frame length high bits.");
+        return sxSetComment(r, "Bits 6..7:channel configuration low bits;5:original;4:home;3..2:copyright bits;1..0:frame length high bits.");
     }
     if (id === 1613496371 && r.name === "frame_length_middle") {
-        return sxSetComment(r, "Middle8 bits of the13-bit total ADTS frame byte length.");
+        return sxSetComment(r, "Middle 8 bits of the 13-bit total ADTS frame byte length.");
     }
     if (id === 1613496371 && r.name === "length_low_buffer_fullness_high") {
-        return sxSetComment(r, "Bits5..7:frame length low bits;0..4:buffer fullness high bits.");
+        return sxSetComment(r, "Bits 5..7:frame length low bits;0..4:buffer fullness high bits.");
     }
     if (id === 1613496371 && r.name === "fullness_low_raw_block_count") {
-        return sxSetComment(r, "Bits2..7:buffer fullness low bits;0..1:raw data block count minus one.");
+        return sxSetComment(r, "Bits 2..7:buffer fullness low bits;0..1:raw data block count minus one.");
     }
     if (id === 1613496373 && r.name === "audio_data_bytes_low") {
-        return sxSetComment(r, "Low32 bits of encoded audio byte count; native scope requires high word zero.");
+        return sxSetComment(r, "Low 32 bits of encoded audio byte count; native scope requires high word zero.");
     }
     if (id === 1613496373 && r.name === "audio_data_bytes_high") {
-        return sxSetComment(r, "High32 bits of encoded audio byte count.");
+        return sxSetComment(r, "High 32 bits of encoded audio byte count.");
     }
     if (id === 1613496373 && r.name === "md5") {
         return sxSetComment(r, "Stored MD5; schema does not recompute or validate decoded audio.");
     }
     if (id === 1613496376 && r.name === "tag_bytes") {
-        return sxSetComment(r, "Tag byte length including footer, excluding optional32-byte header.");
+        return sxSetComment(r, "Tag byte length including footer, excluding optional 32-byte header.");
     }
     if (id === 1613496377 && r.name === "flags") {
-        return sxSetComment(r, "Bit0:read-only; bits1..2:value type (UTF8,binary,external,reserved).");
+        return sxSetComment(r, "Bit0:read-only; bits 1..2:value type (UTF8,binary,external,reserved).");
     }
     if (id === 1613496379 && r.name === "frame_data_size") {
-        return sxSetComment(r, "Frame byte length after its first8 bytes.");
+        return sxSetComment(r, "Frame byte length after its first 8 bytes.");
     }
     if (id === 1613496379 && r.name === "time_seconds") {
         return sxSetComment(r, "IEEE754 seconds from start of stream, not a Unix timestamp.");
@@ -593,7 +593,7 @@ function sx_audiomore_comment(r, id) {
         return sxSetComment(r, "High byte:numeric class (0 floating,1 signed,2 unsigned); low byte:element width in bytes.");
     }
     if (id === 1613496383 && r.name === "file_size_from_magic") {
-        return sxSetComment(r, "Byte length from the SC68 signature at file byte56.");
+        return sxSetComment(r, "Byte length from the SC68 signature at file byte 56.");
     }
     if (id === 1613496387 && r.name === "value") {
         return sxSetComment(r, "32-bit value interpreted by the preceding SC68 chunk ID; timing/count/register units vary by tag.");
@@ -602,34 +602,34 @@ function sx_audiomore_comment(r, id) {
         return sxSetComment(r, "68000 memory load address, not a file offset.");
     }
     if (id === 1613496388 && r.name === "names_offset_low16") {
-        return sxSetComment(r, "Low16 bits of the actual name-table byte offset; large modules wrap modulo65536.");
+        return sxSetComment(r, "Low 16 bits of the actual name-table byte offset; large modules wrap modulo 65536.");
     }
     if (id === 1613496388 && r.name === "flags_and_position_count") {
-        return sxSetComment(r, "Low12 bits:position count; high bit:track0 omitted; other high bits encode replay-speed flags.");
+        return sxSetComment(r, "Low 12 bits:position count; high bit:track 0 omitted; other high bits encode replay-speed flags.");
     }
     if (id === 1613496391 && r.name === "filter_speed_and_wave_length") {
-        return sxSetComment(r, "Low3 bits:wave length code; high bits:filter speed.");
+        return sxSetComment(r, "Low 3 bits:wave length code; high bits:filter speed.");
     }
     if (id === 1613496392 && r.name === "effects_and_waveform") {
         return sxSetComment(r, "Packed playlist effects and waveform selector; source bit pattern preserved.");
     }
     if (id === 1613496392 && r.name === "note_and_fixed") {
-        return sxSetComment(r, "Low6 bits:note; high bits:fixed-note/effect flags.");
+        return sxSetComment(r, "Low 6 bits:note; high bits:fixed-note/effect flags.");
     }
     if (id === 1613496396 && r.name === "size_in_8byte_units") {
-        return sxSetComment(r, "Encoded sample length in8-byte units; multiply by8 for bytes.");
+        return sxSetComment(r, "Encoded sample length in 8-byte units; multiply by 8 for bytes.");
     }
     if (id === 1613496397 && r.name === "track_count_minus_one") {
         return sxSetComment(r, "Number of tracks minus one.");
     }
     if (id === 1613496399 && r.name === "duration_frames") {
-        return sxSetComment(r, "Duration in50-Hz replay frames.");
+        return sxSetComment(r, "Duration in 50-Hz replay frames.");
     }
     if (id === 1613496399 && r.name === "fade_frames") {
-        return sxSetComment(r, "Fade duration in50-Hz replay frames.");
+        return sxSetComment(r, "Fade duration in 50-Hz replay frames.");
     }
     if (id === 1613496411 && r.name === "packed_sample_metadata") {
-        return sxSetComment(r, "Bit0:more chunks;1..4:rate code;5..6:channel code;7..33:data offset in32-byte units;34..63:sample count.");
+        return sxSetComment(r, "Bit0:more chunks;1..4:rate code;5..6:channel code;7..33:data offset in 32-byte units;34..63:sample count.");
     }
     if (id === 1613496412 && r.name === "more_size_type") {
         return sxSetComment(r, "Bit0:more chunks;1..24:chunk payload bytes;25..31:chunk type.");
@@ -638,13 +638,13 @@ function sx_audiomore_comment(r, id) {
         return sxSetComment(r, "Byte offset relative to the name-table beginning.");
     }
     if (id === 1613496416 && r.name === "levels_and_subblocks") {
-        return sxSetComment(r, "Low4 bits:transform levels; high12 bits:subblocks.");
+        return sxSetComment(r, "Low 4 bits:transform levels; high 12 bits:subblocks.");
     }
     if (id === 1613496417 && r.name === "data_offset_minus_four") {
-        return sxSetComment(r, "Stored relative offset; add4 to obtain encoded-data byte offset.");
+        return sxSetComment(r, "Stored relative offset; add 4 to obtain encoded-data byte offset.");
     }
     if (id === 1613496420 && r.name === "header_512byte_blocks") {
-        return sxSetComment(r, "Header length in512-byte blocks, not bytes.");
+        return sxSetComment(r, "Header length in 512-byte blocks, not bytes.");
     }
     if (id === 1613496420 && r.name === "recording_start") {
         return sxSetComment(r, "Twelve ASCII digits:YYMMDDhhmmss; no time zone encoded.");
@@ -656,10 +656,10 @@ function sx_audiomore_comment(r, id) {
         return sxSetComment(r, "Six ASCII digits:HHMMSS duration.");
     }
     if (id === 1613496421 && r.name === "block_size") {
-        return sxSetComment(r, "Total block byte length including8-byte prefix.");
+        return sxSetComment(r, "Total block byte length including 8-byte prefix.");
     }
     if (id === 1613496423 && r.name === "chunk_size") {
-        return sxSetComment(r, "Total chunk bytes including8-byte prefix.");
+        return sxSetComment(r, "Total chunk bytes including 8-byte prefix.");
     }
     if (id === 1613496424 && r.name === "block_bytes") {
         return sxSetComment(r, "Encoded bytes per channel in each full block.");
@@ -671,10 +671,10 @@ function sx_audiomore_comment(r, id) {
         return sxSetComment(r, "Nintendo hardware playback timer value; not a timestamp.");
     }
     if (id === 1613496426 && r.name === "block_size") {
-        return sxSetComment(r, "Total block byte length including8-byte prefix.");
+        return sxSetComment(r, "Total block byte length including 8-byte prefix.");
     }
     if (id === 1613496428 && r.name === "chunk_size") {
-        return sxSetComment(r, "Total chunk bytes including8-byte prefix.");
+        return sxSetComment(r, "Total chunk bytes including 8-byte prefix.");
     }
     if (id === 1613496429 && r.name === "block_bytes") {
         return sxSetComment(r, "Encoded bytes per channel in each full block.");
@@ -686,10 +686,10 @@ function sx_audiomore_comment(r, id) {
         return sxSetComment(r, "Nintendo hardware playback timer value; not a timestamp.");
     }
     if (id === 1613496432 && r.name === "header_bytes_after_prefix") {
-        return sxSetComment(r, "Header bytes following the first8 bytes;8 means implicit22050Hz,12 includes sample-rate word.");
+        return sxSetComment(r, "Header bytes following the first 8 bytes;8 means implicit 22050Hz,12 includes sample-rate word.");
     }
     if (id === 1613496434 && r.name === "track_relative_offset") {
-        return sxSetComment(r, "Byte displacement relative to MDH signature at file byte0x38.");
+        return sxSetComment(r, "Byte displacement relative to MDH signature at file byte 0x38.");
     }
     if (id === 1613496323 && r.name === "entry_offset") {
         return sxSetComment(r, "Byte offset relative to this file or bank beginning.");

@@ -628,7 +628,7 @@ function sx_systemextra_comment(r, id) {
         } else if (r.name === "bitcell_width") {
             s = "Zero encodes 16-bit flux timing samples.";
         } else if (r.name === "heads") {
-            s = "0=both heads,1=head0 only,2=head1 only.";
+            s = "0=both heads,1=head 0 only,2=head 1 only.";
         } else if (r.name === "resolution_multiplier") {
             s = "Capture resolution in 25 ns units, multiplied by this value plus one.";
         }
@@ -724,7 +724,7 @@ function sx_systemextra_comment(r, id) {
         break;
     case 0x602F0038:
         if (r.name === "flags") {
-            s = "Bit 0: stop in48K mode only.";
+            s = "Bit 0: stop in 48K mode only.";
         }
         break;
     case 0x602F003B:
@@ -877,7 +877,7 @@ function sx_systemextra_comment(r, id) {
         } else if (r.name === "track0_side1_alternate") {
             s = "Zero selects the corresponding alternate encoding;0xff uses the global encoding.";
         } else if (r.name === "unused_header_bytes") {
-            s = "Unused bytes, conventionally0xff.";
+            s = "Unused bytes, conventionally 0xff.";
         }
         break;
     case 0x602F005F:

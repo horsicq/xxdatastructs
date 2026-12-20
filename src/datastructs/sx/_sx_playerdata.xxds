@@ -352,13 +352,13 @@ function sx_playerdata_comment(r, id) {
         return true;
     }
     if (id === sxplayerdata_rho_subsong.id && r.name === "channel_0_sequence_offset") {
-        return sxSetComment(r, "Byte displacement relative to the anchored SongPtr table start. The first stored displacement divided by12 determines the three-channel subsong table size; no derived count is stored here.");
+        return sxSetComment(r, "Byte displacement relative to the anchored SongPtr table start. The first stored displacement divided by 12 determines the three-channel subsong table size; no derived count is stored here.");
     }
     if (id === sxplayerdata_rho_subsong.id && r.name === "channel_1_sequence_offset") {
-        return sxSetComment(r, "Byte displacement relative to the anchored SongPtr table start. The first stored displacement divided by12 determines the three-channel subsong table size; no derived count is stored here.");
+        return sxSetComment(r, "Byte displacement relative to the anchored SongPtr table start. The first stored displacement divided by 12 determines the three-channel subsong table size; no derived count is stored here.");
     }
     if (id === sxplayerdata_rho_subsong.id && r.name === "channel_2_sequence_offset") {
-        return sxSetComment(r, "Byte displacement relative to the anchored SongPtr table start. The first stored displacement divided by12 determines the three-channel subsong table size; no derived count is stored here.");
+        return sxSetComment(r, "Byte displacement relative to the anchored SongPtr table start. The first stored displacement divided by 12 determines the three-channel subsong table size; no derived count is stored here.");
     }
     if (id === sxplayerdata_rho_sequence_pointer.id && r.name === "track_offset") {
         return sxSetComment(r, "Byte displacement relative to the anchored SongPtr table start; referenced track bytecode remains raw.");
@@ -367,76 +367,76 @@ function sx_playerdata_comment(r, id) {
         return sxSetComment(r, "Zero longword terminates this channel sequence-pointer list.");
     }
     if (id === sxplayerdata_jason_page_header.id && r.name === "format_word") {
-        return sxSetComment(r, "On-disk0002 identity word. The original player modifies a high bit after relocating sample data; that runtime value is not substituted here.");
+        return sxSetComment(r, "On-disk 0002 identity word. The original player modifies a high bit after relocating sample data; that runtime value is not substituted here.");
     }
     if (id === sxplayerdata_jason_page_header.id && r.name === "sample_lengths_offset") {
-        return sxSetComment(r, "Signed16-bit byte displacement from the module start, as used by original ADDA.W instructions. Sound/song/track program bodies and external samples remain raw.");
+        return sxSetComment(r, "Signed 16-bit byte displacement from the module start, as used by original ADDA.W instructions. Sound/song/track program bodies and external samples remain raw.");
     }
     if (id === sxplayerdata_jason_page_header.id && r.name === "sound_index_offset") {
-        return sxSetComment(r, "Signed16-bit byte displacement from the module start, as used by original ADDA.W instructions. Sound/song/track program bodies and external samples remain raw.");
+        return sxSetComment(r, "Signed 16-bit byte displacement from the module start, as used by original ADDA.W instructions. Sound/song/track program bodies and external samples remain raw.");
     }
     if (id === sxplayerdata_jason_page_header.id && r.name === "sound_data_offset") {
-        return sxSetComment(r, "Signed16-bit byte displacement from the module start, as used by original ADDA.W instructions. Sound/song/track program bodies and external samples remain raw.");
+        return sxSetComment(r, "Signed 16-bit byte displacement from the module start, as used by original ADDA.W instructions. Sound/song/track program bodies and external samples remain raw.");
     }
     if (id === sxplayerdata_jason_page_header.id && r.name === "song_timing_offset") {
-        return sxSetComment(r, "Signed16-bit byte displacement from the module start, as used by original ADDA.W instructions. Sound/song/track program bodies and external samples remain raw.");
+        return sxSetComment(r, "Signed 16-bit byte displacement from the module start, as used by original ADDA.W instructions. Sound/song/track program bodies and external samples remain raw.");
     }
     if (id === sxplayerdata_jason_page_header.id && r.name === "sound_priority_offset") {
-        return sxSetComment(r, "Signed16-bit byte displacement from the module start, as used by original ADDA.W instructions. Sound/song/track program bodies and external samples remain raw.");
+        return sxSetComment(r, "Signed 16-bit byte displacement from the module start, as used by original ADDA.W instructions. Sound/song/track program bodies and external samples remain raw.");
     }
     if (id === sxplayerdata_jason_page_header.id && r.name === "song_index_0_offset") {
-        return sxSetComment(r, "Signed16-bit byte displacement from the module start, as used by original ADDA.W instructions. Sound/song/track program bodies and external samples remain raw.");
+        return sxSetComment(r, "Signed 16-bit byte displacement from the module start, as used by original ADDA.W instructions. Sound/song/track program bodies and external samples remain raw.");
     }
     if (id === sxplayerdata_jason_page_header.id && r.name === "song_index_1_offset") {
-        return sxSetComment(r, "Signed16-bit byte displacement from the module start, as used by original ADDA.W instructions. Sound/song/track program bodies and external samples remain raw.");
+        return sxSetComment(r, "Signed 16-bit byte displacement from the module start, as used by original ADDA.W instructions. Sound/song/track program bodies and external samples remain raw.");
     }
     if (id === sxplayerdata_jason_page_header.id && r.name === "song_index_2_offset") {
-        return sxSetComment(r, "Signed16-bit byte displacement from the module start, as used by original ADDA.W instructions. Sound/song/track program bodies and external samples remain raw.");
+        return sxSetComment(r, "Signed 16-bit byte displacement from the module start, as used by original ADDA.W instructions. Sound/song/track program bodies and external samples remain raw.");
     }
     if (id === sxplayerdata_jason_page_header.id && r.name === "song_index_3_offset") {
-        return sxSetComment(r, "Signed16-bit byte displacement from the module start, as used by original ADDA.W instructions. Sound/song/track program bodies and external samples remain raw.");
+        return sxSetComment(r, "Signed 16-bit byte displacement from the module start, as used by original ADDA.W instructions. Sound/song/track program bodies and external samples remain raw.");
     }
     if (id === sxplayerdata_jason_page_header.id && r.name === "song_index_4_offset") {
-        return sxSetComment(r, "Signed16-bit byte displacement from the module start, as used by original ADDA.W instructions. Sound/song/track program bodies and external samples remain raw.");
+        return sxSetComment(r, "Signed 16-bit byte displacement from the module start, as used by original ADDA.W instructions. Sound/song/track program bodies and external samples remain raw.");
     }
     if (id === sxplayerdata_jason_page_header.id && r.name === "song_index_5_offset") {
-        return sxSetComment(r, "Signed16-bit byte displacement from the module start, as used by original ADDA.W instructions. Sound/song/track program bodies and external samples remain raw.");
+        return sxSetComment(r, "Signed 16-bit byte displacement from the module start, as used by original ADDA.W instructions. Sound/song/track program bodies and external samples remain raw.");
     }
     if (id === sxplayerdata_jason_page_header.id && r.name === "song_index_6_offset") {
-        return sxSetComment(r, "Signed16-bit byte displacement from the module start, as used by original ADDA.W instructions. Sound/song/track program bodies and external samples remain raw.");
+        return sxSetComment(r, "Signed 16-bit byte displacement from the module start, as used by original ADDA.W instructions. Sound/song/track program bodies and external samples remain raw.");
     }
     if (id === sxplayerdata_jason_page_header.id && r.name === "song_index_7_offset") {
-        return sxSetComment(r, "Signed16-bit byte displacement from the module start, as used by original ADDA.W instructions. Sound/song/track program bodies and external samples remain raw.");
+        return sxSetComment(r, "Signed 16-bit byte displacement from the module start, as used by original ADDA.W instructions. Sound/song/track program bodies and external samples remain raw.");
     }
     if (id === sxplayerdata_jason_page_header.id && r.name === "song_data_0_offset") {
-        return sxSetComment(r, "Signed16-bit byte displacement from the module start, as used by original ADDA.W instructions. Sound/song/track program bodies and external samples remain raw.");
+        return sxSetComment(r, "Signed 16-bit byte displacement from the module start, as used by original ADDA.W instructions. Sound/song/track program bodies and external samples remain raw.");
     }
     if (id === sxplayerdata_jason_page_header.id && r.name === "song_data_1_offset") {
-        return sxSetComment(r, "Signed16-bit byte displacement from the module start, as used by original ADDA.W instructions. Sound/song/track program bodies and external samples remain raw.");
+        return sxSetComment(r, "Signed 16-bit byte displacement from the module start, as used by original ADDA.W instructions. Sound/song/track program bodies and external samples remain raw.");
     }
     if (id === sxplayerdata_jason_page_header.id && r.name === "song_data_2_offset") {
-        return sxSetComment(r, "Signed16-bit byte displacement from the module start, as used by original ADDA.W instructions. Sound/song/track program bodies and external samples remain raw.");
+        return sxSetComment(r, "Signed 16-bit byte displacement from the module start, as used by original ADDA.W instructions. Sound/song/track program bodies and external samples remain raw.");
     }
     if (id === sxplayerdata_jason_page_header.id && r.name === "song_data_3_offset") {
-        return sxSetComment(r, "Signed16-bit byte displacement from the module start, as used by original ADDA.W instructions. Sound/song/track program bodies and external samples remain raw.");
+        return sxSetComment(r, "Signed 16-bit byte displacement from the module start, as used by original ADDA.W instructions. Sound/song/track program bodies and external samples remain raw.");
     }
     if (id === sxplayerdata_jason_page_header.id && r.name === "song_data_4_offset") {
-        return sxSetComment(r, "Signed16-bit byte displacement from the module start, as used by original ADDA.W instructions. Sound/song/track program bodies and external samples remain raw.");
+        return sxSetComment(r, "Signed 16-bit byte displacement from the module start, as used by original ADDA.W instructions. Sound/song/track program bodies and external samples remain raw.");
     }
     if (id === sxplayerdata_jason_page_header.id && r.name === "song_data_5_offset") {
-        return sxSetComment(r, "Signed16-bit byte displacement from the module start, as used by original ADDA.W instructions. Sound/song/track program bodies and external samples remain raw.");
+        return sxSetComment(r, "Signed 16-bit byte displacement from the module start, as used by original ADDA.W instructions. Sound/song/track program bodies and external samples remain raw.");
     }
     if (id === sxplayerdata_jason_page_header.id && r.name === "song_data_6_offset") {
-        return sxSetComment(r, "Signed16-bit byte displacement from the module start, as used by original ADDA.W instructions. Sound/song/track program bodies and external samples remain raw.");
+        return sxSetComment(r, "Signed 16-bit byte displacement from the module start, as used by original ADDA.W instructions. Sound/song/track program bodies and external samples remain raw.");
     }
     if (id === sxplayerdata_jason_page_header.id && r.name === "song_data_7_offset") {
-        return sxSetComment(r, "Signed16-bit byte displacement from the module start, as used by original ADDA.W instructions. Sound/song/track program bodies and external samples remain raw.");
+        return sxSetComment(r, "Signed 16-bit byte displacement from the module start, as used by original ADDA.W instructions. Sound/song/track program bodies and external samples remain raw.");
     }
     if (id === sxplayerdata_jason_page_header.id && r.name === "track_index_offset") {
-        return sxSetComment(r, "Signed16-bit byte displacement from the module start, as used by original ADDA.W instructions. Sound/song/track program bodies and external samples remain raw.");
+        return sxSetComment(r, "Signed 16-bit byte displacement from the module start, as used by original ADDA.W instructions. Sound/song/track program bodies and external samples remain raw.");
     }
     if (id === sxplayerdata_jason_page_header.id && r.name === "track_data_offset") {
-        return sxSetComment(r, "Signed16-bit byte displacement from the module start, as used by original ADDA.W instructions. Sound/song/track program bodies and external samples remain raw.");
+        return sxSetComment(r, "Signed 16-bit byte displacement from the module start, as used by original ADDA.W instructions. Sound/song/track program bodies and external samples remain raw.");
     }
     if (id === sxplayerdata_jason_page_header.id && r.name === "music_end_offset") {
         return sxSetComment(r, "Byte offset immediately after the stored music region, relative to the module start. The final four-byte trailer is not interpreted as a sample length.");
@@ -445,10 +445,10 @@ function sx_playerdata_comment(r, id) {
         return sxSetComment(r, "Stored external sample byte length. The exporter rounds odd lengths for audio loading; the stored number is shown unchanged.");
     }
     if (id === sxplayerdata_jason_old_sample_offset.id && r.name === "sample_offset") {
-        return sxSetComment(r, "Byte offset into the separate sample buffer. Adjacent offsets determine lengths; the final sample has an implicit128-byte length, not a stored length field.");
+        return sxSetComment(r, "Byte offset into the separate sample buffer. Adjacent offsets determine lengths; the final sample has an implicit 128-byte length, not a stored length field.");
     }
     if (id === sxplayerdata_jason_old_music_end.id && r.name === "final_word_offset") {
-        return sxSetComment(r, "Module-relative byte offset of the final two-byte music word; original loader adds2 to obtain the music byte length.");
+        return sxSetComment(r, "Module-relative byte offset of the final two-byte music word; original loader adds 2 to obtain the music byte length.");
     }
     if (id === sxplayerdata_soede_sample_directory.id && r.name === "table_byte_length") {
         return sxSetComment(r, "Stored byte extent of the new-format ten-byte sample records. Original pointer arithmetic sign-extends this word; only positive complete extents are followed.");
@@ -472,7 +472,7 @@ function sx_playerdata_comment(r, id) {
         return sxSetComment(r, "Signed byte displacement relative to the separately anchored sample-data base. The corresponding length-word plane controls whether an entry is used.");
     }
     if (id === sxplayerdata_soede_old_sample_length.id && r.name === "length_words") {
-        return sxSetComment(r, "Stored length in two-byte words. Original old-format scanner treats values0 and1 as unused; no byte conversion is applied.");
+        return sxSetComment(r, "Stored length in two-byte words. Original old-format scanner treats values 0 and 1 as unused; no byte conversion is applied.");
     }
     if (r.property & 0x00000004) {
         return sxSetComment(r, "Stored byte offset relative to the module start, unless the enclosing structure specifies another origin.");

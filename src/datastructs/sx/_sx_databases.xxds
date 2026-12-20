@@ -265,7 +265,7 @@ function sx_databases_comment(r, id) {
         comment = "Byte offset relative to this LMDB page";
     }
     if (r.name === "child_page_low" || r.name === "child_page_high") {
-        comment = "Child page = low32 | (high16 << 32); page index, not byte offset";
+        comment = "Child page = low 32 | (high 16 << 32); page index, not byte offset";
     }
     if (r.name === "restart_offset") {
         comment = "Byte offset relative to the uncompressed LevelDB block";

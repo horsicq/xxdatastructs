@@ -19,7 +19,7 @@ function sx_archivepackages_comment(r, id) {
     switch (id) {
     case 0x60720001:
         if (r.name === "method_flags") {
-            text = "1=LZMA; 0x40=x86 filter1; 0x80=x86 filter2, mutually exclusive";
+            text = "1=LZMA; 0x40=x86 filter 1; 0x80=x86 filter 2, mutually exclusive";
         }
         break;
     case 0x60720002:
@@ -55,7 +55,7 @@ function sx_archivepackages_comment(r, id) {
         break;
     case 0x6072000A:
         if (r.name === "code_bits") {
-            text = "Canonical Huffman symbol code length in bits; 321 symbols including end marker256";
+            text = "Canonical Huffman symbol code length in bits; 321 symbols including end marker 256";
         }
         break;
     case 0x6072000B:
@@ -65,12 +65,12 @@ function sx_archivepackages_comment(r, id) {
         break;
     case 0x6072000E:
         if (r.name === "method") {
-            text = "3 or5 PICTools opcode stream; synthesized MZ prologue is not stored metadata";
+            text = "3 or 5 PICTools opcode stream; synthesized MZ prologue is not stored metadata";
         }
         break;
     case 0x6072000F:
         if (r.name === "method") {
-            text = "High bit indicates RISC OS extension; masked0 ends archive";
+            text = "High bit indicates RISC OS extension; masked 0 ends archive";
         }
         break;
     case 0x60720011:
@@ -83,7 +83,7 @@ function sx_archivepackages_comment(r, id) {
         break;
     case 0x60720012:
         if (r.name === "method") {
-            text = "Masked method0 terminates the containing member chain";
+            text = "Masked method 0 terminates the containing member chain";
         }
         break;
     case 0x60720014:
@@ -125,7 +125,7 @@ function sx_archivepackages_comment(r, id) {
             text = "Unidentified low stamp word";
         }
         if (r.name === "packed_crc32") {
-            text = "Reflected CRC32 seed0/no final complement; zero disables verification";
+            text = "Reflected CRC32 seed 0/no final complement; zero disables verification";
         }
         break;
     case 0x6072001E:
@@ -140,7 +140,7 @@ function sx_archivepackages_comment(r, id) {
         break;
     case 0x60720025:
         if (r.name === "tag") {
-            text = "First setup tags124,125,126";
+            text = "First setup tags 124,125,126";
         }
         break;
     case 0x60720026:
@@ -150,12 +150,12 @@ function sx_archivepackages_comment(r, id) {
         break;
     case 0x60720028:
         if (r.name === "version") {
-            text = "Native-supported version6";
+            text = "Native-supported version 6";
         }
         break;
     case 0x6072002A:
         if (r.name === "flags") {
-            text = "Native accepts0 or1";
+            text = "Native accepts 0 or 1";
         }
         break;
     case 0x6072002D:
@@ -242,7 +242,7 @@ function sx_archivepackages_comment(r, id) {
             text = "0=raw literals,1=coded literals";
         }
         if (r.name === "dictionary_bits") {
-            text = "Dictionary selector4..6";
+            text = "Dictionary selector 4..6";
         }
         break;
     case 0x6072003B:
@@ -253,7 +253,7 @@ function sx_archivepackages_comment(r, id) {
             text = "Filler block zero inherits first block size";
         }
         if (r.name === "bucket_size") {
-            text = "Bucket size in512-byte blocks";
+            text = "Bucket size in 512-byte blocks";
         }
         if (r.name === "file_size") {
             text = "BBH file size word; native does not consume units";
@@ -279,12 +279,12 @@ function sx_archivepackages_comment(r, id) {
         break;
     case 0x60720041:
         if (r.name === "vms_time") {
-            text = "VMS100-nanosecond ticks since1858-11-17; not Unix seconds";
+            text = "VMS100-nanosecond ticks since 1858-11-17; not Unix seconds";
         }
         break;
     case 0x60720042:
         if (r.name === "high_block") {
-            text = "Allocated512-byte block count, PDP word order";
+            text = "Allocated 512-byte block count, PDP word order";
         }
         if (r.name === "eof_block") {
             text = "One-based EOF block; byte size=(eof_block-1)*512+first_free_byte";
@@ -293,10 +293,10 @@ function sx_archivepackages_comment(r, id) {
             text = "Offset within the EOF block";
         }
         if (r.name === "bucket_size") {
-            text = "In512-byte blocks";
+            text = "In 512-byte blocks";
         }
         if (r.name === "default_extend") {
-            text = "Allocation extension in512-byte blocks";
+            text = "Allocation extension in 512-byte blocks";
         }
         break;
     case 0x60720045:
@@ -304,7 +304,7 @@ function sx_archivepackages_comment(r, id) {
             text = "Relative to this context block";
         }
         if (r.name === "map_offset") {
-            text = "Relative to this context block; zero means implicit context0";
+            text = "Relative to this context block; zero means implicit context 0";
         }
         break;
     case 0x60720046:
@@ -314,7 +314,7 @@ function sx_archivepackages_comment(r, id) {
         break;
     case 0x60720047:
         if (r.name === "symbol_or_child") {
-            text = "Leaf bitmap selects symbol vs child/2; child0 ends record";
+            text = "Leaf bitmap selects symbol vs child/2; child 0 ends record";
         }
         break;
     case 0x60720048:
@@ -334,7 +334,7 @@ function sx_archivepackages_comment(r, id) {
         break;
     case 0x6072004C:
         if (r.name === "length_form") {
-            text = "0x80: constructed value terminated by tag0";
+            text = "0x80: constructed value terminated by tag 0";
         }
         break;
     case 0x6072004D:
@@ -349,10 +349,10 @@ function sx_archivepackages_comment(r, id) {
         break;
     case 0x6072004F:
         if (r.name === "allocated_blocks") {
-            text = "Signed512-byte block count; effective size=max(0,(blocks-1)*512+last_block_bytes)";
+            text = "Signed 512-byte block count; effective size=max(0,(blocks-1)*512+last_block_bytes)";
         }
         if (r.name === "last_block_bytes") {
-            text = "Bytes used in last512-byte block";
+            text = "Bytes used in last 512-byte block";
         }
         break;
     default:

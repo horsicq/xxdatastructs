@@ -282,12 +282,12 @@ function sx_music39_amiga_comment(r, id) {
     var s = null;
     if (id === 0x60B20001) {
         if (r.name === "sequence_offset") {
-            s = "Module-relative byte offset of the selected song's initial sequence, loaded by InitSound before scanning for its0xFF terminator.";
+            s = "Module-relative byte offset of the selected song's initial sequence, loaded by InitSound before scanning for its 0xFF terminator.";
         } else {
             s = "Six physical bytes remaining in the source's8-byte subsong record; no musical meaning is inferred.";
         }
     } else if (id === 0x60B20002) {
-        s = "Physical32-bit per-channel value in the old replay's16-byte song record. InitSound tests each value for zero; no unproved address relocation is applied.";
+        s = "Physical 32-bit per-channel value in the old replay's16-byte song record. InitSound tests each value for zero; no unproved address relocation is applied.";
     } else if (id === 0x60B20003) {
         if (r.name === "sample_offset") {
             s = "Signed byte offset relative to the PCM sample-data base located by the original old replay. Negative values are skipped by SampleInit; this is not a module-relative byte offset.";

@@ -160,7 +160,7 @@ function sx_textimages_comment(r, id) {
     case 0x60410056:
         return sxSetComment(r, "Original physical ASCII hexadecimal bitmap byte; bit order is defined by the parent format.");
     case 0x60410061:
-        return sxSetComment(r, "run_code minus128 is the repeated sample count.");
+        return sxSetComment(r, "run_code minus 128 is the repeated sample count.");
     case 0x60410062:
         return sxSetComment(r, "The following sample_count bytes are literal channel values.");
     case 0x60410051:

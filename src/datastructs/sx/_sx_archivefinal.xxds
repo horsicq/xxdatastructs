@@ -23,7 +23,7 @@ function sx_archivefinal_comment(r, id) {
     switch (id) {
     case 0x603C0001:
         if (r.name === "byte_length") {
-            text = "NAR string byte length; following bytes are padded to an8-byte boundary.";
+            text = "NAR string byte length; following bytes are padded to an 8-byte boundary.";
         }
         break;
     case 0x603C0003:
@@ -38,10 +38,10 @@ function sx_archivefinal_comment(r, id) {
         break;
     case 0x603C0007:
         if (r.name === "unix_timestamp") {
-            text = "Seconds since1970-01-01.";
+            text = "Seconds since 1970-01-01.";
         }
         if (r.name === "flags") {
-            text = "Low9bits permissions;0x1000 DEFLATE;0x2000 BZIP2.";
+            text = "Low 9 bits permissions;0x1000 DEFLATE;0x2000 BZIP2.";
         }
         break;
     case 0x603C0008:
@@ -54,10 +54,10 @@ function sx_archivefinal_comment(r, id) {
             text = "One-based segment number.";
         }
         if (r.name === "creation_time") {
-            text = "Seconds since1904-01-01.";
+            text = "Seconds since 1904-01-01.";
         }
         if (r.name === "modification_time") {
-            text = "Seconds since1904-01-01.";
+            text = "Seconds since 1904-01-01.";
         }
         if (r.name === "resource_fork_size") {
             text = "Whole original resource fork, not this segment.";
@@ -71,15 +71,15 @@ function sx_archivefinal_comment(r, id) {
         break;
     case 0x603C000A:
         if (r.name === "checksum") {
-            text = "Sum of decoded bytes modulo65536.";
+            text = "Sum of decoded bytes modulo 65536.";
         }
         break;
     case 0x603C000C:
         if (r.name === "checksum") {
-            text = "Sum of decoded bytes modulo65536.";
+            text = "Sum of decoded bytes modulo 65536.";
         }
         if (r.name === "dos_date") {
-            text = "Packed DOS date: year since1980/month/day.";
+            text = "Packed DOS date: year since 1980/month/day.";
         }
         if (r.name === "dos_time") {
             text = "Packed DOS time: hour/minute/2-second count.";
@@ -111,7 +111,7 @@ function sx_archivefinal_comment(r, id) {
         break;
     case 0x603C0015:
         if (r.name === "method") {
-            text = "RNC method1 or2.";
+            text = "RNC method 1 or 2.";
         }
         break;
     case 0x603C0016:
@@ -127,7 +127,7 @@ function sx_archivefinal_comment(r, id) {
         break;
     case 0x603C0017:
         if (r.name === "fixed_word") {
-            text = "Native requires0x30; further semantics are not established.";
+            text = "Native requires 0x30; further semantics are not established.";
         }
         if (r.name === "slot_count_plus_one") {
             text = "Directory row count is this value minus one.";
@@ -135,7 +135,7 @@ function sx_archivefinal_comment(r, id) {
         break;
     case 0x603C0019:
         if (r.name === "header_checksum") {
-            text = "Sum of signed header/name bytes starting at offset4.";
+            text = "Sum of signed header/name bytes starting at offset 4.";
         }
         if (r.name === "dos_date") {
             text = "Packed DOS date.";
@@ -160,12 +160,12 @@ function sx_archivefinal_comment(r, id) {
         break;
     case 0x603C001E:
         if (r.name === "form_size") {
-            text = "Complete file size minus8.";
+            text = "Complete file size minus 8.";
         }
         break;
     case 0x603C001F:
         if (r.name === "header_payload_size") {
-            text = "Name length plus20; excludes8-byte chunk prefix.";
+            text = "Name length plus 20; excludes 8-byte chunk prefix.";
         }
         if (r.name === "method") {
             text = "0 stored;1..7 Shrink arithmetic/LZ.";
@@ -173,7 +173,7 @@ function sx_archivefinal_comment(r, id) {
         break;
     case 0x603C0022:
         if (r.name === "id_and_flags") {
-            text = "0x8000 stored;low15bits member ID.";
+            text = "0x8000 stored;low 15 bits member ID.";
         }
         break;
     case 0x603C0026:

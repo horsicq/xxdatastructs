@@ -555,19 +555,19 @@ function sx_chipmusic_comment(r, id) {
         return sxSetComment(r, "Song table count minus one.");
     }
     if (id === sxchip_chip_stf_noise.id && r.name === "noise_masks") {
-        return sxSetComment(r, "Low5 bits are noise period; bits7/6 disable noise/tone; stored bit5 is retained.");
+        return sxSetComment(r, "Low 5 bits are noise period; bits 7/6 disable noise/tone; stored bit5 is retained.");
     }
     if (id === sxchip_chip_stf_tone.id && r.name === "tone_deviation_bits") {
-        return sxSetComment(r, "Low12 bits are magnitude; bit12 encodes the sign. This is not two-complement signed16.");
+        return sxSetComment(r, "Low 12 bits are magnitude; bit12 encodes the sign. This is not two-complement signed 16.");
     }
     if (id === sxchip_chip_stf_sample_loop.id && r.name === "loop_start") {
         return sxSetComment(r, "One-based sample-loop start; zero disables the loop.");
     }
     if (id === sxchip_chip_stf_positions_end.id && r.name === "last_position_index") {
-        return sxSetComment(r, "Number of active entries minus one within the fixed256-entry position table.");
+        return sxSetComment(r, "Number of active entries minus one within the fixed 256-entry position table.");
     }
     if (id === sxchip_chip_stf_ornament.id && r.name === "last_line_index") {
-        return sxSetComment(r, "Inclusive last active line within the30-byte signed-step plane.");
+        return sxSetComment(r, "Inclusive last active line within the 30-byte signed-step plane.");
     }
     if (id === sxchip_chip_stf_event.id && r.name === "instrument_command") {
         return sxSetComment(r, "High nibble selects the instrument; low nibble holds the effect command. Stored values are not converted.");
@@ -588,61 +588,61 @@ function sx_chipmusic_comment(r, id) {
         return sxSetComment(r, "Stored target-memory reference. File offset is reference-(samples_reference-10); pointer tables are one-based.");
     }
     if (id === sxchip_chip_sqt_position.id && r.name === "channel_a_pattern_flags") {
-        return sxSetComment(r, "Low7 bits are a one-based pattern index; bit7 enables effects; zero pattern ends the position list.");
+        return sxSetComment(r, "Low 7 bits are a one-based pattern index; bit7 enables effects; zero pattern ends the position list.");
     }
     if (id === sxchip_chip_sqt_position.id && r.name === "channel_a_transposition_level") {
         return sxSetComment(r, "Low nibble is attenuation; high nibble encodes signed transposition (0..8, then -1..-7).");
     }
     if (id === sxchip_chip_sqt_position.id && r.name === "channel_b_pattern_flags") {
-        return sxSetComment(r, "Low7 bits are a one-based pattern index; bit7 enables effects; zero pattern ends the position list.");
+        return sxSetComment(r, "Low 7 bits are a one-based pattern index; bit7 enables effects; zero pattern ends the position list.");
     }
     if (id === sxchip_chip_sqt_position.id && r.name === "channel_b_transposition_level") {
         return sxSetComment(r, "Low nibble is attenuation; high nibble encodes signed transposition (0..8, then -1..-7).");
     }
     if (id === sxchip_chip_sqt_position.id && r.name === "channel_c_pattern_flags") {
-        return sxSetComment(r, "Low7 bits are a one-based pattern index; bit7 enables effects; zero pattern ends the position list.");
+        return sxSetComment(r, "Low 7 bits are a one-based pattern index; bit7 enables effects; zero pattern ends the position list.");
     }
     if (id === sxchip_chip_sqt_position.id && r.name === "channel_c_transposition_level") {
         return sxSetComment(r, "Low nibble is attenuation; high nibble encodes signed transposition (0..8, then -1..-7).");
     }
     if (id === sxchip_chip_sqt_sample_line.id && r.name === "noise_masks_delta_high") {
-        return sxSetComment(r, "Bit7 is noise bit0; bits6/5 enable tone/noise; bit4 selects positive deviation; low4 bits are deviation magnitude bits8..11.");
+        return sxSetComment(r, "Bit7 is noise bit0; bits 6/5 enable tone/noise; bit4 selects positive deviation; low 4 bits are deviation magnitude bits 8..11.");
     }
     if (id === sxchip_chip_ned20_dpcm_instrument.id && r.name === "register_map") {
-        return sxSetComment(r, "Stored17-byte packed DPCM register/note mapping; not PCM data.");
+        return sxSetComment(r, "Stored 17-byte packed DPCM register/note mapping; not PCM data.");
     }
     if (id === sxchip_chip_ned20_pattern.id && r.name === "pattern_offset_flags") {
-        return sxSetComment(r, "Low15 bits are a byte offset: version0x20 uses InfoHeader.header_size as origin; version0x21 uses the sequence-data header after the NTSC sample chunk. Bit15 is masked by the retained loader; zero denotes an absent pattern.");
+        return sxSetComment(r, "Low 15 bits are a byte offset: version 0x20 uses InfoHeader.header_size as origin; version 0x21 uses the sequence-data header after the NTSC sample chunk. Bit15 is masked by the retained loader; zero denotes an absent pattern.");
     }
     if (id === sxchip_chip_ned_sample.id && r.name === "sample_offset") {
         return sxSetComment(r, "Byte offset in the following NTSC sample-data block;0xFFFFFFFF denotes no sample.");
     }
     if (id === sxchip_chip_ned_sample.id && r.name === "encoded_length") {
-        return sxSetComment(r, "NES DPCM length-register encoding; decoded byte length is16*value+1.");
+        return sxSetComment(r, "NES DPCM length-register encoding; decoded byte length is 16*value+1.");
     }
     if (id === sxchip_chip_ned_sample.id && r.name === "encoded_loop_start") {
         return sxSetComment(r, "Stored loop-start unit consumed by the DPCM player; retained without an unsupported byte-coordinate conversion.");
     }
     if (id === sxchip_chip_amsdos_header.id && r.name === "checksum") {
-        return sxSetComment(r, "16-bit unsigned sum of physical bytes0..66. Native music recognition may retain files with a bad checksum.");
+        return sxSetComment(r, "16-bit unsigned sum of physical bytes 0..66. Native music recognition may retain files with a bad checksum.");
     }
     if (id === sxchip_chip_amsdos_header.id && r.name === "file_type") {
-        return sxSetComment(r, "Bit0 protection; bits1..3 contents (0 BASIC,1 binary,2 screen,3 ASCII); high nibble version.");
+        return sxSetComment(r, "Bit0 protection; bits 1..3 contents (0 BASIC,1 binary,2 screen,3 ASCII); high nibble version.");
     }
     if (id === sxchip_chip_bsc128_volume.id && r.name === "volume_flags") {
-        return sxSetComment(r, "Bit7 marks an inactive volume step; low4 bits are volume.");
+        return sxSetComment(r, "Bit7 marks an inactive volume step; low 4 bits are volume.");
     }
     if (id === sxchip_chip_bsc128_noise.id && r.name === "noise_flags") {
-        return sxSetComment(r, "Bit7 marks an inactive step; low5 bits are noise period.");
+        return sxSetComment(r, "Bit7 marks an inactive step; low 5 bits are noise period.");
     }
     if (id === sxchip_chip_bsc128_tone.id && r.name === "tone_deviation") {
         return sxSetComment(r, "Signed AY tone-period deviation; no frequency-Hz conversion.");
     }
     if (id === sxchip_chip_bsc128_loop.id && r.name === "repeat_position_flags") {
-        return sxSetComment(r, "Low5 bits select repeat position; bits7/6 are stored volume/frequency mode flags.");
+        return sxSetComment(r, "Low 5 bits select repeat position; bits 7/6 are stored volume/frequency mode flags.");
     }
     if (id === sxchip_chip_bsc128_loop.id && r.name === "repeat_length_flags") {
-        return sxSetComment(r, "Low5 bits hold repeat length; other stored bits are retained.");
+        return sxSetComment(r, "Low 5 bits hold repeat length; other stored bits are retained.");
     }
     if (id === sxchip_chip_bsc128_settings.id && r.name === "tempo") {
         return sxSetComment(r, "50Hz player ticks per pattern row.");
@@ -660,13 +660,13 @@ function sx_chipmusic_comment(r, id) {
         return sxSetComment(r, "0=13Hz,1=25Hz,2=50Hz,3=100Hz,4=150Hz,5=300Hz.");
     }
     if (id === sxchip_chip_sks_position.id && r.name === "channel_a_transpose_track_high") {
-        return sxSetComment(r, "Bit0 is pattern-number bit8; upper7 bits encode signed transposition.");
+        return sxSetComment(r, "Bit0 is pattern-number bit8; upper 7 bits encode signed transposition.");
     }
     if (id === sxchip_chip_sks_position.id && r.name === "channel_b_transpose_track_high") {
-        return sxSetComment(r, "Bit0 is pattern-number bit8; upper7 bits encode signed transposition.");
+        return sxSetComment(r, "Bit0 is pattern-number bit8; upper 7 bits encode signed transposition.");
     }
     if (id === sxchip_chip_sks_position.id && r.name === "channel_c_transpose_track_high") {
-        return sxSetComment(r, "Bit0 is pattern-number bit8; upper7 bits encode signed transposition.");
+        return sxSetComment(r, "Bit0 is pattern-number bit8; upper 7 bits encode signed transposition.");
     }
     if (id === sxchip_chip_sks_position.id && r.name === "last_row_index") {
         return sxSetComment(r, "Number of pattern rows minus one.");
@@ -687,7 +687,7 @@ function sx_chipmusic_comment(r, id) {
         return sxSetComment(r, "Byte length starts at this size field and excludes the preceding two-byte track number.");
     }
     if (id === sxchip_chip_starkos_binary_header.id && r.name === "replay_frequency") {
-        return sxSetComment(r, "Player calls per second (13,25,50,100,150 or300Hz).");
+        return sxSetComment(r, "Player calls per second (13,25,50,100,150 or 300Hz).");
     }
     if (id === sxchip_chip_atari_segment.id && r.name === "inclusive_end_address") {
         return sxSetComment(r, "Inclusive target-memory end address; stored payload length is end-load+1.");
@@ -711,10 +711,10 @@ function sx_chipmusic_comment(r, id) {
         return sxSetComment(r, "Stored ATASCII row, including the first/last side-frame bytes; bytes are preserved without transcoding.");
     }
     if (id === sxchip_chip_address_low.id && r.name === "address_low") {
-        return sxSetComment(r, "Low8 bits of a split target-memory address; the corresponding high-byte plane is separate.");
+        return sxSetComment(r, "Low 8 bits of a split target-memory address; the corresponding high-byte plane is separate.");
     }
     if (id === sxchip_chip_address_high.id && r.name === "address_high") {
-        return sxSetComment(r, "High8 bits of a split target-memory address; this component is not a complete address.");
+        return sxSetComment(r, "High 8 bits of a split target-memory address; this component is not a complete address.");
     }
     if (id === sxchip_chip_tmc_position.id && r.name === "channel_8_transposition") {
         return sxSetComment(r, "Encoded note transposition byte consumed in target-player arithmetic; stored value is retained.");
@@ -768,13 +768,13 @@ function sx_chipmusic_comment(r, id) {
         return sxSetComment(r, "High bit denotes a song-control/end position; an all-FF row is the normal terminator.");
     }
     if (id === sxchip_chip_tm2_position.id && r.name === "row_count_or_control") {
-        return sxSetComment(r, "1..64 pattern rows;0 ends song;128..255 jumps using the preceding channel1 pattern byte as target index.");
+        return sxSetComment(r, "1..64 pattern rows;0 ends song;128..255 jumps using the preceding channel 1 pattern byte as target index.");
     }
     if (id === sxchip_chip_tmc_parameters.id && r.name === "frequency_table_rate") {
-        return sxSetComment(r, "High2 bits select frequency table; low6 bits encode effect-update interval minus one.");
+        return sxSetComment(r, "High 2 bits select frequency table; low 6 bits encode effect-update interval minus one.");
     }
     if (id === sxchip_chip_tmc_parameters.id && r.name === "arpeggio_flags") {
-        return sxSetComment(r, "Low4 bits encode step interval minus one; bits4..6 encode arpeggio last index; bit7 enables a forward/backward cycle.");
+        return sxSetComment(r, "Low 4 bits encode step interval minus one; bits 4..6 encode arpeggio last index; bit7 enables a forward/backward cycle.");
     }
     if (id === sxchip_chip_tm2_envelope_header.id && r.name === "loop_byte_offset") {
         return sxSetComment(r, "Byte offset into the following three-byte envelope-step data, not a step index.");
@@ -843,31 +843,31 @@ function sx_chipmusic_comment(r, id) {
         return sxSetComment(r, "Stored high address/format component used for a ROM-backed tone; bit5 in own_tone_info means no embedded sample payload.");
     }
     if (id === sxchip_chip_fac_footer.id && r.name === "wait_frames") {
-        return sxSetComment(r, "Stored frame-wait count (normally1..25); the editor tempo level is26 minus this value. Not BPM.");
+        return sxSetComment(r, "Stored frame-wait count (normally 1..25); the editor tempo level is 26 minus this value. Not BPM.");
     }
     if (id === sxchip_chip_fac_footer.id && r.name === "last_track") {
-        return sxSetComment(r, "Inclusive last track index0..83; each physical unencrypted track has16 twelve-byte rows.");
+        return sxSetComment(r, "Inclusive last track index 0..83; each physical unencrypted track has 16 twelve-byte rows.");
     }
     if (id === sxchip_chip_fac_footer.id && r.name === "device") {
-        return sxSetComment(r, "Version-dependent device selector: version2 zero meansMSX-AUDIO, while Pro zero meansMSX-MUSIC; the opposite chip is selected by nonzero.");
+        return sxSetComment(r, "Version-dependent device selector: version 2 zero meansMSX-AUDIO, while Pro zero meansMSX-MUSIC; the opposite chip is selected by nonzero.");
     }
     if (id === sxchip_chip_fac_footer.id && r.name === "version") {
-        return sxSetComment(r, "Stored tracker version byte:2 is version2,3 is Pro; original version1 did not reliably stamp this byte.");
+        return sxSetComment(r, "Stored tracker version byte:2 is version 2,3 is Pro; original version 1 did not reliably stamp this byte.");
     }
     if (id === sxchip_chip_fac_pro_footer.id && r.name === "wait_frames") {
-        return sxSetComment(r, "Stored frame-wait count (normally1..25); the editor tempo level is26 minus this value. Not BPM.");
+        return sxSetComment(r, "Stored frame-wait count (normally 1..25); the editor tempo level is 26 minus this value. Not BPM.");
     }
     if (id === sxchip_chip_fac_pro_footer.id && r.name === "last_track") {
-        return sxSetComment(r, "Inclusive last track index0..83; each physical unencrypted track has16 twelve-byte rows.");
+        return sxSetComment(r, "Inclusive last track index 0..83; each physical unencrypted track has 16 twelve-byte rows.");
     }
     if (id === sxchip_chip_fac_pro_footer.id && r.name === "device") {
-        return sxSetComment(r, "Version-dependent device selector: version2 zero meansMSX-AUDIO, while Pro zero meansMSX-MUSIC; the opposite chip is selected by nonzero.");
+        return sxSetComment(r, "Version-dependent device selector: version 2 zero meansMSX-AUDIO, while Pro zero meansMSX-MUSIC; the opposite chip is selected by nonzero.");
     }
     if (id === sxchip_chip_fac_pro_footer.id && r.name === "version") {
-        return sxSetComment(r, "Stored tracker version byte:2 is version2,3 is Pro; original version1 did not reliably stamp this byte.");
+        return sxSetComment(r, "Stored tracker version byte:2 is version 2,3 is Pro; original version 1 did not reliably stamp this byte.");
     }
     if (id === sxchip_chip_fac_row.id && r.name === "drums_packed") {
-        return sxSetComment(r, "Stored packed drum-event bits; physical rows are emitted only for unencrypted version1/2 pattern data.");
+        return sxSetComment(r, "Stored packed drum-event bits; physical rows are emitted only for unencrypted version 1/2 pattern data.");
     }
     if (id === sxchip_chip_1tracker_speed.id && r.name === "speed") {
         return sxSetComment(r, "Stored tracker speed setting; timing is interpreted by the named engine, not asserted BPM.");

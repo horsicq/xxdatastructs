@@ -2222,7 +2222,7 @@ function sx_volumeimages_comment(r, id) {
         if (r.name === "sector_number") {
             s = "Label location in 512-byte sectors";
         } else if (r.name === "crc32") {
-            s = "LVM CRC seed 0xF597A6CF over bytes20..511";
+            s = "LVM CRC seed 0xF597A6CF over bytes 20..511";
         } else if (r.name === "pv_header_offset") {
             s = "Byte offset from the start of this label sector";
         }
@@ -2236,14 +2236,14 @@ function sx_volumeimages_comment(r, id) {
         break;
     case 0x60530005:
         if (r.name === "crc32") {
-            s = "LVM CRC seed0xF597A6CF over bytes4..511";
+            s = "LVM CRC seed 0xF597A6CF over bytes 4..511";
         } else if (r.name === "start") {
             s = "Byte offset from physical-volume image start";
         }
         break;
     case 0x60530006:
         if (r.name === "offset") {
-            s = "Byte offset within this metadata area; text may wrap after its512-byte header";
+            s = "Byte offset within this metadata area; text may wrap after its 512-byte header";
         } else if (r.name === "flags") {
             s = "Bit0 RAW_LOCN_IGNORED";
         }
@@ -2252,7 +2252,7 @@ function sx_volumeimages_comment(r, id) {
         if (r.name === "next_descriptor_offset") {
             s = "Relative to this segment file; terminal sections point to themselves";
         } else if (r.name === "section_size") {
-            s = "Includes76-byte descriptor; terminal sections may store0";
+            s = "Includes 76-byte descriptor; terminal sections may store 0";
         } else if (r.name === "adler32") {
             s = "Adler32 of first72descriptor bytes";
         }
@@ -2268,7 +2268,7 @@ function sx_volumeimages_comment(r, id) {
         break;
     case 0x6053000A:
         if (r.name === "chunk_count") {
-            s = "Commonly0 for logical evidence";
+            s = "Commonly 0 for logical evidence";
         } else if (r.name === "logical_sector_value") {
             s = "Logical-evidence field does not necessarily describe physical media sectors";
         } else if (r.name === "palm_start_sector") {
@@ -2281,12 +2281,12 @@ function sx_volumeimages_comment(r, id) {
         break;
     case 0x6053000C:
         if (r.name === "base_offset") {
-            s = "Segment-relative base for encoded chunk offsets; older writers store0";
+            s = "Segment-relative base for encoded chunk offsets; older writers store 0";
         }
         break;
     case 0x6053000D:
         if (r.name === "offset_and_compression") {
-            s = "Bit31 means compressed; low31bits are a byte offset relative to table base";
+            s = "Bit31 means compressed; low 31 bits are a byte offset relative to table base";
         }
         break;
     case 0x60530011:
@@ -2325,7 +2325,7 @@ function sx_volumeimages_comment(r, id) {
         break;
     case 0x6053001A:
         if (r.name === "payload_size") {
-            s = "Counts bytes starting at offset8 of this header";
+            s = "Counts bytes starting at offset 8 of this header";
         }
         break;
     case 0x6053001B:
@@ -2335,26 +2335,26 @@ function sx_volumeimages_comment(r, id) {
         break;
     case 0x6053001C:
         if (r.name === "payload_size") {
-            s = "blms counts from header offset8; blss from offset12; uncompressed data uses original_size";
+            s = "blms counts from header offset 8; blss from offset 12; uncompressed data uses original_size";
         }
         break;
     case 0x6053001F:
         if (r.name === "encoded_data_offset") {
-            s = "Low24bits are byte offset; upper bits retain format flags";
+            s = "Low 24 bits are byte offset; upper bits retain format flags";
         } else if (r.name === "chunk_size_and_flags") {
-            s = "Low12bits count16KiB units; remaining bits encode table/codec/permutation flags";
+            s = "Low 12 bits count 16KiB units; remaining bits encode table/codec/permutation flags";
         } else if (r.name === "table_bit_widths") {
-            s = "Bits0..2 type width; bits3..7 encoded length width";
+            s = "Bits 0..2 type width; bits 3..7 encoded length width";
         }
         break;
     case 0x60530020:
         if (r.name === "size") {
-            s = "Includes this8-byte header";
+            s = "Includes this 8-byte header";
         }
         break;
     case 0x60530022:
         if (r.name === "header_size_words") {
-            s = "Header length in4-byte words";
+            s = "Header length in 4-byte words";
         } else if (r.name === "block_size_log2") {
             s = "log2 uncompressed block size in bytes";
         }
@@ -2366,7 +2366,7 @@ function sx_volumeimages_comment(r, id) {
         break;
     case 0x60530025:
         if (r.name === "crc32c") {
-            s = "CRC32C seeded0 without final inversion";
+            s = "CRC32C seeded 0 without final inversion";
         }
         break;
     case 0x60530027:
@@ -2381,20 +2381,20 @@ function sx_volumeimages_comment(r, id) {
         break;
     case 0x6053002F:
         if (r.name === "seconds") {
-            s = "Unix seconds, signed64 representation";
+            s = "Unix seconds, signed 64 representation";
         } else if (r.name === "nanoseconds") {
             s = "Fractional nanoseconds within the second";
         }
         break;
     case 0x60530030:
         if (r.name === "application") {
-            s = "UTF8 in AaruFormat version2";
+            s = "UTF8 in AaruFormat version 2";
         } else if (r.name === "creation_time") {
-            s = "Windows FILETIME100ns intervals since1601-01-01UTC";
+            s = "Windows FILETIME100ns intervals since 1601-01-01UTC";
         } else if (r.name === "last_written_time") {
-            s = "Windows FILETIME100ns intervals since1601-01-01UTC";
+            s = "Windows FILETIME100ns intervals since 1601-01-01UTC";
         } else if (r.name === "block_alignment_shift") {
-            s = "Byte alignment is2^shift";
+            s = "Byte alignment is 2^shift";
         }
         break;
     case 0x60530031:
@@ -2405,16 +2405,16 @@ function sx_volumeimages_comment(r, id) {
         } else if (r.name === "start") {
             s = "Logical starting sector index, not a physical byte offset";
         } else if (r.name === "block_alignment_shift") {
-            s = "Physical block alignment is2^shift bytes";
+            s = "Physical block alignment is 2^shift bytes";
         } else if (r.name === "data_shift") {
             s = "Low data_shift bits of a DDT entry contain its sector index within the data block";
         } else if (r.name === "table_shift") {
-            s = "Logical sectors per primary entry are2^table_shift";
+            s = "Logical sectors per primary entry are 2^table_shift";
         }
         break;
     case 0x60530032:
         if (r.name === "encoded_location") {
-            s = "High4bits are status; lower60bits combine shifted aligned data-block index and within-block sector index";
+            s = "High 4 bits are status; lower 60 bits combine shifted aligned data-block index and within-block sector index";
         }
         break;
     case 0x60530036:
@@ -2424,14 +2424,14 @@ function sx_volumeimages_comment(r, id) {
         break;
     case 0x60530037:
         if (r.name === "segment_size") {
-            s = "Includes16-byte header, name, payload and8-byte footer";
+            s = "Includes 16-byte header, name, payload and 8-byte footer";
         }
         break;
     case 0x60530038:
         if (r.name === "low") {
-            s = "Low32bits of AFF quadword, stored big endian";
+            s = "Low 32 bits of AFF quadword, stored big endian";
         } else if (r.name === "high") {
-            s = "High32bits of AFF quadword, stored big endian";
+            s = "High 32 bits of AFF quadword, stored big endian";
         }
         break;
     case 0x60530039:
@@ -2446,7 +2446,7 @@ function sx_volumeimages_comment(r, id) {
         } else if (r.name === "drive_data") {
             s = "Drive-specific stored words";
         } else if (r.name === "checksum") {
-            s = "XOR of label and declared partition-table16-bit words";
+            s = "XOR of label and declared partition-table 16-bit words";
         }
         break;
     case 0x6053003A:
@@ -2461,7 +2461,7 @@ function sx_volumeimages_comment(r, id) {
         } else if (r.name === "drive_data") {
             s = "Drive-specific stored words";
         } else if (r.name === "checksum") {
-            s = "XOR of label and declared partition-table16-bit words";
+            s = "XOR of label and declared partition-table 16-bit words";
         }
         break;
     case 0x6053003B:
@@ -2476,9 +2476,9 @@ function sx_volumeimages_comment(r, id) {
         break;
     case 0x6053003D:
         if (r.name === "creation_time_encoded") {
-            s = "Low40bits Unix seconds; high24bits microseconds";
+            s = "Low 40 bits Unix seconds; high 24 bits microseconds";
         } else if (r.name === "bitmap_offset") {
-            s = "Signed512-byte sector displacement from superblock; meaningful when feature bit0 is set";
+            s = "Signed 512-byte sector displacement from superblock; meaningful when feature bit0 is set";
         } else if (r.name === "new_level") {
             s = "Valid only during reshape";
         } else if (r.name === "reshape_position") {
@@ -2486,26 +2486,26 @@ function sx_volumeimages_comment(r, id) {
         } else if (r.name === "new_data_offset") {
             s = "Signed sector displacement added to data_offset during reshape";
         } else if (r.name === "data_offset") {
-            s = "Physical component start in512-byte sectors";
+            s = "Physical component start in 512-byte sectors";
         } else if (r.name === "super_offset") {
-            s = "Physical superblock start in512-byte sectors";
+            s = "Physical superblock start in 512-byte sectors";
         } else if (r.name === "recovery_or_journal_offset") {
             s = "Feature-dependent logical sector position relative to data_offset";
         } else if (r.name === "bad_block_shift") {
-            s = "Bad-block unit is512 shifted by this value";
+            s = "Bad-block unit is 512 shifted by this value";
         } else if (r.name === "bad_block_log_offset") {
             s = "Signed sector displacement from this superblock";
         } else if (r.name === "update_time_encoded") {
-            s = "Low40bits Unix seconds; high24bits microseconds";
+            s = "Low 40 bits Unix seconds; high 24 bits microseconds";
         } else if (r.name === "resync_offset") {
             s = "Synchronized logical sector count orUINT64_MAX sentinel";
         }
         break;
     case 0x6053003E:
         if (r.name === "creation_time_encoded") {
-            s = "Low40bits Unix seconds; high24bits microseconds";
+            s = "Low 40 bits Unix seconds; high 24 bits microseconds";
         } else if (r.name === "ppl_offset") {
-            s = "Signed512-byte sector displacement from superblock";
+            s = "Signed 512-byte sector displacement from superblock";
         } else if (r.name === "new_level") {
             s = "Valid only during reshape";
         } else if (r.name === "reshape_position") {
@@ -2513,17 +2513,17 @@ function sx_volumeimages_comment(r, id) {
         } else if (r.name === "new_data_offset") {
             s = "Signed sector displacement added to data_offset during reshape";
         } else if (r.name === "data_offset") {
-            s = "Physical component start in512-byte sectors";
+            s = "Physical component start in 512-byte sectors";
         } else if (r.name === "super_offset") {
-            s = "Physical superblock start in512-byte sectors";
+            s = "Physical superblock start in 512-byte sectors";
         } else if (r.name === "recovery_or_journal_offset") {
             s = "Feature-dependent logical sector position relative to data_offset";
         } else if (r.name === "bad_block_shift") {
-            s = "Bad-block unit is512 shifted by this value";
+            s = "Bad-block unit is 512 shifted by this value";
         } else if (r.name === "bad_block_log_offset") {
             s = "Signed sector displacement from this superblock";
         } else if (r.name === "update_time_encoded") {
-            s = "Low40bits Unix seconds; high24bits microseconds";
+            s = "Low 40 bits Unix seconds; high 24 bits microseconds";
         } else if (r.name === "resync_offset") {
             s = "Synchronized logical sector count orUINT64_MAX sentinel";
         }
@@ -2539,11 +2539,11 @@ function sx_volumeimages_comment(r, id) {
         } else if (r.name === "level") {
             s = "Signed RAID personality convention";
         } else if (r.name === "component_kib") {
-            s = "Apparent member size in1024-byte units";
+            s = "Apparent member size in 1024-byte units";
         } else if (r.name === "events") {
-            s = "Stored as32-bit halves: low/high in little endian, high/low in big endian";
+            s = "Stored as 32-bit halves: low/high in little endian, high/low in big endian";
         } else if (r.name === "checkpoint_events") {
-            s = "Stored as32-bit halves: low/high in little endian, high/low in big endian";
+            s = "Stored as 32-bit halves: low/high in little endian, high/low in big endian";
         } else if (r.name === "recovery_checkpoint") {
             s = "Sectors recovered";
         } else if (r.name === "state_reserved") {
@@ -2558,11 +2558,11 @@ function sx_volumeimages_comment(r, id) {
         } else if (r.name === "level") {
             s = "Signed RAID personality convention";
         } else if (r.name === "component_kib") {
-            s = "Apparent member size in1024-byte units";
+            s = "Apparent member size in 1024-byte units";
         } else if (r.name === "events") {
-            s = "Stored as32-bit halves: low/high in little endian, high/low in big endian";
+            s = "Stored as 32-bit halves: low/high in little endian, high/low in big endian";
         } else if (r.name === "checkpoint_events") {
-            s = "Stored as32-bit halves: low/high in little endian, high/low in big endian";
+            s = "Stored as 32-bit halves: low/high in little endian, high/low in big endian";
         } else if (r.name === "recovery_checkpoint") {
             s = "Sectors recovered";
         } else if (r.name === "state_reserved") {
@@ -2592,48 +2592,48 @@ function sx_volumeimages_comment(r, id) {
         break;
     case 0x60530045:
         if (r.name === "partition_0_start_sector") {
-            s = "Disk-relative512-byte sector number";
+            s = "Disk-relative 512-byte sector number";
         } else if (r.name === "partition_1_start_sector") {
-            s = "Disk-relative512-byte sector number";
+            s = "Disk-relative 512-byte sector number";
         } else if (r.name === "partition_2_start_sector") {
-            s = "Disk-relative512-byte sector number";
+            s = "Disk-relative 512-byte sector number";
         } else if (r.name === "partition_3_start_sector") {
-            s = "Disk-relative512-byte sector number";
+            s = "Disk-relative 512-byte sector number";
         } else if (r.name === "partition_4_start_sector") {
-            s = "Disk-relative512-byte sector number";
+            s = "Disk-relative 512-byte sector number";
         } else if (r.name === "partition_5_start_sector") {
-            s = "Disk-relative512-byte sector number";
+            s = "Disk-relative 512-byte sector number";
         } else if (r.name === "partition_6_start_sector") {
-            s = "Disk-relative512-byte sector number";
+            s = "Disk-relative 512-byte sector number";
         } else if (r.name === "partition_7_start_sector") {
-            s = "Disk-relative512-byte sector number";
+            s = "Disk-relative 512-byte sector number";
         } else if (r.name === "partition_8_start_sector") {
-            s = "Disk-relative512-byte sector number";
+            s = "Disk-relative 512-byte sector number";
         } else if (r.name === "partition_9_start_sector") {
-            s = "Disk-relative512-byte sector number";
+            s = "Disk-relative 512-byte sector number";
         } else if (r.name === "partition_10_start_sector") {
-            s = "Disk-relative512-byte sector number";
+            s = "Disk-relative 512-byte sector number";
         } else if (r.name === "partition_11_start_sector") {
-            s = "Disk-relative512-byte sector number";
+            s = "Disk-relative 512-byte sector number";
         } else if (r.name === "partition_12_start_sector") {
-            s = "Disk-relative512-byte sector number";
+            s = "Disk-relative 512-byte sector number";
         } else if (r.name === "partition_13_start_sector") {
-            s = "Disk-relative512-byte sector number";
+            s = "Disk-relative 512-byte sector number";
         } else if (r.name === "partition_14_start_sector") {
-            s = "Disk-relative512-byte sector number";
+            s = "Disk-relative 512-byte sector number";
         } else if (r.name === "partition_15_start_sector") {
-            s = "Disk-relative512-byte sector number";
+            s = "Disk-relative 512-byte sector number";
         }
         break;
     case 0x60530046:
         if (r.name === "format_word") {
-            s = "Native accepts1..16; detailed revision meaning is unverified";
+            s = "Native accepts 1..16; detailed revision meaning is unverified";
         } else if (r.name === "geometry_factor_0") {
             s = "Product of the three geometry factors gives total_sectors; physical axis is unverified";
         } else if (r.name === "geometry_factor_1") {
-            s = "Native bounds this factor to1..255; physical axis is unverified";
+            s = "Native bounds this factor to 1..255; physical axis is unverified";
         } else if (r.name === "geometry_factor_2") {
-            s = "Native bounds this factor to1..255; physical axis is unverified";
+            s = "Native bounds this factor to 1..255; physical axis is unverified";
         }
         break;
     case 0x60530047:
@@ -2738,7 +2738,7 @@ function sx_volumeimages_comment(r, id) {
         } else if (r.name === "start_sector") {
             s = "Logical sector position on the disc";
         } else if (r.name === "read_mode") {
-            s = "0=2048bytes;1=2336bytes;2=2352bytes per stored sector";
+            s = "0=2048 bytes;1=2336 bytes;2=2352 bytes per stored sector";
         }
         break;
     case 0x6053005E:
@@ -2750,7 +2750,7 @@ function sx_volumeimages_comment(r, id) {
         if (r.name === "month") {
             s = "Zero-based month as in struct tm";
         } else if (r.name === "year") {
-            s = "Years since1900";
+            s = "Years since 1900";
         } else if (r.name === "timezone_offset") {
             s = "Legacy portable_tm word; signed offset representation can be encoded in these32bits";
         } else if (r.name === "timezone_word") {
@@ -2759,7 +2759,7 @@ function sx_volumeimages_comment(r, id) {
         break;
     case 0x60530061:
         if (r.name === "additive_checksum") {
-            s = "Sum of signed8-bit header bytes modulo2^32";
+            s = "Sum of signed 8-bit header bytes modulo 2^32";
         }
         break;
     case 0x60530063:

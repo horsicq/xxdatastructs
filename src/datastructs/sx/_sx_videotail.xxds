@@ -12,7 +12,7 @@ function sx_videotail_comment(r, id) {
     switch (id) {
     case 0x60390001:
         if (r.name === "index_size") {
-            text = "Byte length of the following17-byte-entry index.";
+            text = "Byte length of the following 17-byte-entry index.";
         }
         break;
     case 0x60390002:
@@ -22,7 +22,7 @@ function sx_videotail_comment(r, id) {
         break;
     case 0x60390004:
         if (r.name === "uncompressed_file_size") {
-            text = "Complete uncompressed movie length including this8-byte header; compressed storage extent can differ.";
+            text = "Complete uncompressed movie length including this 8-byte header; compressed storage extent can differ.";
         }
         break;
     case 0x60390005:
@@ -35,150 +35,150 @@ function sx_videotail_comment(r, id) {
         break;
     case 0x60390006:
         if (r.name === "encoded_rect") {
-            text = "Bit-packed RECT: first5bits give signed coordinate width, followed by Xmin,Xmax,Ymin,Ymax in twips and byte-alignment padding.";
+            text = "Bit-packed RECT: first 5 bits give signed coordinate width, followed by Xmin,Xmax,Ymin,Ymax in twips and byte-alignment padding.";
         }
         break;
     case 0x60390007:
         if (r.name === "encoded_rect") {
-            text = "Bit-packed RECT: first5bits give signed coordinate width, followed by Xmin,Xmax,Ymin,Ymax in twips and byte-alignment padding.";
+            text = "Bit-packed RECT: first 5 bits give signed coordinate width, followed by Xmin,Xmax,Ymin,Ymax in twips and byte-alignment padding.";
         }
         break;
     case 0x60390008:
         if (r.name === "encoded_rect") {
-            text = "Bit-packed RECT: first5bits give signed coordinate width, followed by Xmin,Xmax,Ymin,Ymax in twips and byte-alignment padding.";
+            text = "Bit-packed RECT: first 5 bits give signed coordinate width, followed by Xmin,Xmax,Ymin,Ymax in twips and byte-alignment padding.";
         }
         break;
     case 0x60390009:
         if (r.name === "encoded_rect") {
-            text = "Bit-packed RECT: first5bits give signed coordinate width, followed by Xmin,Xmax,Ymin,Ymax in twips and byte-alignment padding.";
+            text = "Bit-packed RECT: first 5 bits give signed coordinate width, followed by Xmin,Xmax,Ymin,Ymax in twips and byte-alignment padding.";
         }
         break;
     case 0x6039000A:
         if (r.name === "encoded_rect") {
-            text = "Bit-packed RECT: first5bits give signed coordinate width, followed by Xmin,Xmax,Ymin,Ymax in twips and byte-alignment padding.";
+            text = "Bit-packed RECT: first 5 bits give signed coordinate width, followed by Xmin,Xmax,Ymin,Ymax in twips and byte-alignment padding.";
         }
         break;
     case 0x6039000B:
         if (r.name === "encoded_rect") {
-            text = "Bit-packed RECT: first5bits give signed coordinate width, followed by Xmin,Xmax,Ymin,Ymax in twips and byte-alignment padding.";
+            text = "Bit-packed RECT: first 5 bits give signed coordinate width, followed by Xmin,Xmax,Ymin,Ymax in twips and byte-alignment padding.";
         }
         break;
     case 0x6039000C:
         if (r.name === "encoded_rect") {
-            text = "Bit-packed RECT: first5bits give signed coordinate width, followed by Xmin,Xmax,Ymin,Ymax in twips and byte-alignment padding.";
+            text = "Bit-packed RECT: first 5 bits give signed coordinate width, followed by Xmin,Xmax,Ymin,Ymax in twips and byte-alignment padding.";
         }
         break;
     case 0x6039000D:
         if (r.name === "encoded_rect") {
-            text = "Bit-packed RECT: first5bits give signed coordinate width, followed by Xmin,Xmax,Ymin,Ymax in twips and byte-alignment padding.";
+            text = "Bit-packed RECT: first 5 bits give signed coordinate width, followed by Xmin,Xmax,Ymin,Ymax in twips and byte-alignment padding.";
         }
         break;
     case 0x6039000E:
         if (r.name === "encoded_rect") {
-            text = "Bit-packed RECT: first5bits give signed coordinate width, followed by Xmin,Xmax,Ymin,Ymax in twips and byte-alignment padding.";
+            text = "Bit-packed RECT: first 5 bits give signed coordinate width, followed by Xmin,Xmax,Ymin,Ymax in twips and byte-alignment padding.";
         }
         break;
     case 0x6039000F:
         if (r.name === "encoded_rect") {
-            text = "Bit-packed RECT: first5bits give signed coordinate width, followed by Xmin,Xmax,Ymin,Ymax in twips and byte-alignment padding.";
+            text = "Bit-packed RECT: first 5 bits give signed coordinate width, followed by Xmin,Xmax,Ymin,Ymax in twips and byte-alignment padding.";
         }
         break;
     case 0x60390010:
         if (r.name === "encoded_rect") {
-            text = "Bit-packed RECT: first5bits give signed coordinate width, followed by Xmin,Xmax,Ymin,Ymax in twips and byte-alignment padding.";
+            text = "Bit-packed RECT: first 5 bits give signed coordinate width, followed by Xmin,Xmax,Ymin,Ymax in twips and byte-alignment padding.";
         }
         break;
     case 0x60390011:
         if (r.name === "encoded_rect") {
-            text = "Bit-packed RECT: first5bits give signed coordinate width, followed by Xmin,Xmax,Ymin,Ymax in twips and byte-alignment padding.";
+            text = "Bit-packed RECT: first 5 bits give signed coordinate width, followed by Xmin,Xmax,Ymin,Ymax in twips and byte-alignment padding.";
         }
         break;
     case 0x60390012:
         if (r.name === "encoded_rect") {
-            text = "Bit-packed RECT: first5bits give signed coordinate width, followed by Xmin,Xmax,Ymin,Ymax in twips and byte-alignment padding.";
+            text = "Bit-packed RECT: first 5 bits give signed coordinate width, followed by Xmin,Xmax,Ymin,Ymax in twips and byte-alignment padding.";
         }
         break;
     case 0x60390013:
         if (r.name === "encoded_rect") {
-            text = "Bit-packed RECT: first5bits give signed coordinate width, followed by Xmin,Xmax,Ymin,Ymax in twips and byte-alignment padding.";
+            text = "Bit-packed RECT: first 5 bits give signed coordinate width, followed by Xmin,Xmax,Ymin,Ymax in twips and byte-alignment padding.";
         }
         break;
     case 0x60390014:
         if (r.name === "encoded_rect") {
-            text = "Bit-packed RECT: first5bits give signed coordinate width, followed by Xmin,Xmax,Ymin,Ymax in twips and byte-alignment padding.";
+            text = "Bit-packed RECT: first 5 bits give signed coordinate width, followed by Xmin,Xmax,Ymin,Ymax in twips and byte-alignment padding.";
         }
         break;
     case 0x60390015:
         if (r.name === "encoded_rect") {
-            text = "Bit-packed RECT: first5bits give signed coordinate width, followed by Xmin,Xmax,Ymin,Ymax in twips and byte-alignment padding.";
+            text = "Bit-packed RECT: first 5 bits give signed coordinate width, followed by Xmin,Xmax,Ymin,Ymax in twips and byte-alignment padding.";
         }
         break;
     case 0x60390016:
         if (r.name === "encoded_rect") {
-            text = "Bit-packed RECT: first5bits give signed coordinate width, followed by Xmin,Xmax,Ymin,Ymax in twips and byte-alignment padding.";
+            text = "Bit-packed RECT: first 5 bits give signed coordinate width, followed by Xmin,Xmax,Ymin,Ymax in twips and byte-alignment padding.";
         }
         break;
     case 0x60390017:
         if (r.name === "frame_rate_fixed8") {
-            text = "Adobe SWF19 physical UI16 field; unsigned8.8 frames per second.";
+            text = "Adobe SWF19 physical UI16 field; unsigned 8.8 frames per second.";
         }
         break;
     case 0x60390018:
         if (r.name === "code_and_length") {
             switch (sxShr64(sxVarU64(r.value), 6)) {
             case 0:
-                text = "End; low6bits encode body length or63 for long header";
+                text = "End; low 6 bits encode body length or 63 for long header";
                 break;
             case 1:
-                text = "ShowFrame; low6bits encode body length or63 for long header";
+                text = "ShowFrame; low 6 bits encode body length or 63 for long header";
                 break;
             case 6:
-                text = "DefineBits; low6bits encode body length or63 for long header";
+                text = "DefineBits; low 6 bits encode body length or 63 for long header";
                 break;
             case 8:
-                text = "JPEGTables; low6bits encode body length or63 for long header";
+                text = "JPEGTables; low 6 bits encode body length or 63 for long header";
                 break;
             case 9:
-                text = "SetBackgroundColor; low6bits encode body length or63 for long header";
+                text = "SetBackgroundColor; low 6 bits encode body length or 63 for long header";
                 break;
             case 14:
-                text = "DefineSound; low6bits encode body length or63 for long header";
+                text = "DefineSound; low 6 bits encode body length or 63 for long header";
                 break;
             case 18:
-                text = "SoundStreamHead; low6bits encode body length or63 for long header";
+                text = "SoundStreamHead; low 6 bits encode body length or 63 for long header";
                 break;
             case 19:
-                text = "SoundStreamBlock; low6bits encode body length or63 for long header";
+                text = "SoundStreamBlock; low 6 bits encode body length or 63 for long header";
                 break;
             case 20:
-                text = "DefineBitsLossless; low6bits encode body length or63 for long header";
+                text = "DefineBitsLossless; low 6 bits encode body length or 63 for long header";
                 break;
             case 21:
-                text = "DefineBitsJPEG2; low6bits encode body length or63 for long header";
+                text = "DefineBitsJPEG2; low 6 bits encode body length or 63 for long header";
                 break;
             case 35:
-                text = "DefineBitsJPEG3; low6bits encode body length or63 for long header";
+                text = "DefineBitsJPEG3; low 6 bits encode body length or 63 for long header";
                 break;
             case 36:
-                text = "DefineBitsLossless2; low6bits encode body length or63 for long header";
+                text = "DefineBitsLossless2; low 6 bits encode body length or 63 for long header";
                 break;
             case 39:
-                text = "DefineSprite; low6bits encode body length or63 for long header";
+                text = "DefineSprite; low 6 bits encode body length or 63 for long header";
                 break;
             case 45:
-                text = "SoundStreamHead2; low6bits encode body length or63 for long header";
+                text = "SoundStreamHead2; low 6 bits encode body length or 63 for long header";
                 break;
             case 69:
-                text = "FileAttributes; low6bits encode body length or63 for long header";
+                text = "FileAttributes; low 6 bits encode body length or 63 for long header";
                 break;
             case 87:
-                text = "DefineBinaryData; low6bits encode body length or63 for long header";
+                text = "DefineBinaryData; low 6 bits encode body length or 63 for long header";
                 break;
             case 90:
-                text = "DefineBitsJPEG4; low6bits encode body length or63 for long header";
+                text = "DefineBitsJPEG4; low 6 bits encode body length or 63 for long header";
                 break;
             default:
-                text = "Upper10bits tag code; low6bits body length or63 for long header";
+                text = "Upper 10 bits tag code; low 6 bits body length or 63 for long header";
                 break;
             }
         }
@@ -187,58 +187,58 @@ function sx_videotail_comment(r, id) {
         if (r.name === "code_and_length") {
             switch (sxShr64(sxVarU64(r.value), 6)) {
             case 0:
-                text = "End; low6bits encode body length or63 for long header";
+                text = "End; low 6 bits encode body length or 63 for long header";
                 break;
             case 1:
-                text = "ShowFrame; low6bits encode body length or63 for long header";
+                text = "ShowFrame; low 6 bits encode body length or 63 for long header";
                 break;
             case 6:
-                text = "DefineBits; low6bits encode body length or63 for long header";
+                text = "DefineBits; low 6 bits encode body length or 63 for long header";
                 break;
             case 8:
-                text = "JPEGTables; low6bits encode body length or63 for long header";
+                text = "JPEGTables; low 6 bits encode body length or 63 for long header";
                 break;
             case 9:
-                text = "SetBackgroundColor; low6bits encode body length or63 for long header";
+                text = "SetBackgroundColor; low 6 bits encode body length or 63 for long header";
                 break;
             case 14:
-                text = "DefineSound; low6bits encode body length or63 for long header";
+                text = "DefineSound; low 6 bits encode body length or 63 for long header";
                 break;
             case 18:
-                text = "SoundStreamHead; low6bits encode body length or63 for long header";
+                text = "SoundStreamHead; low 6 bits encode body length or 63 for long header";
                 break;
             case 19:
-                text = "SoundStreamBlock; low6bits encode body length or63 for long header";
+                text = "SoundStreamBlock; low 6 bits encode body length or 63 for long header";
                 break;
             case 20:
-                text = "DefineBitsLossless; low6bits encode body length or63 for long header";
+                text = "DefineBitsLossless; low 6 bits encode body length or 63 for long header";
                 break;
             case 21:
-                text = "DefineBitsJPEG2; low6bits encode body length or63 for long header";
+                text = "DefineBitsJPEG2; low 6 bits encode body length or 63 for long header";
                 break;
             case 35:
-                text = "DefineBitsJPEG3; low6bits encode body length or63 for long header";
+                text = "DefineBitsJPEG3; low 6 bits encode body length or 63 for long header";
                 break;
             case 36:
-                text = "DefineBitsLossless2; low6bits encode body length or63 for long header";
+                text = "DefineBitsLossless2; low 6 bits encode body length or 63 for long header";
                 break;
             case 39:
-                text = "DefineSprite; low6bits encode body length or63 for long header";
+                text = "DefineSprite; low 6 bits encode body length or 63 for long header";
                 break;
             case 45:
-                text = "SoundStreamHead2; low6bits encode body length or63 for long header";
+                text = "SoundStreamHead2; low 6 bits encode body length or 63 for long header";
                 break;
             case 69:
-                text = "FileAttributes; low6bits encode body length or63 for long header";
+                text = "FileAttributes; low 6 bits encode body length or 63 for long header";
                 break;
             case 87:
-                text = "DefineBinaryData; low6bits encode body length or63 for long header";
+                text = "DefineBinaryData; low 6 bits encode body length or 63 for long header";
                 break;
             case 90:
-                text = "DefineBitsJPEG4; low6bits encode body length or63 for long header";
+                text = "DefineBitsJPEG4; low 6 bits encode body length or 63 for long header";
                 break;
             default:
-                text = "Upper10bits tag code; low6bits body length or63 for long header";
+                text = "Upper 10 bits tag code; low 6 bits body length or 63 for long header";
                 break;
             }
         }
@@ -250,51 +250,51 @@ function sx_videotail_comment(r, id) {
         break;
     case 0x6039001E:
         if (r.name === "alpha_data_offset") {
-            text = "Byte count of ImageData; alpha bytes begin this many bytes after the8-byte fixed header.";
+            text = "Byte count of ImageData; alpha bytes begin this many bytes after the 8-byte fixed header.";
         }
         if (r.name === "deblock_fixed8") {
-            text = "Unsigned8.8 normalized deblocking strength; Adobe SWF19 declares UI16.";
+            text = "Unsigned 8.8 normalized deblocking strength; Adobe SWF19 declares UI16.";
         }
         break;
     case 0x60390020:
         if (r.name === "palette_count_minus_one") {
-            text = "Encoded number of colour-table entries minus1.";
+            text = "Encoded number of colour-table entries minus 1.";
         }
         break;
     case 0x60390021:
         if (r.name === "sound_format_flags") {
-            text = "High4bits codec, next2bits sample-rate selector, bit1 sample width, bit0 stereo.";
+            text = "High 4 bits codec, next 2 bits sample-rate selector, bit1 sample width, bit0 stereo.";
         }
         break;
     case 0x60390026:
         if (r.name === "payload_size") {
-            text = "Container length minus8.";
+            text = "Container length minus 8.";
         }
         break;
     case 0x60390028:
         if (r.name === "payload_size") {
-            text = "Container length minus8.";
+            text = "Container length minus 8.";
         }
         break;
     case 0x6039002A:
         if (r.name === "box_size") {
-            text = "Includes this header;1 selects64-bit extended size;0 extends to parent end.";
+            text = "Includes this header;1 selects 64-bit extended size;0 extends to parent end.";
         }
         break;
     case 0x6039002B:
         if (r.name === "box_size") {
-            text = "Value1 selects the following64-bit size.";
+            text = "Value 1 selects the following 64-bit size.";
         }
         break;
     case 0x6039002F:
         if (r.name === "flags") {
-            text = "Box-specific24-bit flags.";
+            text = "Box-specific 24-bit flags.";
         }
         if (r.name === "creation_time") {
-            text = "Seconds since1904-01-01UTC.";
+            text = "Seconds since 1904-01-01UTC.";
         }
         if (r.name === "modification_time") {
-            text = "Seconds since1904-01-01UTC.";
+            text = "Seconds since 1904-01-01UTC.";
         }
         if (r.name === "timescale") {
             text = "Ticks per second.";
@@ -303,13 +303,13 @@ function sx_videotail_comment(r, id) {
             text = "Movie timescale ticks.";
         }
         if (r.name === "rate_fixed16") {
-            text = "Signed16.16 fixed point.";
+            text = "Signed 16.16 fixed point.";
         }
         if (r.name === "volume_fixed8") {
-            text = "Signed8.8 fixed point.";
+            text = "Signed 8.8 fixed point.";
         }
         if (r.name === "matrix") {
-            text = "Signed16.16 values except u,v,w use2.30.";
+            text = "Signed 16.16 values except u,v,w use 2.30.";
         }
         break;
     case 0x60390030:
@@ -317,36 +317,36 @@ function sx_videotail_comment(r, id) {
             text = "TrackEnabled=1,TrackInMovie=2,TrackInPreview=4,TrackSizeIsAspectRatio=8.";
         }
         if (r.name === "creation_time") {
-            text = "Seconds since1904-01-01UTC.";
+            text = "Seconds since 1904-01-01UTC.";
         }
         if (r.name === "modification_time") {
-            text = "Seconds since1904-01-01UTC.";
+            text = "Seconds since 1904-01-01UTC.";
         }
         if (r.name === "duration") {
             text = "Movie timescale ticks.";
         }
         if (r.name === "volume_fixed8") {
-            text = "Signed8.8 fixed point.";
+            text = "Signed 8.8 fixed point.";
         }
         if (r.name === "matrix") {
-            text = "Signed16.16 values except u,v,w use2.30.";
+            text = "Signed 16.16 values except u,v,w use 2.30.";
         }
         if (r.name === "width_fixed16") {
-            text = "Unsigned16.16 pixels.";
+            text = "Unsigned 16.16 pixels.";
         }
         if (r.name === "height_fixed16") {
-            text = "Unsigned16.16 pixels.";
+            text = "Unsigned 16.16 pixels.";
         }
         break;
     case 0x60390031:
         if (r.name === "flags") {
-            text = "Box-specific24-bit flags.";
+            text = "Box-specific 24-bit flags.";
         }
         if (r.name === "creation_time") {
-            text = "Seconds since1904-01-01UTC.";
+            text = "Seconds since 1904-01-01UTC.";
         }
         if (r.name === "modification_time") {
-            text = "Seconds since1904-01-01UTC.";
+            text = "Seconds since 1904-01-01UTC.";
         }
         if (r.name === "timescale") {
             text = "Ticks per second.";
@@ -355,7 +355,7 @@ function sx_videotail_comment(r, id) {
             text = "Media timescale ticks.";
         }
         if (r.name === "language") {
-            text = "Low15bits encode three5-bit ISO639-2 letters, each plus0x60.";
+            text = "Low 15 bits encode three 5-bit ISO639-2 letters, each plus 0x60.";
         }
         break;
     case 0x60390032:
@@ -368,13 +368,13 @@ function sx_videotail_comment(r, id) {
         break;
     case 0x60390033:
         if (r.name === "flags") {
-            text = "Box-specific24-bit flags.";
+            text = "Box-specific 24-bit flags.";
         }
         if (r.name === "creation_time") {
-            text = "Seconds since1904-01-01UTC.";
+            text = "Seconds since 1904-01-01UTC.";
         }
         if (r.name === "modification_time") {
-            text = "Seconds since1904-01-01UTC.";
+            text = "Seconds since 1904-01-01UTC.";
         }
         if (r.name === "timescale") {
             text = "Ticks per second.";
@@ -383,13 +383,13 @@ function sx_videotail_comment(r, id) {
             text = "Movie timescale ticks.";
         }
         if (r.name === "rate_fixed16") {
-            text = "Signed16.16 fixed point.";
+            text = "Signed 16.16 fixed point.";
         }
         if (r.name === "volume_fixed8") {
-            text = "Signed8.8 fixed point.";
+            text = "Signed 8.8 fixed point.";
         }
         if (r.name === "matrix") {
-            text = "Signed16.16 values except u,v,w use2.30.";
+            text = "Signed 16.16 values except u,v,w use 2.30.";
         }
         break;
     case 0x60390034:
@@ -397,36 +397,36 @@ function sx_videotail_comment(r, id) {
             text = "TrackEnabled=1,TrackInMovie=2,TrackInPreview=4,TrackSizeIsAspectRatio=8.";
         }
         if (r.name === "creation_time") {
-            text = "Seconds since1904-01-01UTC.";
+            text = "Seconds since 1904-01-01UTC.";
         }
         if (r.name === "modification_time") {
-            text = "Seconds since1904-01-01UTC.";
+            text = "Seconds since 1904-01-01UTC.";
         }
         if (r.name === "duration") {
             text = "Movie timescale ticks.";
         }
         if (r.name === "volume_fixed8") {
-            text = "Signed8.8 fixed point.";
+            text = "Signed 8.8 fixed point.";
         }
         if (r.name === "matrix") {
-            text = "Signed16.16 values except u,v,w use2.30.";
+            text = "Signed 16.16 values except u,v,w use 2.30.";
         }
         if (r.name === "width_fixed16") {
-            text = "Unsigned16.16 pixels.";
+            text = "Unsigned 16.16 pixels.";
         }
         if (r.name === "height_fixed16") {
-            text = "Unsigned16.16 pixels.";
+            text = "Unsigned 16.16 pixels.";
         }
         break;
     case 0x60390035:
         if (r.name === "flags") {
-            text = "Box-specific24-bit flags.";
+            text = "Box-specific 24-bit flags.";
         }
         if (r.name === "creation_time") {
-            text = "Seconds since1904-01-01UTC.";
+            text = "Seconds since 1904-01-01UTC.";
         }
         if (r.name === "modification_time") {
-            text = "Seconds since1904-01-01UTC.";
+            text = "Seconds since 1904-01-01UTC.";
         }
         if (r.name === "timescale") {
             text = "Ticks per second.";
@@ -435,7 +435,7 @@ function sx_videotail_comment(r, id) {
             text = "Media timescale ticks.";
         }
         if (r.name === "language") {
-            text = "Low15bits encode three5-bit ISO639-2 letters, each plus0x60.";
+            text = "Low 15 bits encode three 5-bit ISO639-2 letters, each plus 0x60.";
         }
         break;
     case 0x60390036:
@@ -448,17 +448,17 @@ function sx_videotail_comment(r, id) {
         break;
     case 0x60390037:
         if (r.name === "flags") {
-            text = "Box-specific24-bit flags.";
+            text = "Box-specific 24-bit flags.";
         }
         break;
     case 0x60390038:
         if (r.name === "flags") {
-            text = "Box-specific24-bit flags.";
+            text = "Box-specific 24-bit flags.";
         }
         break;
     case 0x60390039:
         if (r.name === "flags") {
-            text = "Box-specific24-bit flags.";
+            text = "Box-specific 24-bit flags.";
         }
         if (r.name === "sample_size") {
             text = "Zero selects one size per sample.";
@@ -504,20 +504,20 @@ function sx_videotail_comment(r, id) {
         break;
     case 0x60390043:
         if (r.name === "flags") {
-            text = "Box-specific24-bit flags.";
+            text = "Box-specific 24-bit flags.";
         }
         break;
     case 0x60390044:
         if (r.name === "flags") {
-            text = "Box-specific24-bit flags.";
+            text = "Box-specific 24-bit flags.";
         }
         if (r.name === "balance_fixed8") {
-            text = "Signed8.8 fixed point.";
+            text = "Signed 8.8 fixed point.";
         }
         break;
     case 0x60390045:
         if (r.name === "flags") {
-            text = "Box-specific24-bit flags.";
+            text = "Box-specific 24-bit flags.";
         }
         break;
     case 0x60390046:
@@ -1602,17 +1602,17 @@ function sx_videotail_comment(r, id) {
             text = "Signed offset from Cluster timestamp in track ticks.";
         }
         if (r.name === "flags") {
-            text = "Lacing bits1..2:0none,1Xiph,2fixed,3EBML; SimpleBlock bit7keyframe,bit0discardable.";
+            text = "Lacing bits 1..2:0none,1Xiph,2fixed,3EBML; SimpleBlock bit7keyframe,bit0discardable.";
         }
         break;
     case 0x6039007F:
         if (r.name === "frame_count_minus_one") {
-            text = "Number of frames minus1; lacing requires at least2frames.";
+            text = "Number of frames minus 1; lacing requires at least 2 frames.";
         }
         break;
     case 0x60390080:
         if (r.name === "size_part") {
-            text = "Add255 continuations and a terminating byte below255 to obtain one frame size.";
+            text = "Add 255 continuations and a terminating byte below 255 to obtain one frame size.";
         }
         break;
     case 0x60390081:
@@ -1622,7 +1622,7 @@ function sx_videotail_comment(r, id) {
         break;
     case 0x60390082:
         if (r.name === "first_free_resource_id") {
-            text = "Minus1 means no free resource.";
+            text = "Minus 1 means no free resource.";
         }
         break;
     case 0x60390083:
@@ -1648,7 +1648,7 @@ function sx_videotail_comment(r, id) {
         break;
     case 0x60390087:
         if (r.name === "first_free_resource_id") {
-            text = "Minus1 means no free resource.";
+            text = "Minus 1 means no free resource.";
         }
         break;
     case 0x60390088:

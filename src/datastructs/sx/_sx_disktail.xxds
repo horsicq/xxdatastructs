@@ -225,7 +225,7 @@ function sx_disktail_comment(r, id) {
         } else if (r.name === "extension_and_attributes") {
             s = "7-bit extension; high bits are read-only/system/archive";
         } else if (r.name === "extent_low") {
-            s = "Low5 bits of the logical extent number";
+            s = "Low 5 bits of the logical extent number";
         } else if (r.name === "s1") {
             s = "Reserved unless caller explicitly selected last-record-used semantics";
         } else if (r.name === "extent_high") {
@@ -242,7 +242,7 @@ function sx_disktail_comment(r, id) {
         } else if (r.name === "extension_and_attributes") {
             s = "7-bit extension with encoded flags";
         } else if (r.name === "extent_low") {
-            s = "Low5 bits of logical extent";
+            s = "Low 5 bits of logical extent";
         } else if (r.name === "s1") {
             s = "Caller-dependent final-record byte count or reserved";
         } else if (r.name === "record_count") {
@@ -253,34 +253,34 @@ function sx_disktail_comment(r, id) {
         break;
     case 0x607A000E:
         if (r.name === "file_count_times8") {
-            s = "Stored byte is the directory entry count multiplied by8";
+            s = "Stored byte is the directory entry count multiplied by 8";
         } else if (r.name === "disk_size_high_and_boot") {
-            s = "Bits0..1=sector count high bits; bits4..5=boot option";
+            s = "Bits 0..1=sector count high bits; bits 4..5=boot option";
         } else if (r.name === "disk_sectors_low") {
-            s = "Low8 bits of total256-byte sector count";
+            s = "Low 8 bits of total 256-byte sector count";
         }
         break;
     case 0x607A000F:
         if (r.name === "directory_and_lock") {
-            s = "Low7bits directory qualifier, bit7 locked";
+            s = "Low 7 bits directory qualifier, bit7 locked";
         }
         break;
     case 0x607A0010:
         if (r.name === "load_address_low") {
-            s = "Low16bits of encoded address; Atom native scope requires high bits zero";
+            s = "Low 16 bits of encoded address; Atom native scope requires high bits zero";
         } else if (r.name === "execution_address_low") {
-            s = "Low16bits of encoded address";
+            s = "Low 16 bits of encoded address";
         } else if (r.name === "file_length_low") {
-            s = "Low16bits of byte length";
+            s = "Low 16 bits of byte length";
         } else if (r.name === "high_bits") {
-            s = "Start-sector high2, load high2, length high2, execution high2";
+            s = "Start-sector high 2, load high 2, length high 2, execution high 2";
         } else if (r.name === "start_sector_low") {
-            s = "Low8bits of256-byte sector index";
+            s = "Low 8 bits of 256-byte sector index";
         }
         break;
     case 0x607A0012:
         if (r.name === "sector_bitmap") {
-            s = "One LSB-first bit per1024-byte physical sector";
+            s = "One LSB-first bit per 1024-byte physical sector";
         }
         break;
     case 0x607A0013:
@@ -294,9 +294,9 @@ function sx_disktail_comment(r, id) {
         break;
     case 0x607A0014:
         if (r.name === "start_sector") {
-            s = "Inclusive1024-byte sector number";
+            s = "Inclusive 1024-byte sector number";
         } else if (r.name === "end_sector") {
-            s = "Inclusive1024-byte sector number";
+            s = "Inclusive 1024-byte sector number";
         }
         break;
     case 0x607A0016:
@@ -305,7 +305,7 @@ function sx_disktail_comment(r, id) {
         } else if (r.name === "second_bcd") {
             s = "Packed BCD second";
         } else if (r.name === "frame_bcd") {
-            s = "Packed BCD frame,75frames/second";
+            s = "Packed BCD frame,75 frames/second";
         }
         break;
     case 0x607A0018:
@@ -315,15 +315,15 @@ function sx_disktail_comment(r, id) {
         break;
     case 0x607A0019:
         if (r.name === "type_and_flags") {
-            s = "Low6bits file type,bit6 protection,bit7 hidden";
+            s = "Low 6 bits file type,bit6 protection,bit7 hidden";
         } else if (r.name === "sectors_used") {
             s = "512-byte sectors";
         } else if (r.name === "first_track_and_side") {
-            s = "Bit7 selects side1; remaining bits are cylinder";
+            s = "Bit7 selects side 1; remaining bits are cylinder";
         } else if (r.name === "first_sector") {
-            s = "Sector IDs1..10";
+            s = "Sector IDs 1..10";
         } else if (r.name === "allocation_bitmap") {
-            s = "LSB-first bits map data sectors beginning at side0 track4";
+            s = "LSB-first bits map data sectors beginning at side 0 track 4";
         }
         break;
     case 0x607A001A:
@@ -421,9 +421,9 @@ function sx_disktail_comment(r, id) {
         break;
     case 0x607A002A:
         if (r.name === "creation_time") {
-            s = "Seconds since1904-01-01";
+            s = "Seconds since 1904-01-01";
         } else if (r.name === "modification_time") {
-            s = "Seconds since1904-01-01";
+            s = "Seconds since 1904-01-01";
         } else if (r.name === "bitmap_start_sector") {
             s = "512-byte sector number";
         } else if (r.name === "allocation_search_pointer") {
@@ -431,7 +431,7 @@ function sx_disktail_comment(r, id) {
         } else if (r.name === "allocation_start_sector") {
             s = "512-byte sector number";
         } else if (r.name === "backup_time") {
-            s = "Seconds since1904-01-01";
+            s = "Seconds since 1904-01-01";
         } else if (r.name === "volume_cache_or_embedded_signature") {
             s = "Classic drVCSize cache-size word; HFS+ wrapper uses drEmbedSigWord";
         } else if (r.name === "bitmap_cache_or_embedded_start") {
@@ -463,20 +463,20 @@ function sx_disktail_comment(r, id) {
         break;
     case 0x607A0032:
         if (r.name === "creation_time") {
-            s = "Seconds since1904-01-01";
+            s = "Seconds since 1904-01-01";
         } else if (r.name === "modification_time") {
-            s = "Seconds since1904-01-01";
+            s = "Seconds since 1904-01-01";
         } else if (r.name === "backup_time") {
-            s = "Seconds since1904-01-01";
+            s = "Seconds since 1904-01-01";
         }
         break;
     case 0x607A0033:
         if (r.name === "creation_time") {
-            s = "Seconds since1904-01-01";
+            s = "Seconds since 1904-01-01";
         } else if (r.name === "modification_time") {
-            s = "Seconds since1904-01-01";
+            s = "Seconds since 1904-01-01";
         } else if (r.name === "backup_time") {
-            s = "Seconds since1904-01-01";
+            s = "Seconds since 1904-01-01";
         } else if (r.name === "data_initial_extents") {
             s = "Three allocation block/count pairs";
         } else if (r.name === "resource_initial_extents") {
@@ -489,9 +489,9 @@ function sx_disktail_comment(r, id) {
         } else if (r.name === "password_and_reserved") {
             s = "Native reader excludes password-enabled variants";
         } else if (r.name === "creation_days") {
-            s = "Days since1978-01-01, not a Unix timestamp";
+            s = "Days since 1978-01-01, not a Unix timestamp";
         } else if (r.name === "modification_days") {
-            s = "Days since1978-01-01";
+            s = "Days since 1978-01-01";
         }
         break;
     case 0x607A0036:
@@ -525,15 +525,15 @@ function sx_disktail_comment(r, id) {
         break;
     case 0x607A003C:
         if (r.name === "file_type_information") {
-            s = "Interpretation depends on the SAM file type; primary SAM manual assigns bytes221..231";
+            s = "Interpretation depends on the SAM file type; primary SAM manual assigns bytes 221..231";
         } else if (r.name === "start_page") {
-            s = "Low5bits select the16KiB page";
+            s = "Low 5 bits select the 16KiB page";
         } else if (r.name === "start_offset") {
             s = "Offset within paged address window, not a source offset";
         } else if (r.name === "length_pages") {
             s = "16KiB units";
         } else if (r.name === "length_remainder") {
-            s = "Low14bits are remaining bytes";
+            s = "Low 14 bits are remaining bytes";
         } else if (r.name === "execution_page") {
             s = "255 means no execution entry";
         } else if (r.name === "execution_offset_or_line") {
@@ -545,12 +545,12 @@ function sx_disktail_comment(r, id) {
         } else if (r.name === "disk_identifier") {
             s = "Disk identifier in the first directory entry";
         } else if (r.name === "extra_directory_tracks") {
-            s = "First directory entry; added to the initial4 tracks";
+            s = "First directory entry; added to the initial 4 tracks";
         }
         break;
     case 0x607A003D:
         if (r.name === "length_remainder") {
-            s = "SAM length modulo16KiB; legacy variants use full16-bit length";
+            s = "SAM length modulo 16KiB; legacy variants use full 16-bit length";
         } else if (r.name === "start_offset") {
             s = "Stored paged-window address or type-specific parameter";
         } else if (r.name === "parameter") {
@@ -588,7 +588,7 @@ function sx_disktail_comment(r, id) {
         break;
     case 0x607A0045:
         if (r.name === "exclusive_end_sector") {
-            s = "Exclusive512-byte sector boundary";
+            s = "Exclusive 512-byte sector boundary";
         }
         break;
     case 0x607A0046:
@@ -633,7 +633,7 @@ function sx_disktail_comment(r, id) {
         break;
     case 0x607A004E:
         if (r.name === "file_size") {
-            s = "Stored HxC numeric value; hexadecimal digits after0x prefix";
+            s = "Stored HxC numeric value; hexadecimal digits after 0x prefix";
         }
         break;
     case 0x607A004F:
@@ -643,7 +643,7 @@ function sx_disktail_comment(r, id) {
         break;
     case 0x607A0050:
         if (r.name === "number_of_track") {
-            s = "Stored HxC numeric value; hexadecimal digits after0x prefix";
+            s = "Stored HxC numeric value; hexadecimal digits after 0x prefix";
         }
         break;
     case 0x607A0051:
@@ -653,7 +653,7 @@ function sx_disktail_comment(r, id) {
         break;
     case 0x607A0052:
         if (r.name === "number_of_side") {
-            s = "Stored HxC numeric value; hexadecimal digits after0x prefix";
+            s = "Stored HxC numeric value; hexadecimal digits after 0x prefix";
         }
         break;
     case 0x607A0053:
@@ -663,7 +663,7 @@ function sx_disktail_comment(r, id) {
         break;
     case 0x607A0054:
         if (r.name === "sector_per_track") {
-            s = "Stored HxC numeric value; hexadecimal digits after0x prefix";
+            s = "Stored HxC numeric value; hexadecimal digits after 0x prefix";
         }
         break;
     case 0x607A0055:
@@ -673,7 +673,7 @@ function sx_disktail_comment(r, id) {
         break;
     case 0x607A0056:
         if (r.name === "sector_size") {
-            s = "Stored HxC numeric value; hexadecimal digits after0x prefix";
+            s = "Stored HxC numeric value; hexadecimal digits after 0x prefix";
         }
         break;
     case 0x607A0057:
@@ -683,7 +683,7 @@ function sx_disktail_comment(r, id) {
         break;
     case 0x607A0058:
         if (r.name === "start_sector_id") {
-            s = "Stored HxC numeric value; hexadecimal digits after0x prefix";
+            s = "Stored HxC numeric value; hexadecimal digits after 0x prefix";
         }
         break;
     case 0x607A0059:
@@ -693,7 +693,7 @@ function sx_disktail_comment(r, id) {
         break;
     case 0x607A005A:
         if (r.name === "formatvalue") {
-            s = "Stored HxC numeric value; hexadecimal digits after0x prefix";
+            s = "Stored HxC numeric value; hexadecimal digits after 0x prefix";
         }
         break;
     case 0x607A005B:
@@ -703,7 +703,7 @@ function sx_disktail_comment(r, id) {
         break;
     case 0x607A005C:
         if (r.name === "data_fill") {
-            s = "Stored HxC numeric value; hexadecimal digits after0x prefix";
+            s = "Stored HxC numeric value; hexadecimal digits after 0x prefix";
         }
         break;
     case 0x607A005D:
@@ -713,7 +713,7 @@ function sx_disktail_comment(r, id) {
         break;
     case 0x607A005E:
         if (r.name === "data_offset") {
-            s = "Stored HxC numeric value; byte position in external raw image; hexadecimal digits after0x prefix";
+            s = "Stored HxC numeric value; byte position in external raw image; hexadecimal digits after 0x prefix";
         }
         break;
     case 0x607A005F:
@@ -723,7 +723,7 @@ function sx_disktail_comment(r, id) {
         break;
     case 0x607A0060:
         if (r.name === "sector_id") {
-            s = "Stored HxC numeric value; hexadecimal digits after0x prefix";
+            s = "Stored HxC numeric value; hexadecimal digits after 0x prefix";
         }
         break;
     case 0x607A0061:
@@ -733,7 +733,7 @@ function sx_disktail_comment(r, id) {
         break;
     case 0x607A0062:
         if (r.name === "track_number") {
-            s = "Stored HxC numeric value; hexadecimal digits after0x prefix";
+            s = "Stored HxC numeric value; hexadecimal digits after 0x prefix";
         }
         break;
     case 0x607A0063:
@@ -743,7 +743,7 @@ function sx_disktail_comment(r, id) {
         break;
     case 0x607A0064:
         if (r.name === "side_number") {
-            s = "Stored HxC numeric value; hexadecimal digits after0x prefix";
+            s = "Stored HxC numeric value; hexadecimal digits after 0x prefix";
         }
         break;
     case 0x607A0065:
@@ -755,7 +755,7 @@ function sx_disktail_comment(r, id) {
         if (r.name === "entry_offset") {
             s = "Relative to loaded loader code; not an offset in this image";
         } else if (r.name === "mddf_block") {
-            s = "Absolute512-byte data block number";
+            s = "Absolute 512-byte data block number";
         }
         break;
     case 0x607A0069:
@@ -764,14 +764,14 @@ function sx_disktail_comment(r, id) {
         } else if (r.name === "relative_page") {
             s = "Page index within the logical file";
         } else if (r.name === "forward_link_and_used_high") {
-            s = "Low11bits MDDF-relative next page (2047 terminates); high5bits upper used-byte count";
+            s = "Low 11 bits MDDF-relative next page (2047 terminates); high 5 bits upper used-byte count";
         } else if (r.name === "backward_link_and_used_low") {
-            s = "Low11bits previous page; high5bits lower used-byte count";
+            s = "Low 11 bits previous page; high 5 bits lower used-byte count";
         }
         break;
     case 0x607A006A:
         if (r.name === "volume_id") {
-            s = "Two stored32-bit identifier words";
+            s = "Two stored 32-bit identifier words";
         } else if (r.name === "volume_name_pascal") {
             s = "Length-prefixed Pascal string retained with its length byte";
         } else if (r.name === "padc1") {
@@ -781,19 +781,19 @@ function sx_disktail_comment(r, id) {
         } else if (r.name === "padc2") {
             s = "Stored padding or unused word; not required to be zero";
         } else if (r.name === "creation_time") {
-            s = "Seconds since1901-01-01";
+            s = "Seconds since 1901-01-01";
         } else if (r.name === "copy_creation_time") {
-            s = "Seconds since1901-01-01";
+            s = "Seconds since 1901-01-01";
         } else if (r.name === "copy_time") {
-            s = "Seconds since1901-01-01";
+            s = "Seconds since 1901-01-01";
         } else if (r.name === "scavenge_time") {
-            s = "Seconds since1901-01-01";
+            s = "Seconds since 1901-01-01";
         } else if (r.name === "copy_thread") {
             s = "Copy-chain identifier; not a physical source offset";
         } else if (r.name === "firstblock") {
-            s = "Absolute512-byte block number, not a byte offset";
+            s = "Absolute 512-byte block number, not a byte offset";
         } else if (r.name === "lastblock") {
-            s = "Absolute512-byte block number, not a byte offset";
+            s = "Absolute 512-byte block number, not a byte offset";
         } else if (r.name === "lastfspage") {
             s = "512-byte page number relative to the MDDF, not a byte offset";
         } else if (r.name === "mddf_page") {
@@ -819,13 +819,13 @@ function sx_disktail_comment(r, id) {
         } else if (r.name === "mountinfo_pad") {
             s = "Stored padding or unused word; not required to be zero";
         } else if (r.name === "overmount_stamp") {
-            s = "Two stored32-bit identifier words";
+            s = "Two stored 32-bit identifier words";
         } else if (r.name === "smallmap_offset") {
             s = "Byte displacement in the referenced logical metadata structure";
         } else if (r.name === "hentry_offset") {
             s = "Byte displacement in the referenced logical metadata structure";
         } else if (r.name === "backup_volid") {
-            s = "Two stored32-bit identifier words";
+            s = "Two stored 32-bit identifier words";
         } else if (r.name === "root_page") {
             s = "512-byte page number relative to the MDDF, not a byte offset";
         }
@@ -843,19 +843,19 @@ function sx_disktail_comment(r, id) {
         } else if (r.name === "name_pad") {
             s = "Stored padding or unused word; not required to be zero";
         } else if (r.name === "UID") {
-            s = "Two stored32-bit identifier words";
+            s = "Two stored 32-bit identifier words";
         } else if (r.name === "ftype_pad") {
             s = "Stored padding or unused word; not required to be zero";
         } else if (r.name === "date_created") {
-            s = "Seconds since1901-01-01";
+            s = "Seconds since 1901-01-01";
         } else if (r.name === "date_accessed") {
-            s = "Seconds since1901-01-01";
+            s = "Seconds since 1901-01-01";
         } else if (r.name === "date_modified") {
-            s = "Seconds since1901-01-01";
+            s = "Seconds since 1901-01-01";
         } else if (r.name === "date_backup") {
-            s = "Seconds since1901-01-01";
+            s = "Seconds since 1901-01-01";
         } else if (r.name === "date_scavenged") {
-            s = "Seconds since1901-01-01";
+            s = "Seconds since 1901-01-01";
         } else if (r.name === "unusedi1") {
             s = "Stored padding or unused word; not required to be zero";
         } else if (r.name === "password") {
@@ -866,7 +866,7 @@ function sx_disktail_comment(r, id) {
         break;
     case 0x607A006E:
         if (r.name === "first_page") {
-            s = "MDDF-relative512-byte page number in the native microfloppy variant";
+            s = "MDDF-relative 512-byte page number in the native microfloppy variant";
         }
         break;
     case 0x607A006F:
@@ -888,14 +888,14 @@ function sx_disktail_comment(r, id) {
         break;
     case 0x607A0071:
         if (r.name === "creation_time") {
-            s = "Seconds since1901-01-01";
+            s = "Seconds since 1901-01-01";
         }
         break;
     case 0x607A0072:
         if (r.name === "creation_time") {
-            s = "Seconds since1901-01-01";
+            s = "Seconds since 1901-01-01";
         } else if (r.name === "modification_time") {
-            s = "Seconds since1901-01-01";
+            s = "Seconds since 1901-01-01";
         } else if (r.name === "filesystem_overhead") {
             s = "512-byte pages";
         }
@@ -913,7 +913,7 @@ function sx_disktail_comment(r, id) {
         break;
     case 0x607A0075:
         if (r.name === "record_offset") {
-            s = "Byte displacement within the2048-byte logical catalog node";
+            s = "Byte displacement within the 2048-byte logical catalog node";
         }
         break;
     case 0x607A0076:
@@ -928,16 +928,16 @@ function sx_disktail_comment(r, id) {
         break;
     case 0x607A0078:
         if (r.name === "packed_cluster_links") {
-            s = "Two little-endian12-bit FAT cluster successors; not byte offsets";
+            s = "Two little-endian 12-bit FAT cluster successors; not byte offsets";
         }
         break;
     case 0x607A0079:
         if (r.name === "reserved_legacy") {
             s = "Original DOS2 reserved bytes; later VFAT/NT extensions are not inferred";
         } else if (r.name === "modification_time_packed") {
-            s = "DOS packed time:hour5/minute6/two-second5";
+            s = "DOS packed time:hour 5/minute 6/two-second 5";
         } else if (r.name === "modification_date_packed") {
-            s = "DOS packed date:year since1980/month/day";
+            s = "DOS packed date:year since 1980/month/day";
         } else if (r.name === "first_cluster") {
             s = "FAT12 allocation cluster number";
         }

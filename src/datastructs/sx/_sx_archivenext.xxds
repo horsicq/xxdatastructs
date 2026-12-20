@@ -113,13 +113,13 @@ function sx_archivenext_comment(r, id) {
         break;
     case 0x60770012:
         if (r.name === "creation_time") {
-            text = "Windows FILETIME100ns ticks since1601";
+            text = "Windows FILETIME100ns ticks since 1601";
         }
         if (r.name === "access_time") {
-            text = "Windows FILETIME100ns ticks since1601";
+            text = "Windows FILETIME100ns ticks since 1601";
         }
         if (r.name === "modification_time") {
-            text = "Windows FILETIME100ns ticks since1601";
+            text = "Windows FILETIME100ns ticks since 1601";
         }
         break;
     case 0x60770016:
@@ -203,7 +203,7 @@ function sx_archivenext_comment(r, id) {
         break;
     case 0x60770032:
         if (r.name === "marker") {
-            text = "Native-supported value32";
+            text = "Native-supported value 32";
         }
         if (r.name === "timestamp") {
             text = "Stored timestamp; epoch not established";
@@ -290,7 +290,7 @@ function sx_archivenext_comment(r, id) {
             text = "Bit0 selects single/double hash-table copies; bit1 selects top copy";
         }
         if (r.name === "file_table_blocks") {
-            text = "Number of4096-byte logical blocks";
+            text = "Number of 4096-byte logical blocks";
         }
         if (r.name === "first_file_table_block") {
             text = "Logical block index";
@@ -320,7 +320,7 @@ function sx_archivenext_comment(r, id) {
         break;
     case 0x60770056:
         if (r.name === "name_length_flags") {
-            text = "Low6 bits=name byte count;0x40=consecutive;0x80=directory";
+            text = "Low 6 bits=name byte count;0x40=consecutive;0x80=directory";
         }
         if (r.name === "allocated_blocks") {
             text = "4096-byte logical blocks";
@@ -348,7 +348,7 @@ function sx_archivenext_comment(r, id) {
             text = "Stored checksum or digest";
         }
         if (r.name === "compressed_size") {
-            text = "Level1 includes extended headers";
+            text = "Level 1 includes extended headers";
         }
         break;
     case 0x60770059:
@@ -358,7 +358,7 @@ function sx_archivenext_comment(r, id) {
         break;
     case 0x6077005C:
         if (r.name === "extension_type") {
-            text = "0=header CRC16;1=replacement filename;2=directory with0xff separators";
+            text = "0=header CRC16;1=replacement filename;2=directory with 0xff separators";
         }
         break;
     case 0x6077005E:
@@ -368,7 +368,7 @@ function sx_archivenext_comment(r, id) {
         break;
     case 0x6077005F:
         if (r.name === "stored_size") {
-            text = "Physical extent minus12; includes checksum word";
+            text = "Physical extent minus 12; includes checksum word";
         }
         if (r.name === "xor_checksum") {
             text = "Stored checksum or digest";
@@ -376,12 +376,12 @@ function sx_archivenext_comment(r, id) {
         break;
     case 0x60770060:
         if (r.name === "stored_size") {
-            text = "Physical extent minus8; includes final checksum and size words";
+            text = "Physical extent minus 8; includes final checksum and size words";
         }
         break;
     case 0x60770062:
         if (r.name === "encoded_size") {
-            text = "XOR with0x4d443131 gives two repeated16-bit plaintext lengths";
+            text = "XOR with 0x4d443131 gives two repeated 16-bit plaintext lengths";
         }
         break;
     case 0x60770064:
@@ -391,7 +391,7 @@ function sx_archivenext_comment(r, id) {
         break;
     case 0x60770065:
         if (r.name === "encoded_header") {
-            text = "Whole transformed record header: decoded marker16, length32 and name10; byte rotations and previous-byte mixing prevent independent ciphertext-field semantics";
+            text = "Whole transformed record header: decoded marker 16, length 32 and name 10; byte rotations and previous-byte mixing prevent independent ciphertext-field semantics";
         }
         break;
     case 0x60770066:
@@ -404,10 +404,10 @@ function sx_archivenext_comment(r, id) {
             text = "Relative to data area";
         }
         if (r.name === "name_offset_flags") {
-            text = "Low24 bits=name-table-relative offset; physical name begins two bytes later";
+            text = "Low 24 bits=name-table-relative offset; physical name begins two bytes later";
         }
         if (r.name === "directory_offset_flags") {
-            text = "Low24 bits=name-table-relative offset; zero=no parent";
+            text = "Low 24 bits=name-table-relative offset; zero=no parent";
         }
         break;
     case 0x6077006E:

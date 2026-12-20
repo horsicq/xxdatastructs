@@ -94,9 +94,9 @@ function sx_systemtail_comment(r, id) {
         case 76:
             return sxSetComment(r, "Stored track");
         case 250:
-            return sxSetComment(r, "Omitted track; restored with byte0xF6");
+            return sxSetComment(r, "Omitted track; restored with byte 0xF6");
         case 254:
-            return sxSetComment(r, "Omitted track; restored with byte0xF6");
+            return sxSetComment(r, "Omitted track; restored with byte 0xF6");
         default:
             break;
         }
@@ -390,7 +390,7 @@ function sx_systemtail_comment(r, id) {
         break;
     case 0x60370037:
         if (r.name === "extra_bit_cells") {
-            s = "Signed adjustment; with disk flags0x1080 and zero speed bits it instead gives total bit-cell count.";
+            s = "Signed adjustment; with disk flags 0x1080 and zero speed bits it instead gives total bit-cell count.";
         }
         break;
     case 0x60370038:

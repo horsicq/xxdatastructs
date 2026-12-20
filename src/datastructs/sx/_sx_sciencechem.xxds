@@ -326,13 +326,13 @@ function sx_sciencechem_comment(r, id) {
     case 0x6061005F:
         return sxSetComment(r, "0: positions; 1: positions and velocities; 2: positions, velocities and forces.");
     case 0x60610060:
-        return sxSetComment(r, "DL_POLY periodic boundary code; native accepts0..3.");
+        return sxSetComment(r, "DL_POLY periodic boundary code; native accepts 0..3.");
     case 0x60610061:
-        return sxSetComment(r, "Periodicity dimension0..3.");
+        return sxSetComment(r, "Periodicity dimension 0..3.");
     case 0x60610062:
-        return sxSetComment(r, "CRYSTAL physical geometry header code; native accepts1.");
+        return sxSetComment(r, "CRYSTAL physical geometry header code; native accepts 1.");
     case 0x60610063:
-        return sxSetComment(r, "CRYSTAL physical geometry header code; native accepts1.");
+        return sxSetComment(r, "CRYSTAL physical geometry header code; native accepts 1.");
     case 0x60610064:
         return sxSetComment(r, "CRYSTAL optional energy or energy-change value; units belong to the producing calculation.");
     case 0x60610065:
@@ -388,7 +388,7 @@ function sx_sciencechem_comment(r, id) {
     case 0x60610082:
         return sxSetComment(r, "One-based index of the first atom in the residue.");
     case 0x60610083:
-        return sxSetComment(r, "AMBER stored charge; divide by18.2223 for elementary-charge units.");
+        return sxSetComment(r, "AMBER stored charge; divide by 18.2223 for elementary-charge units.");
     case 0x60610084:
         return sxSetComment(r, "Atomic mass in unified atomic mass units.");
     case 0x60610085:

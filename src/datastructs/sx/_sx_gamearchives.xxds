@@ -431,7 +431,7 @@ function sx_gamearchives_comment(r, id) {
         return sxSetComment(r, "Physical string or name-pool byte; character encoding and terminators are preserved.");
     }
     if (id === sxga_encoded_name_byte.id && r.name === "byte") {
-        return sxSetComment(r, "Physical filename byte; Wintermute version2 names are XOR0x44 encoded.");
+        return sxSetComment(r, "Physical filename byte; Wintermute version 2 names are XOR0x44 encoded.");
     }
     if (id === sxga_offset32.id && r.name === "offset") {
         return sxSetComment(r, "Byte offset relative to the start of this archive.");
@@ -452,7 +452,7 @@ function sx_gamearchives_comment(r, id) {
         return sxSetComment(r, "Stored Unix timestamp in seconds.");
     }
     if (id === sxga_cat_entry.id && r.name === "dos_timestamp") {
-        return sxSetComment(r, "Packed DOS date (high16) and time (low16); retain the stored word.");
+        return sxSetComment(r, "Packed DOS date (high 16) and time (low 16); retain the stored word.");
     }
     if (id === sxga_cat_entry.id && r.name === "data_offset") {
         return sxSetComment(r, "Byte offset relative to the start of this archive.");
@@ -488,7 +488,7 @@ function sx_gamearchives_comment(r, id) {
         return sxSetComment(r, "Physical stored block index, multiplied by block_bytes after the aligned index table; this is not a byte offset.");
     }
     if (id === sxga_stunts_header.id && r.name === "passes") {
-        return sxSetComment(r, "Bit7 marks the wrapper; low7 bits give the pass count.");
+        return sxSetComment(r, "Bit7 marks the wrapper; low 7 bits give the pass count.");
     }
     if (id === sxga_stunts_header.id && r.name === "decoded_bytes") {
         return sxSetComment(r, "Final decoded size in bytes; subsequent passes are inside decoded data.");
@@ -497,10 +497,10 @@ function sx_gamearchives_comment(r, id) {
         return sxSetComment(r, "Stored source-length value; native decoding is bounded by the physical input extent.");
     }
     if (id === sxga_stunts_rle.id && r.name === "escape_flags") {
-        return sxSetComment(r, "Low7 bits: escape-byte count; bit7 disables the sequence-repeat layer.");
+        return sxSetComment(r, "Low 7 bits: escape-byte count; bit7 disables the sequence-repeat layer.");
     }
     if (id === sxga_stunts_vle.id && r.name === "level_flags") {
-        return sxSetComment(r, "Low7 bits: code-width levels; bit7: delta-coded alphabet.");
+        return sxSetComment(r, "Low 7 bits: code-width levels; bit7: delta-coded alphabet.");
     }
     if (id === sxga_silmarils_header_le.id && r.name === "decoded_bytes") {
         return sxSetComment(r, "Stored decoded size includes the six-byte resource header.");
@@ -533,10 +533,10 @@ function sx_gamearchives_comment(r, id) {
         return sxSetComment(r, "Byte offset relative to the start of this archive.");
     }
     if (id === sxga_dcp_entry2.id && r.name === "timestamp_low") {
-        return sxSetComment(r, "Low32 bits of the stored two-word timestamp; preserve the split representation.");
+        return sxSetComment(r, "Low 32 bits of the stored two-word timestamp; preserve the split representation.");
     }
     if (id === sxga_dcp_entry2.id && r.name === "timestamp_high") {
-        return sxSetComment(r, "High32 bits of the stored two-word timestamp; preserve the split representation.");
+        return sxSetComment(r, "High 32 bits of the stored two-word timestamp; preserve the split representation.");
     }
     if (id === sxga_far_header.id && r.name === "manifest_offset") {
         return sxSetComment(r, "Byte offset relative to the start of this archive.");
@@ -617,19 +617,19 @@ function sx_gamearchives_comment(r, id) {
         return sxSetComment(r, "Byte offset relative to the start of this archive.");
     }
     if (id === sxga_ipak_local_crumb.id && r.name === "dos_time") {
-        return sxSetComment(r, "Packed DOS time: hours5, minutes6, two-second count5.");
+        return sxSetComment(r, "Packed DOS time: hours 5, minutes 6, two-second count 5.");
     }
     if (id === sxga_ipak_local_crumb.id && r.name === "dos_date") {
-        return sxSetComment(r, "Packed DOS date: year since1980, month4, day5.");
+        return sxSetComment(r, "Packed DOS date: year since 1980, month 4, day 5.");
     }
     if (id === sxga_ipak_local_crumb.id && r.name === "crc32_low") {
-        return sxSetComment(r, "Stored low16 bits of an unverified CRC32; crumbs can be reused by producers.");
+        return sxSetComment(r, "Stored low 16 bits of an unverified CRC32; crumbs can be reused by producers.");
     }
     if (id === sxga_ipak_central_crumb.id && r.name === "dos_time") {
-        return sxSetComment(r, "Packed DOS time: hours5, minutes6, two-second count5.");
+        return sxSetComment(r, "Packed DOS time: hours 5, minutes 6, two-second count 5.");
     }
     if (id === sxga_ipak_central_crumb.id && r.name === "dos_date") {
-        return sxSetComment(r, "Packed DOS date: year since1980, month4, day5.");
+        return sxSetComment(r, "Packed DOS date: year since 1980, month 4, day 5.");
     }
     if (id === sxga_bsp_lump.id && r.name === "data_offset") {
         return sxSetComment(r, "Byte offset relative to the start of this archive.");
@@ -807,9 +807,9 @@ function sx_gamearchives_comment(r, id) {
     if (id === sxga_dcp_header.id && r.name === "package_version") {
         switch (sxVarU64(r.value)) {
         case 256:
-            return sxSetComment(r, "Wintermute DCP version1");
+            return sxSetComment(r, "Wintermute DCP version 1");
         case 512:
-            return sxSetComment(r, "Wintermute DCP version2");
+            return sxSetComment(r, "Wintermute DCP version 2");
         default:
             break;
         }

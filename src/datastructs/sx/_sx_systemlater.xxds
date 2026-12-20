@@ -276,7 +276,7 @@ function sx_systemlater_comment(r, id) {
         break;
     case 0x60330024:
         if (r.name === "offset_and_density") {
-            s = "Low14 bits are track-relative byte offset; bit15 marks MFM; remaining flag bit retained.";
+            s = "Low 14 bits are track-relative byte offset; bit15 marks MFM; remaining flag bit retained.";
         }
         break;
     case 0x60330025:
@@ -461,12 +461,12 @@ function sx_systemlater_comment(r, id) {
         break;
     case 0x60330051:
         if (r.name === "table_index_and_flags") {
-            s = "Zero is unallocated; 0x10000000 in the high word identifies a low32-bit table index.";
+            s = "Zero is unallocated; 0x10000000 in the high word identifies a low 32-bit table index.";
         }
         break;
     case 0x60330052:
         if (r.name === "grain_index_and_type") {
-            s = "High nibble: 0 unallocated, 1 unmapped, 2 zero, 3 allocated; allocated index uses bits48..59 as low12 and bits0..47 as upper bits.";
+            s = "High nibble: 0 unallocated, 1 unmapped, 2 zero, 3 allocated; allocated index uses bits 48..59 as low 12 and bits 0..47 as upper bits.";
         }
         break;
     case 0x60330053:

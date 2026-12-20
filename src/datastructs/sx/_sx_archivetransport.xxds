@@ -11,325 +11,325 @@ function sx_archivetransport_comment(r, id) {
     var text = null;
     switch (id) {
     case 0x60890001:
-        text = "Payload excludes padding; chunk payload is rounded up to16bytes. Header CRC32 zeros its own field, retaining payload CRC32.";
+        text = "Payload excludes padding; chunk payload is rounded up to 16 bytes. Header CRC32 zeros its own field, retaining payload CRC32.";
         break;
     case 0x60890002:
-        text = "Flag1 encrypts bytes32..79 and DGCC headers/payloads. Unknown physical bytes are retained without invented semantics.";
+        text = "Flag 1 encrypts bytes 32..79 and DGCC headers/payloads. Unknown physical bytes are retained without invented semantics.";
         break;
     case 0x60890004:
-        text = "Method0: exactly uncompressed_size stored bytes follow.";
+        text = "Method 0: exactly uncompressed_size stored bytes follow.";
         break;
     case 0x60890005:
-        text = "Method1 entropy/LZP streams follow. BWT index is an index, not a file offset; high flags encode integration order.";
+        text = "Method 1 entropy/LZP streams follow. BWT index is an index, not a file offset; high flags encode integration order.";
         break;
     case 0x60890006:
-        text = "Method2: plane_count consecutive stored/compressed units; decoded bytes are interleaved.";
+        text = "Method 2: plane_count consecutive stored/compressed units; decoded bytes are interleaved.";
         break;
     case 0x60890008:
         text = "Physical first LSB of each byte-aligned element; native reader does not assign a semantic meaning.";
         break;
     case 0x60890009:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x6089000A:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x6089000B:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x6089000C:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x6089000D:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x6089000E:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x6089000F:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890010:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890011:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890012:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890013:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890014:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890015:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890016:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890017:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890018:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890019:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x6089001A:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x6089001B:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x6089001C:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x6089001D:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x6089001E:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x6089001F:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890020:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890021:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890022:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890023:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890024:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890025:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890026:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890027:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890028:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890029:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x6089002A:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x6089002B:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x6089002C:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x6089002D:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x6089002E:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x6089002F:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890030:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890031:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890032:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890033:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890034:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890035:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890036:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890037:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890038:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890039:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x6089003A:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x6089003B:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x6089003C:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x6089003D:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x6089003E:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x6089003F:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890040:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890041:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890042:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890043:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890044:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890045:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890046:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890047:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890048:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890049:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x6089004A:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x6089004B:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x6089004C:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x6089004D:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x6089004E:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x6089004F:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890050:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890051:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890052:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890053:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890054:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890055:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890056:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890057:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890058:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890059:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x6089005A:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x6089005B:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x6089005C:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x6089005D:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x6089005E:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x6089005F:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890060:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890061:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890062:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890063:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890064:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890065:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890066:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890067:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890068:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x60890069:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x6089006A:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x6089006B:
-        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
+        text = "P2 integer: LSB-first unary one-count, then bits through that many ones, minus 1. Original byte window is retained; adjacent bit fields may share its boundary bytes.";
         break;
     case 0x6089006C:
-        text = "First4-byte trailing chunk: big-endian decoded-stream CRC32; stored value only.";
+        text = "First 4-byte trailing chunk: big-endian decoded-stream CRC32; stored value only.";
         break;
     case 0x6089006E:
-        text = "ASCII digit1..9 encodes maximum block size in100000-byte units.";
+        text = "ASCII digit 1..9 encodes maximum block size in 100000-byte units.";
         break;
     case 0x6089006F:
         text = "First data block physical prefix only. BWT original pointer is a row index. Later variable-bit blocks and Huffman payload remain raw.";

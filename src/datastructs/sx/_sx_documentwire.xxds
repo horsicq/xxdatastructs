@@ -104,12 +104,12 @@ function sx_documentwire_comment(r, id) {
         }
         break;
     case 0x60740003:
-        if (!sxSetComment(r, "Ring position is an index in the 4096-byte LZSS dictionary. Match length equals the encoded length_code plus2; neither field is a source-file offset.")) {
+        if (!sxSetComment(r, "Ring position is an index in the 4096-byte LZSS dictionary. Match length equals the encoded length_code plus 2; neither field is a source-file offset.")) {
             return false;
         }
         break;
     case 0x60740004:
-        if (!sxSetComment(r, "A zero12-bit position following flag0 terminates the compressed stream.")) {
+        if (!sxSetComment(r, "A zero 12-bit position following flag 0 terminates the compressed stream.")) {
             return false;
         }
         break;
@@ -119,12 +119,12 @@ function sx_documentwire_comment(r, id) {
         }
         break;
     case 0x60740006:
-        if (!sxSetComment(r, "Ring position is an index in the 4096-byte LZSS dictionary. Match length equals the encoded length_code plus2; neither field is a source-file offset.")) {
+        if (!sxSetComment(r, "Ring position is an index in the 4096-byte LZSS dictionary. Match length equals the encoded length_code plus 2; neither field is a source-file offset.")) {
             return false;
         }
         break;
     case 0x60740007:
-        if (!sxSetComment(r, "A zero12-bit position following flag0 terminates the compressed stream.")) {
+        if (!sxSetComment(r, "A zero 12-bit position following flag 0 terminates the compressed stream.")) {
             return false;
         }
         break;
@@ -134,12 +134,12 @@ function sx_documentwire_comment(r, id) {
         }
         break;
     case 0x60740009:
-        if (!sxSetComment(r, "Ring position is an index in the 4096-byte LZSS dictionary. Match length equals the encoded length_code plus2; neither field is a source-file offset.")) {
+        if (!sxSetComment(r, "Ring position is an index in the 4096-byte LZSS dictionary. Match length equals the encoded length_code plus 2; neither field is a source-file offset.")) {
             return false;
         }
         break;
     case 0x6074000A:
-        if (!sxSetComment(r, "A zero12-bit position following flag0 terminates the compressed stream.")) {
+        if (!sxSetComment(r, "A zero 12-bit position following flag 0 terminates the compressed stream.")) {
             return false;
         }
         break;
@@ -149,12 +149,12 @@ function sx_documentwire_comment(r, id) {
         }
         break;
     case 0x6074000C:
-        if (!sxSetComment(r, "Ring position is an index in the 4096-byte LZSS dictionary. Match length equals the encoded length_code plus2; neither field is a source-file offset.")) {
+        if (!sxSetComment(r, "Ring position is an index in the 4096-byte LZSS dictionary. Match length equals the encoded length_code plus 2; neither field is a source-file offset.")) {
             return false;
         }
         break;
     case 0x6074000D:
-        if (!sxSetComment(r, "A zero12-bit position following flag0 terminates the compressed stream.")) {
+        if (!sxSetComment(r, "A zero 12-bit position following flag 0 terminates the compressed stream.")) {
             return false;
         }
         break;
@@ -164,12 +164,12 @@ function sx_documentwire_comment(r, id) {
         }
         break;
     case 0x6074000F:
-        if (!sxSetComment(r, "Ring position is an index in the 4096-byte LZSS dictionary. Match length equals the encoded length_code plus2; neither field is a source-file offset.")) {
+        if (!sxSetComment(r, "Ring position is an index in the 4096-byte LZSS dictionary. Match length equals the encoded length_code plus 2; neither field is a source-file offset.")) {
             return false;
         }
         break;
     case 0x60740010:
-        if (!sxSetComment(r, "A zero12-bit position following flag0 terminates the compressed stream.")) {
+        if (!sxSetComment(r, "A zero 12-bit position following flag 0 terminates the compressed stream.")) {
             return false;
         }
         break;
@@ -179,12 +179,12 @@ function sx_documentwire_comment(r, id) {
         }
         break;
     case 0x60740012:
-        if (!sxSetComment(r, "Ring position is an index in the 4096-byte LZSS dictionary. Match length equals the encoded length_code plus2; neither field is a source-file offset.")) {
+        if (!sxSetComment(r, "Ring position is an index in the 4096-byte LZSS dictionary. Match length equals the encoded length_code plus 2; neither field is a source-file offset.")) {
             return false;
         }
         break;
     case 0x60740013:
-        if (!sxSetComment(r, "A zero12-bit position following flag0 terminates the compressed stream.")) {
+        if (!sxSetComment(r, "A zero 12-bit position following flag 0 terminates the compressed stream.")) {
             return false;
         }
         break;
@@ -194,12 +194,12 @@ function sx_documentwire_comment(r, id) {
         }
         break;
     case 0x60740015:
-        if (!sxSetComment(r, "Ring position is an index in the 4096-byte LZSS dictionary. Match length equals the encoded length_code plus2; neither field is a source-file offset.")) {
+        if (!sxSetComment(r, "Ring position is an index in the 4096-byte LZSS dictionary. Match length equals the encoded length_code plus 2; neither field is a source-file offset.")) {
             return false;
         }
         break;
     case 0x60740016:
-        if (!sxSetComment(r, "A zero12-bit position following flag0 terminates the compressed stream.")) {
+        if (!sxSetComment(r, "A zero 12-bit position following flag 0 terminates the compressed stream.")) {
             return false;
         }
         break;
@@ -209,12 +209,12 @@ function sx_documentwire_comment(r, id) {
         }
         break;
     case 0x60740018:
-        if (!sxSetComment(r, "Ring position is an index in the 4096-byte LZSS dictionary. Match length equals the encoded length_code plus2; neither field is a source-file offset.")) {
+        if (!sxSetComment(r, "Ring position is an index in the 4096-byte LZSS dictionary. Match length equals the encoded length_code plus 2; neither field is a source-file offset.")) {
             return false;
         }
         break;
     case 0x60740019:
-        if (!sxSetComment(r, "A zero12-bit position following flag0 terminates the compressed stream.")) {
+        if (!sxSetComment(r, "A zero 12-bit position following flag 0 terminates the compressed stream.")) {
             return false;
         }
         break;
@@ -229,7 +229,7 @@ function sx_documentwire_comment(r, id) {
         }
         break;
     case 0x6074002C:
-        if (!sxSetComment(r, "The physical marker is exactly14 ASCII bytes, without a terminating NUL.")) {
+        if (!sxSetComment(r, "The physical marker is exactly 14 ASCII bytes, without a terminating NUL.")) {
             return false;
         }
         break;

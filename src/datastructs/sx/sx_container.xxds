@@ -3,6 +3,7 @@
 //
 // Schema script, generated once from src/formats/xx_format_schema_container.c and its format files of the retired C schema engine
 // (transpiler sx2xxds). This file is now the source of truth and may be edited by hand; RULES.md applies.
+// RIFF is served by webp.xxds, which includes this script and hands it every RIFF form except WEBP.
 
 include("_sx");
 include("_sx_types");
@@ -23,7 +24,7 @@ include("_sx_container_sqlite_wal");
 include("_sx_container_woff");
 include("_sx_container_woff2");
 
-function fileTypes() { return ["RIFF", "FLAC", "OGG", "AIFF", "SFNT", "WOFF", "WOFF2", "PCAP", "SQLITE3", "SQLITE_WAL",
+function fileTypes() { return ["FLAC", "OGG", "AIFF", "SFNT", "WOFF", "WOFF2", "PCAP", "SQLITE3", "SQLITE_WAL",
     "AUDIO_AU", "SOUNDFONT2", "AUDIO_RIFX_WAVE", "AUDIO_WWISE_WEM", "AUDIO_RIFF_IMA"]; }
 
 var sx_container_layouts = [sx_c_riff_header_le, sx_c_riff_header_be, sx_c_riff_chunk_header_le, sx_c_riff_chunk_header_be,

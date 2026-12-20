@@ -168,6 +168,19 @@ static xxds_script *g_xxds_scripts;
 static char g_xxds_directory[1024];
 static char g_xxds_error[512];
 
+/* The reader whose base info failed last, so that a reader that rejects a damaged file is parsed once, not once
+ * for every record list (one failed parse can cost as much as listing the whole file: a truncated OpenEXR
+ * checked its 1782 scan-line chunks again for each of its 1780 occurrences). Guarded by g_xxds_mutex. */
+static struct {
+    bool used;
+    const Abstractformat *format;
+    const xx_io_device *device;
+    int64_t base;
+    int64_t total;
+    xx_file_type_t type;
+    bool mapped;
+} g_xxds_failed;
+
 static const char xxds_boot[] =
     /* Format.memo(key, fn): fn() computed once per file and reader (RULES.md, section 5). The host keeps
      * the values, not the script: they are dropped as soon as a call runs on another file. */
@@ -233,6 +246,46 @@ static bool xxds_lock(void)
 static void xxds_unlock(void)
 {
     xx_mutex_unlock(g_xxds_mutex);
+}
+
+/* Under the lock: whether g_xxds_failed is this reader in its current state, or (store) makes it so. */
+static bool xxds_failed_match(const Abstractformat *format, bool store)
+{
+    int64_t total = format->device ? xx_io_total_size(format->device) : -1;
+    if (store) {
+        g_xxds_failed.used = true;
+        g_xxds_failed.format = format;
+        g_xxds_failed.device = format->device;
+        g_xxds_failed.base = format->base_address;
+        g_xxds_failed.total = total;
+        g_xxds_failed.type = format->file_type;
+        g_xxds_failed.mapped = format->is_mapped;
+        return true;
+    }
+    return g_xxds_failed.used && g_xxds_failed.format == format && g_xxds_failed.device == format->device &&
+           g_xxds_failed.base == format->base_address && g_xxds_failed.total == total && g_xxds_failed.type == format->file_type &&
+           g_xxds_failed.mapped == format->is_mapped;
+}
+
+/* Remembers whether the base info of a reader failed (xx_format_create_data_structs_reading tried it). */
+static void xxds_note_base_info(const Abstractformat *format, xx_pd_struct *pd)
+{
+    if (!format || (pd && xx_pd_is_stopped(pd)) || !xxds_lock()) return;
+    if (!format->base_info_handled) (void)xxds_failed_match(format, true);
+    else if (xxds_failed_match(format, false)) g_xxds_failed.used = false;
+    xxds_unlock();
+}
+
+/* The base info a record list may use (Format.size(), the reader's tables): tried when the reader was not
+ * parsed yet, but not again after it failed for this reader. Not under the lock (the reader may read). */
+static void xxds_base_info(Abstractformat *format, xx_pd_struct *pd)
+{
+    bool failed;
+    if (!format || format->base_info_handled || !xxds_lock()) return;
+    failed = xxds_failed_match(format, false);
+    xxds_unlock();
+    if (failed) return;
+    if (!xx_format_handle_base_info(format, pd)) xxds_note_base_info(format, pd);
 }
 
 static void xxds_set_error(const char *script, const char *message)
@@ -1563,6 +1616,7 @@ static xx_data_struct_state *xxds_create_structs(Abstractformat *outer, xx_pd_st
     Abstractformat *format = outer ? xx_xxds_reader_inner(outer, pd) : NULL, *canonical = NULL;
     xx_data_struct_state *state;
     if (!format || !xx_xxds_reader_alias_open(format, pd, &canonical)) return NULL;
+    xxds_note_base_info(outer, pd);
     state = xxds_create_structs_on(outer, canonical ? canonical : format, pd);
     xx_xxds_reader_alias_close(canonical); /* the occurrence list does not refer to the reader */
     return state;
@@ -1800,8 +1854,10 @@ static xx_data_struct_record_state *xxds_create_records_on(Abstractformat *outer
 
 static xx_data_struct_record_state *xxds_create_records(Abstractformat *outer, const xx_data_struct *ds, xx_pd_struct *pd)
 {
-    Abstractformat *format = outer ? xx_xxds_reader_inner(outer, pd) : NULL, *canonical = NULL;
+    Abstractformat *format, *canonical = NULL;
     xx_data_struct_record_state *state;
+    xxds_base_info(outer, pd);
+    format = outer ? xx_xxds_reader_inner(outer, pd) : NULL;
     if (!format || !xx_xxds_reader_alias_open(format, pd, &canonical)) return NULL;
     state = xxds_create_records_on(outer, canonical ? canonical : format, ds, pd);
     if (state) ((xxds_records *)state->internal_state)->owned = canonical; /* records are decoded lazily from it */

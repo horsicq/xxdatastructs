@@ -305,7 +305,7 @@ function sx_musicmaker_comment(r, id) {
         s = "0xFF selects the original extended eight-channel serialization; it is not a channel count.";
     }
     if (!sxStrcmp(n, "enabled_channels")) {
-        s = "One enable bit per playback channel; bit0 through bit7 select channels0 through7. Only enabled channels have order lists.";
+        s = "One enable bit per playback channel; bit0 through bit7 select channels 0 through 7. Only enabled channels have order lists.";
     }
     if (!sxStrcmp(n, "mixer_type")) {
         s = "Stored original mixer selection/control byte; the 2017 player may substitute a different runtime mixer.";
@@ -323,16 +323,16 @@ function sx_musicmaker_comment(r, id) {
         s = "0xFE marks the extended-song optional metadata block.";
     }
     if (!sxStrcmp(n, "extension_bytes")) {
-        s = id === sxmmkr_musicmaker_standard_extension.id ? "Byte length starting at this length word, skipped before the first standard-song order list." : "Byte length starting at the 0xFE marker, including its four-byte prefix; the author string occupies the next32 bytes when present. Original ADDA.W sign-extends this value, so high-bit extents are preserved but not followed.";
+        s = id === sxmmkr_musicmaker_standard_extension.id ? "Byte length starting at this length word, skipped before the first standard-song order list." : "Byte length starting at the 0xFE marker, including its four-byte prefix; the author string occupies the next 32 bytes when present. Original ADDA.W sign-extends this value, so high-bit extents are preserved but not followed.";
     }
     if (!sxStrcmp(n, "opaque_control")) {
         s = "Original physically stored extension control byte; no unsupported meaning is assigned.";
     }
     if (!sxStrcmp(n, "author")) {
-        s = "Original fixed32-byte author text; bytes after the first NUL remain preserved in raw_value.";
+        s = "Original fixed 32-byte author text; bytes after the first NUL remain preserved in raw_value.";
     }
     if (!sxStrcmp(n, "title")) {
-        s = "Original fixed20-byte song title; bytes after the first NUL remain preserved in raw_value.";
+        s = "Original fixed 20-byte song title; bytes after the first NUL remain preserved in raw_value.";
     }
     if (!sxStrcmp(n, "start_order_index") || !sxStrcmp(n, "loop_order_index")) {
         s = "Stored per-channel order-list index. Original player multiplies by two to address word entries; this is not a stored byte offset.";
@@ -341,7 +341,7 @@ function sx_musicmaker_comment(r, id) {
         s = "Original macro index; 999 ends this channel's order list. Variable macro command bytes remain raw.";
     }
     if (!sxStrcmp(n, "instrument_count")) {
-        s = "Number of eight-byte instrument descriptors in the marked SEI1XX bank; bounded supported source scope is1..36.";
+        s = "Number of eight-byte instrument descriptors in the marked SEI1XX bank; bounded supported source scope is 1..36.";
     }
     if (!sxStrcmp(n, "sample_bytes")) {
         s = "Decoded sample byte length. For PINS/IP the physical packed bytes remain raw and no decoded positions are exposed.";
@@ -359,7 +359,7 @@ function sx_musicmaker_comment(r, id) {
         s = "Original signed processing-state word before uncompressed samples (decompressor initializes zero; player changes it to -1 after preparation).";
     }
     if (!sxStrcmp(n, "delta_bits")) {
-        s = "Bits per packed delta index, scoped to1..8. Each nonempty sample occupies floor(bits*decoded_sample_bytes/8)+1 physical bytes in the original decoder, including its extra byte at exact boundaries.";
+        s = "Bits per packed delta index, scoped to 1..8. Each nonempty sample occupies floor(bits*decoded_sample_bytes/8)+1 physical bytes in the original decoder, including its extra byte at exact boundaries.";
     }
     if (!sxStrcmp(n, "delta")) {
         s = "Stored signed eight-bit modular sample delta selected by packed indices; delta table has 2^delta_bits entries.";

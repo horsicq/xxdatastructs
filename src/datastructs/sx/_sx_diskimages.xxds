@@ -40,10 +40,10 @@ function sx_diskimages_comment(r, id) {
             text = "0=double, 1=high, 2=extended.";
         }
         if (r.name === "dos_time") {
-            text = "Packed DOS time: hours bits11..15, minutes bits5..10, two-second units bits0..4.";
+            text = "Packed DOS time: hours bits 11..15, minutes bits 5..10, two-second units bits 0..4.";
         }
         if (r.name === "dos_date") {
-            text = "Packed DOS date: year since1980 bits9..15, month bits5..8, day bits0..4.";
+            text = "Packed DOS date: year since 1980 bits 9..15, month bits 5..8, day bits 0..4.";
         }
         if (r.name === "first_sector_minus_one") {
             text = "First sector ID is this encoded value plus one.";
@@ -52,7 +52,7 @@ function sx_diskimages_comment(r, id) {
             text = "Signed track skew; negative values select alternating sides.";
         }
         if (r.name === "header_checksum") {
-            text = "Sum of all 133 header bytes modulo256 is zero.";
+            text = "Sum of all 133 header bytes modulo 256 is zero.";
         }
         break;
     case 0x60150007:
@@ -96,7 +96,7 @@ function sx_diskimages_comment(r, id) {
             text = "Nominal sector size is 128 << value bytes.";
         }
         if (r.name === "flags") {
-            text = "Bit7=deleted data; bits0..5 record valid CRC for 128 through4096-byte reads; bit6 reserved.";
+            text = "Bit7=deleted data; bits 0..5 record valid CRC for 128 through 4096-byte reads; bit6 reserved.";
         }
         if (r.name === "data_offset") {
             text = "Byte offset relative to this track data area.";
@@ -107,10 +107,10 @@ function sx_diskimages_comment(r, id) {
             text = "TD=uncompressed physical records; td=whole-body compressed.";
         }
         if (r.name === "version") {
-            text = "Decimal version multiplied by10.";
+            text = "Decimal version multiplied by 10.";
         }
         if (r.name === "rate_and_fm") {
-            text = "Low7 bits: 0=250,1=300,2=500 kbit/s; bit7=FM.";
+            text = "Low 7 bits: 0=250,1=300,2=500 kbit/s; bit7=FM.";
         }
         if (r.name === "stepping_and_comment") {
             text = "Low bits describe drive/media stepping; bit7 marks an optional comment.";
@@ -131,7 +131,7 @@ function sx_diskimages_comment(r, id) {
             text = "Nominal sector size is 128 << value bytes.";
         }
         if (r.name === "flags") {
-            text = "Bits4/5 omit data; other bits preserve duplicate, CRC, deleted and skipped-sector status.";
+            text = "Bits 4/5 omit data; other bits preserve duplicate, CRC, deleted and skipped-sector status.";
         }
         break;
     case 0x60150018:
@@ -154,7 +154,7 @@ function sx_diskimages_comment(r, id) {
         break;
     case 0x6015001C:
         if (r.name === "chunk_size") {
-            text = "Includes the12-byte chunk header; DATA payload follows outside this size.";
+            text = "Includes the 12-byte chunk header; DATA payload follows outside this size.";
         }
         if (r.name === "header_crc") {
             text = "CRC calculated with this field zero.";
@@ -165,7 +165,7 @@ function sx_diskimages_comment(r, id) {
             text = "Decimal packed calendar date YYYYMMDD; not Unix seconds.";
         }
         if (r.name === "creation_time") {
-            text = "Decimal packed time HHMMSSTTT; final3 digits are milliseconds.";
+            text = "Decimal packed time HHMMSSTTT; final 3 digits are milliseconds.";
         }
         break;
     case 0x6015001E:

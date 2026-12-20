@@ -659,7 +659,7 @@ function sx_amigaplayers_comment(r, id) {
     } else if (id === sxamip_art_relocation.id) {
         s = "Original pre-relocation address; the player adds a single relocation delta derived from the final word and its location";
     } else if (id === sxamip_turner_address.id) {
-        s = "Original stored address; metadata locations use stored address minus origin at byte2, plus2E hex (sample prefix uses14 hex)";
+        s = "Original stored address; metadata locations use stored address minus origin at byte 2, plus 2E hex (sample prefix uses 14 hex)";
     } else if (id === sxamip_turner_subsong.id) {
         if (r.property & 0x00000004) {
             s = "Signed byte displacement relative to the first subsong-table record; zero disables this channel";

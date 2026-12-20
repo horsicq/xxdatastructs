@@ -646,13 +646,13 @@ function sx_zxmusic_comment(r, id) {
         return sxSetComment(r, "High nibble holds the high 4 bits of the 12-bit tone deviation; low nibble is volume.");
     }
     if (id === sxzxm_pt1_sample_line.id && r.name === "noise_flags") {
-        return sxSetComment(r, "Bits7/6 disable noise/tone; bit5 selects positive tone deviation; low5 bits are noise period.");
+        return sxSetComment(r, "Bits 7/6 disable noise/tone; bit5 selects positive tone deviation; low 5 bits are noise period.");
     }
     if (id === sxzxm_pt2_sample_line.id && r.name === "noise_flags") {
-        return sxSetComment(r, "High5 bits are noise period; bit2 selects positive tone deviation; bits1/0 disable tone/noise.");
+        return sxSetComment(r, "High 5 bits are noise period; bit2 selects positive tone deviation; bits 1/0 disable tone/noise.");
     }
     if (id === sxzxm_pt2_sample_line.id && r.name === "volume_vibrato_high") {
-        return sxSetComment(r, "High nibble is volume; low nibble is high4 bits of tone deviation.");
+        return sxSetComment(r, "High nibble is volume; low nibble is high 4 bits of tone deviation.");
     }
     if (id === sxzxm_pt3_header.id && r.name === "mode") {
         return sxSetComment(r, "Stored playback/TurboSound mode byte; it is not a channel count.");
@@ -661,7 +661,7 @@ function sx_zxmusic_comment(r, id) {
         return sxSetComment(r, "0=ProTracker3.3,1=SoundTracker,2=ASM/PSC,3=RealSound,4=natural tuning; other values are variant-specific.");
     }
     if (id === sxzxm_pt3_position.id && r.name === "pattern_reference") {
-        return sxSetComment(r, "Stored pattern index multiplied by3; 0xFF terminates the position list.");
+        return sxSetComment(r, "Stored pattern index multiplied by 3; 0xFF terminates the position list.");
     }
     if (id === sxzxm_pt3_sample_line.id && r.name === "tone_offset") {
         return sxSetComment(r, "Signed tone-period offset.");
@@ -682,22 +682,22 @@ function sx_zxmusic_comment(r, id) {
         return sxSetComment(r, "Byte offset relative to the ornament-pointer table start.");
     }
     if (id === sxzxm_asc_sample_line.id && r.name === "loop_addition") {
-        return sxSetComment(r, "Bits7/6/5 mark loop begin/loop end/finish; low5 bits hold a signed5-bit increment.");
+        return sxSetComment(r, "Bits 7/6/5 mark loop begin/loop end/finish; low 5 bits hold a signed 5-bit increment.");
     }
     if (id === sxzxm_asc_ornament_line.id && r.name === "loop_noise_offset") {
-        return sxSetComment(r, "Bits7/6/5 mark loop begin/loop end/finish; low5 bits hold a signed5-bit noise offset.");
+        return sxSetComment(r, "Bits 7/6/5 mark loop begin/loop end/finish; low 5 bits hold a signed 5-bit noise offset.");
     }
     if (id === sxzxm_globaltracker_position.id && r.name === "pattern_table_offset") {
-        return sxSetComment(r, "Stored byte offset into the6-byte pattern-pointer table (pattern index multiplied by6).");
+        return sxSetComment(r, "Stored byte offset into the 6-byte pattern-pointer table (pattern index multiplied by 6).");
     }
     if (id === sxzxm_globaltracker_sample.id && r.name === "encoded_byte_size") {
-        return sxSetComment(r, "Number of physical sample-line bytes; zero encodes256 bytes, each line is4 bytes.");
+        return sxSetComment(r, "Number of physical sample-line bytes; zero encodes 256 bytes, each line is 4 bytes.");
     }
     if (id === sxzxm_globaltracker_sample.id && r.name === "loop_byte_offset") {
-        return sxSetComment(r, "Loop offset in bytes from sample-line data, divisible by4.");
+        return sxSetComment(r, "Loop offset in bytes from sample-line data, divisible by 4.");
     }
     if (id === sxzxm_globaltracker_sample_line.id && r.name === "tone_deviation_bits") {
-        return sxSetComment(r, "Stored16-bit tone-deviation word; consumed modulo16 bits by the AY player.");
+        return sxSetComment(r, "Stored 16-bit tone-deviation word; consumed modulo 16 bits by the AY player.");
     }
     if (id === sxzxm_fasttracker_header.id && r.name === "frequency_table") {
         return sxSetComment(r, "0x3B=ProTracker2,1=SoundTracker,2=FastTracker note table.");
@@ -712,7 +712,7 @@ function sx_zxmusic_comment(r, id) {
         return sxSetComment(r, "Offset of the unused index byte before the first sample; sample pointer targets the following data.");
     }
     if (id === sxzxm_prosoundcreator_sample_ref.id && r.name === "sample_reference") {
-        return sxSetComment(r, "Stored reference: absolute module offset in old variants, relative to sample-pointer table at76 in new variants.");
+        return sxSetComment(r, "Stored reference: absolute module offset in old variants, relative to sample-pointer table at 76 in new variants.");
     }
     if (id === sxzxm_prosoundcreator_ornament_ref.id && r.name === "ornament_reference") {
         return sxSetComment(r, "Stored reference: absolute module offset in old variants, relative to ornament-pointer table in new variants.");
@@ -721,37 +721,37 @@ function sx_zxmusic_comment(r, id) {
         return sxSetComment(r, "Module-relative byte offset of the loop position record, stored after the FF end marker.");
     }
     if (id === sxzxm_prosoundcreator_sample_line.id && r.name === "flags") {
-        return sxSetComment(r, "Loop begin/end/finish are active-low bits7/6/5; bit4 disables envelope, bit3 masks noise, bits2/1 volume down/up, bit0 masks tone.");
+        return sxSetComment(r, "Loop begin/end/finish are active-low bits 7/6/5; bit4 disables envelope, bit3 masks noise, bits 2/1 volume down/up, bit0 masks tone.");
     }
     if (id === sxzxm_prosoundcreator_ornament_line.id && r.name === "loop_noise") {
-        return sxSetComment(r, "Loop begin/end/finish are active-low bits7/6/5; low5 bits hold noise offset.");
+        return sxSetComment(r, "Loop begin/end/finish are active-low bits 7/6/5; low 5 bits hold noise offset.");
     }
     if (id === sxzxm_prosoundmaker_position.id && r.name === "transposition_or_loop") {
-        return sxSetComment(r, "Signed transposition for normal pattern entries; loop target encoding when pattern marker is0xFF.");
+        return sxSetComment(r, "Signed transposition for normal pattern entries; loop target encoding when pattern marker is 0xFF.");
     }
     if (id === sxzxm_prosoundmaker_sample.id && r.name === "size_volume_flags") {
-        return sxSetComment(r, "Low5 bits encode line count minus1; high3 bits encode signed volume change.");
+        return sxSetComment(r, "Low 5 bits encode line count minus 1; high 3 bits encode signed volume change.");
     }
     if (id === sxzxm_prosoundmaker_sample.id && r.name === "loop_repeat_flags") {
-        return sxSetComment(r, "Low5 bits are loop index; high3 bits are repeat count.");
+        return sxSetComment(r, "Low 5 bits are loop index; high 3 bits are repeat count.");
     }
     if (id === sxzxm_prosoundmaker_ornament.id && r.name === "last_line_index") {
         return sxSetComment(r, "Physical line count is stored value+1.");
     }
     if (id === sxzxm_prosoundmaker_ornament.id && r.name === "loop_flags") {
-        return sxSetComment(r, "Bit7 enables a loop; low5 bits select loop index.");
+        return sxSetComment(r, "Bit7 enables a loop; low 5 bits select loop index.");
     }
     if (id === sxzxm_stc_positions.id && r.name === "last_position_index") {
-        return sxSetComment(r, "Number of stored2-byte position entries minus1.");
+        return sxSetComment(r, "Number of stored 2-byte position entries minus 1.");
     }
     if (id === sxzxm_st3_position.id && r.name === "pattern_table_offset") {
-        return sxSetComment(r, "Stored byte offset into the6-byte pattern-pointer table.");
+        return sxSetComment(r, "Stored byte offset into the 6-byte pattern-pointer table.");
     }
     if (id === sxzxm_st3_sample.id && r.name === "loop_length") {
         return sxSetComment(r, "Number of sample lines in the loop; playback adds loop_index and clamps the resulting end to 32 lines.");
     }
     if (id === sxzxm_stp_position.id && r.name === "pattern_table_offset") {
-        return sxSetComment(r, "Stored byte offset into the6-byte pattern-pointer table.");
+        return sxSetComment(r, "Stored byte offset into the 6-byte pattern-pointer table.");
     }
     if (id === sxzxm_stp_object.id && r.name === "loop_index") {
         return sxSetComment(r, "Negative loop means no repeat (loop at logical end).");
@@ -799,10 +799,10 @@ function sx_zxmusic_comment(r, id) {
         return sxSetComment(r, "Byte offset relative to the embedded ETracker module header; the optional player wrapper is outside this origin.");
     }
     if (id === sxzxm_etracker_position.id && r.name === "opcode") {
-        return sxSetComment(r, "0xFF=end,0xFE=loop marker,0x60..0xFD=transposition; smaller multiples of3 encode pattern index.");
+        return sxSetComment(r, "0xFF=end,0xFE=loop marker,0x60..0xFD=transposition; smaller multiples of 3 encode pattern index.");
     }
     if (id === sxzxm_chiptracker_header.id && r.name === "last_position_index") {
-        return sxSetComment(r, "Number of positions minus one; physical order table contains256 stored slots.");
+        return sxSetComment(r, "Number of positions minus one; physical order table contains 256 stored slots.");
     }
     if (id === sxzxm_chiptracker_sample.id && r.name === "loop_offset") {
         return sxSetComment(r, "Byte offset from this sample data start; length marks no repeat.");
@@ -811,16 +811,16 @@ function sx_zxmusic_comment(r, id) {
         return sxSetComment(r, "Position list length minus one.");
     }
     if (id === sxzxm_dmm_playback.id && r.name === "header_sectors") {
-        return sxSetComment(r, "Stored size of the pattern/header area in256-byte sectors; sample-bank data starts after this area.");
+        return sxSetComment(r, "Stored size of the pattern/header area in 256-byte sectors; sample-bank data starts after this area.");
     }
     if (id === sxzxm_sqd_layout.id && r.name === "sector_count") {
-        return sxSetComment(r, "Number of256-byte sectors in this stored sample-bank layout.");
+        return sxSetComment(r, "Number of 256-byte sectors in this stored sample-bank layout.");
     }
     if (id === sxzxm_sqd_positions_limit.id && r.name === "positions_limit") {
         return sxSetComment(r, "Stored edit/playback position limit; retained without treating it as the number of physically stored slots.");
     }
     if (id === sxzxm_sqd_playback.id && r.name === "last_position_index") {
-        return sxSetComment(r, "Inclusive final position index; physical order table contains100 slots.");
+        return sxSetComment(r, "Inclusive final position index; physical order table contains 100 slots.");
     }
     if (id === sxzxm_ayst11_header.id && r.name === "special_player_delta") {
         return sxSetComment(r, "Signed big-endian byte displacement relative to the start of this pointer field.");
@@ -847,106 +847,106 @@ function sx_zxmusic_comment(r, id) {
         return sxSetComment(r, "Signed big-endian byte displacement relative to the start of this pointer field.");
     }
     if (id === sxzxm_st1_sample.id && r.name === "effect_00") {
-        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original16-bit word.");
+        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original 16-bit word.");
     }
     if (id === sxzxm_st1_sample.id && r.name === "effect_01") {
-        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original16-bit word.");
+        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original 16-bit word.");
     }
     if (id === sxzxm_st1_sample.id && r.name === "effect_02") {
-        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original16-bit word.");
+        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original 16-bit word.");
     }
     if (id === sxzxm_st1_sample.id && r.name === "effect_03") {
-        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original16-bit word.");
+        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original 16-bit word.");
     }
     if (id === sxzxm_st1_sample.id && r.name === "effect_04") {
-        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original16-bit word.");
+        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original 16-bit word.");
     }
     if (id === sxzxm_st1_sample.id && r.name === "effect_05") {
-        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original16-bit word.");
+        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original 16-bit word.");
     }
     if (id === sxzxm_st1_sample.id && r.name === "effect_06") {
-        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original16-bit word.");
+        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original 16-bit word.");
     }
     if (id === sxzxm_st1_sample.id && r.name === "effect_07") {
-        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original16-bit word.");
+        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original 16-bit word.");
     }
     if (id === sxzxm_st1_sample.id && r.name === "effect_08") {
-        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original16-bit word.");
+        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original 16-bit word.");
     }
     if (id === sxzxm_st1_sample.id && r.name === "effect_09") {
-        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original16-bit word.");
+        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original 16-bit word.");
     }
     if (id === sxzxm_st1_sample.id && r.name === "effect_10") {
-        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original16-bit word.");
+        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original 16-bit word.");
     }
     if (id === sxzxm_st1_sample.id && r.name === "effect_11") {
-        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original16-bit word.");
+        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original 16-bit word.");
     }
     if (id === sxzxm_st1_sample.id && r.name === "effect_12") {
-        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original16-bit word.");
+        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original 16-bit word.");
     }
     if (id === sxzxm_st1_sample.id && r.name === "effect_13") {
-        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original16-bit word.");
+        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original 16-bit word.");
     }
     if (id === sxzxm_st1_sample.id && r.name === "effect_14") {
-        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original16-bit word.");
+        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original 16-bit word.");
     }
     if (id === sxzxm_st1_sample.id && r.name === "effect_15") {
-        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original16-bit word.");
+        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original 16-bit word.");
     }
     if (id === sxzxm_st1_sample.id && r.name === "effect_16") {
-        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original16-bit word.");
+        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original 16-bit word.");
     }
     if (id === sxzxm_st1_sample.id && r.name === "effect_17") {
-        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original16-bit word.");
+        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original 16-bit word.");
     }
     if (id === sxzxm_st1_sample.id && r.name === "effect_18") {
-        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original16-bit word.");
+        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original 16-bit word.");
     }
     if (id === sxzxm_st1_sample.id && r.name === "effect_19") {
-        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original16-bit word.");
+        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original 16-bit word.");
     }
     if (id === sxzxm_st1_sample.id && r.name === "effect_20") {
-        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original16-bit word.");
+        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original 16-bit word.");
     }
     if (id === sxzxm_st1_sample.id && r.name === "effect_21") {
-        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original16-bit word.");
+        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original 16-bit word.");
     }
     if (id === sxzxm_st1_sample.id && r.name === "effect_22") {
-        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original16-bit word.");
+        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original 16-bit word.");
     }
     if (id === sxzxm_st1_sample.id && r.name === "effect_23") {
-        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original16-bit word.");
+        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original 16-bit word.");
     }
     if (id === sxzxm_st1_sample.id && r.name === "effect_24") {
-        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original16-bit word.");
+        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original 16-bit word.");
     }
     if (id === sxzxm_st1_sample.id && r.name === "effect_25") {
-        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original16-bit word.");
+        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original 16-bit word.");
     }
     if (id === sxzxm_st1_sample.id && r.name === "effect_26") {
-        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original16-bit word.");
+        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original 16-bit word.");
     }
     if (id === sxzxm_st1_sample.id && r.name === "effect_27") {
-        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original16-bit word.");
+        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original 16-bit word.");
     }
     if (id === sxzxm_st1_sample.id && r.name === "effect_28") {
-        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original16-bit word.");
+        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original 16-bit word.");
     }
     if (id === sxzxm_st1_sample.id && r.name === "effect_29") {
-        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original16-bit word.");
+        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original 16-bit word.");
     }
     if (id === sxzxm_st1_sample.id && r.name === "effect_30") {
-        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original16-bit word.");
+        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original 16-bit word.");
     }
     if (id === sxzxm_st1_sample.id && r.name === "effect_31") {
-        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original16-bit word.");
+        return sxSetComment(r, "Packed tone-deviation magnitude and sign bit; retained as the original 16-bit word.");
     }
     if (id === sxzxm_st1_song_length.id && r.name === "song_length") {
         return sxSetComment(r, "Stored final position index; playback consumes value+1 position entries.");
     }
     if (id === sxzxm_st1_ornament_step.id && r.name === "encoded_pitch") {
-        return sxSetComment(r, "Original pitch byte; Ramsoft documentation describes negative values as one's complement, while later players use signed8-bit interpretation. Raw encoding is retained.");
+        return sxSetComment(r, "Original pitch byte; Ramsoft documentation describes negative values as one's complement, while later players use signed 8-bit interpretation. Raw encoding is retained.");
     }
     if (id === sxzxm_st1_playback.id && r.name === "pattern_row_count") {
         return sxSetComment(r, "Stored row count used by the player when a requested pattern is unavailable; not the number of physical pattern records.");
@@ -958,7 +958,7 @@ function sx_zxmusic_comment(r, id) {
         return sxSetComment(r, "Inclusive final Atari memory address of the physical segment.");
     }
     if (id === sxzxm_rmt_header.id && r.name === "encoded_track_length") {
-        return sxSetComment(r, "Track length in rows; zero encodes256 rows.");
+        return sxSetComment(r, "Track length in rows; zero encodes 256 rows.");
     }
     if (id === sxzxm_rmt_header.id && r.name === "player_frequency") {
         return sxSetComment(r, "Player update multiplier relative to video frame frequency; not a frequency in Hz.");
@@ -985,7 +985,7 @@ function sx_zxmusic_comment(r, id) {
         return sxSetComment(r, "Any nonzero byte selects the compiled memory-bank variant; the region is not required to be zero in compiled modules.");
     }
     if (id === sxzxm_digitalstudio_sample.id && r.name === "page") {
-        return sxSetComment(r, "Spectrum bank/register value; low3 bits choose the physical sample bank. Samples below0xC000 may span two banks.");
+        return sxSetComment(r, "Spectrum bank/register value; low 3 bits choose the physical sample bank. Samples below 0xC000 may span two banks.");
     }
     if (id === sxzxm_extremetracker_header.id && r.name === "position_count") {
         return sxSetComment(r, "Active order count; the original player treats stored zero as one position.");
@@ -997,13 +997,13 @@ function sx_zxmusic_comment(r, id) {
         return sxSetComment(r, "Stored allocation block index, not a physical file offset.");
     }
     if (id === sxzxm_extremetracker_sample.id && r.name === "block_count") {
-        return sxSetComment(r, "Count of256-byte sample blocks.");
+        return sxSetComment(r, "Count of 256-byte sample blocks.");
     }
     if (id === sxzxm_extremetracker_sample.id && r.name === "loop_address") {
         return sxSetComment(r, "Stored target-machine memory address, not a sample-relative byte offset.");
     }
     if (id === sxzxm_extremetracker_event.id && r.name === "sample_parameter") {
-        return sxSetComment(r, "Low nibble is sample number; high nibble is command argument. Glissando uses a format-specific sign encoding, not signed4-bit two's complement.");
+        return sxSetComment(r, "Low nibble is sample number; high nibble is command argument. Glissando uses a format-specific sign encoding, not signed 4-bit two's complement.");
     }
     if (r.property & 0x00000004) {
         return sxSetComment(r, "Stored byte offset relative to the module start, unless the enclosing structure specifies another origin.");

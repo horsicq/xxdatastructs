@@ -324,7 +324,7 @@ function sx_trackerextra_static_comment(r, id) {
     switch (id) {
     case 0x60340010:
         if (r.name === "paragraph_index") {
-            text = "16-byte paragraph units; file byte offset is this value multiplied by16.";
+            text = "16-byte paragraph units; file byte offset is this value multiplied by 16.";
         }
         break;
     case 0x60340012:
@@ -348,12 +348,12 @@ function sx_trackerextra_static_comment(r, id) {
             text = "Byte position within the sample;65535 disables looping.";
         }
         if (r.name === "length_paragraphs") {
-            text = "Length measured in16-byte paragraphs.";
+            text = "Length measured in 16-byte paragraphs.";
         }
         break;
     case 0x60340018:
         if (r.name === "instrument_volume") {
-            text = "Bits3..7:instrument;bits0..2:low volume bits.";
+            text = "Bits 3..7:instrument;bits 0..2:low volume bits.";
         }
         if (r.name === "volume_effect") {
             text = "High nibble:remaining volume bits;low nibble:effect.";
@@ -376,7 +376,7 @@ function sx_trackerextra_static_comment(r, id) {
         break;
     case 0x6034001E:
         if (r.name === "note_instrument") {
-            text = "Bits2..7:note;bits0..1:high sample bits.";
+            text = "Bits 2..7:note;bits 0..1:high sample bits.";
         }
         if (r.name === "instrument_volume") {
             text = "High nibble:low sample bits;low nibble:volume.";
@@ -410,7 +410,7 @@ function sx_trackerextra_static_comment(r, id) {
         break;
     case 0x6034002A:
         if (r.name === "flags") {
-            text = "Bits0..1:sample type,1=PCM;bit2:loop;bit3:ping pong;bit4:16-bit.";
+            text = "Bits 0..1:sample type,1=PCM;bit2:loop;bit3:ping pong;bit4:16-bit.";
         }
         if (r.name === "memory_segment") {
             text = "Internal player segment; not a file offset.";
@@ -418,7 +418,7 @@ function sx_trackerextra_static_comment(r, id) {
         break;
     case 0x6034002B:
         if (r.name === "channel_config") {
-            text = "Low5bits store channel count minus1.";
+            text = "Low 5 bits store channel count minus 1.";
         }
         break;
     case 0x6034002C:
@@ -426,7 +426,7 @@ function sx_trackerextra_static_comment(r, id) {
             text = "High nibble:panning;low nibble:signed finetune.";
         }
         if (r.name === "flags") {
-            text = "Bit2:legacy16-bit;bit7:16-bit;bits0..1:packed method(native stored subset).";
+            text = "Bit2:legacy 16-bit;bit7:16-bit;bits 0..1:packed method(native stored subset).";
         }
         break;
     case 0x6034002F:
@@ -440,7 +440,7 @@ function sx_trackerextra_static_comment(r, id) {
             text = "Low nibble encodes signed finetune.";
         }
         if (r.name === "memory_pointer") {
-            text = "Stored player pointer; physical samples are in the8SMP chunk.";
+            text = "Stored player pointer; physical samples are in the 8SMP chunk.";
         }
         break;
     case 0x60340031:
@@ -455,7 +455,7 @@ function sx_trackerextra_static_comment(r, id) {
         break;
     case 0x60340039:
         if (r.name === "container_size") {
-            text = "File length minus12.";
+            text = "File length minus 12.";
         }
         break;
     case 0x6034003D:
@@ -468,7 +468,7 @@ function sx_trackerextra_static_comment(r, id) {
         break;
     case 0x60340041:
         if (r.name === "range_operand0") {
-            text = "Native reader stores two16-bit operands for this unfinished playlist command.";
+            text = "Native reader stores two 16-bit operands for this unfinished playlist command.";
         }
         break;
     case 0x60340047:
@@ -483,7 +483,7 @@ function sx_trackerextra_static_comment(r, id) {
         break;
     case 0x6034004A:
         if (r.name === "packed_event") {
-            text = "Bits0..5:instrument,6..11:note,12..16:effect;bits17..21 select an extra parameter word.";
+            text = "Bits 0..5:instrument,6..11:note,12..16:effect;bits 17..21 select an extra parameter word.";
         }
         break;
     case 0x6034004B:
@@ -522,7 +522,7 @@ function sx_trackerextra_static_comment(r, id) {
         break;
     case 0x60340056:
         if (r.name === "volume_instrument") {
-            text = "Bits2..7:volume;bits0..1:high instrument bits.";
+            text = "Bits 2..7:volume;bits 0..1:high instrument bits.";
         }
         if (r.name === "instrument_effect") {
             text = "High nibble:low instrument bits;low nibble:effect.";
@@ -535,7 +535,7 @@ function sx_trackerextra_static_comment(r, id) {
         break;
     case 0x6034005B:
         if (r.name === "year_low_bcd") {
-            text = "Packed BCD:year modulo100.";
+            text = "Packed BCD:year modulo 100.";
         }
         if (r.name === "year_high_bcd") {
             text = "Packed BCD:century.";
@@ -549,7 +549,7 @@ function sx_trackerextra_static_comment(r, id) {
         break;
     case 0x6034005F:
         if (r.name === "channel_flags") {
-            text = "Bit7:format marker;low6bits:channel count.";
+            text = "Bit7:format marker;low 6 bits:channel count.";
         }
         break;
     case 0x60340062:
@@ -582,16 +582,16 @@ function sx_trackerextra_static_comment(r, id) {
         break;
     case 0x60340073:
         if (r.name === "bank_size_flags") {
-            text = "Low31bits:bank size excluding12-byte prefix;high bit:flag.";
+            text = "Low 31 bits:bank size excluding 12-byte prefix;high bit:flag.";
         }
         if (r.name === "instruments_offset") {
-            text = "Relative to byte20 of this file.";
+            text = "Relative to byte 20 of this file.";
         }
         if (r.name === "songs_offset") {
-            text = "Relative to byte20 of this file.";
+            text = "Relative to byte 20 of this file.";
         }
         if (r.name === "patterns_offset") {
-            text = "Relative to byte20 of this file.";
+            text = "Relative to byte 20 of this file.";
         }
         break;
     case 0x60340074:

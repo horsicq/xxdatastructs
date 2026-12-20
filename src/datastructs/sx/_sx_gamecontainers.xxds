@@ -424,7 +424,7 @@ function sx_gamecontainers_comment(r, id) {
         return sxSetComment(r, "Byte offset relative to the start of this archive.");
     }
     if (id === sxgco_rsc_entry.id && r.name === "dos_timestamp") {
-        return sxSetComment(r, "Packed DOS date high16 (year since1980,month4,day5) and time low16 (hour5,minute6,two-second count5).");
+        return sxSetComment(r, "Packed DOS date high 16 (year since 1980,month 4,day 5) and time low 16 (hour 5,minute 6,two-second count 5).");
     }
     if (id === sxgco_rsc_entry.id && r.name === "data_offset") {
         return sxSetComment(r, "Byte offset relative to the start of this archive.");
@@ -553,7 +553,7 @@ function sx_gamecontainers_comment(r, id) {
         return sxSetComment(r, "Original encrypted bytes; neither decoded numeric values nor decoded offsets are substituted.");
     }
     if (id === sxgco_stos_header.id && r.name === "encoded_bank_size") {
-        return sxSetComment(r, "Stored low24-bit bank-size value; producers can round it to256 bytes and truncate it. Physical bounds come from the file.");
+        return sxSetComment(r, "Stored low 24-bit bank-size value; producers can round it to 256 bytes and truncate it. Physical bounds come from the file.");
     }
     if (id === sxgco_stos_sprite.id && r.name === "low_offset") {
         return sxSetComment(r, "Parameter-table byte offset relative to four bytes after the sprite-bank header start.");
@@ -577,7 +577,7 @@ function sx_gamecontainers_comment(r, id) {
         return sxSetComment(r, "Two original bytes unused by the native sprite parser; no hotspot meaning is assumed.");
     }
     if (id === sxgco_stos_color.id && r.name === "color") {
-        return sxSetComment(r, "Stored Atari ST palette word; native rendering supports both9-bit and12-bit channel encodings.");
+        return sxSetComment(r, "Stored Atari ST palette word; native rendering supports both 9-bit and 12-bit channel encodings.");
     }
     if (id === sxgco_npk2_header.id && r.name === "magic") {
         return sxSetComment(r, "Encrypted NPK2 archive: clear-header metadata only; encrypted index and payload remain raw.");
@@ -607,10 +607,10 @@ function sx_gamecontainers_comment(r, id) {
         return sxSetComment(r, "Byte offset relative to the start of the immediate containing LIB/LIBU directory.");
     }
     if (id === sxgco_ypf_header.id && r.name === "index_end") {
-        return sxSetComment(r, "Writer stores header32 plus index bytes; this is an archive-relative byte boundary.");
+        return sxSetComment(r, "Writer stores header 32 plus index bytes; this is an archive-relative byte boundary.");
     }
     if (id === sxgco_ypf_header.id && r.name === "reserved") {
-        return sxSetComment(r, "Original16-byte header tail; normally zero, not enforced by the native reader.");
+        return sxSetComment(r, "Original 16-byte header tail; normally zero, not enforced by the native reader.");
     }
     if (id === sxgco_ypf_name.id && r.name === "name_hash") {
         return sxSetComment(r, "Stored resource-name lookup hash; not a payload checksum.");
@@ -625,7 +625,7 @@ function sx_gamecontainers_comment(r, id) {
         return sxSetComment(r, "Stored payload checksum; not verified by the native reader.");
     }
     if (id === sxgco_ypf_offset_high.id && r.name === "data_offset_high") {
-        return sxSetComment(r, "Original extra32-bit entry word for newer versions; native parsing uses the preceding32-bit data offset and leaves this word uninterpreted.");
+        return sxSetComment(r, "Original extra 32-bit entry word for newer versions; native parsing uses the preceding 32-bit data offset and leaves this word uninterpreted.");
     }
     if (id === sxgco_npa_fields.id && r.name === "relative_offset") {
         return sxSetComment(r, "Byte offset relative to the end of the 41-byte header plus the complete index.");
@@ -634,7 +634,7 @@ function sx_gamecontainers_comment(r, id) {
         return sxSetComment(r, "Byte offset relative to the start of this archive.");
     }
     if (id === sxgco_qlie_name_units.id && r.name === "name_units") {
-        return sxSetComment(r, "Name length in bytes for1.0/2.0/3.0; UTF-16 code units for3.1.");
+        return sxSetComment(r, "Name length in bytes for 1.0/2.0/3.0; UTF-16 code units for 3.1.");
     }
     if (id === sxgco_qlie_entry.id && r.name === "data_offset") {
         return sxSetComment(r, "Byte offset relative to the start of this archive.");
@@ -670,7 +670,7 @@ function sx_gamecontainers_comment(r, id) {
         return sxSetComment(r, "Logical byte offset within the extracted member, not the physical GCF file.");
     }
     if (id === sxgco_gcf_fragment_header.id && r.name === "terminator") {
-        return sxSetComment(r, "Stored fragmentation terminator selector:0 denotes0xFFFF,1 denotes0xFFFFFFFF; native compatibility preserves other values.");
+        return sxSetComment(r, "Stored fragmentation terminator selector:0 denotes 0xFFFF,1 denotes 0xFFFFFFFF; native compatibility preserves other values.");
     }
     if (id === sxgco_gcf_directory_header.id && r.name === "directory_bytes") {
         return sxSetComment(r, "Stored directory extent; native readers accept header-inclusive and legacy header-exclusive variants when the following tables validate.");
@@ -779,9 +779,9 @@ function sx_gamecontainers_comment(r, id) {
     if (id === sxgco_sci_header.id && r.name === "version") {
         switch (sxVarU64(r.value)) {
         case 49:
-            return sxSetComment(r, "ASCII version1");
+            return sxSetComment(r, "ASCII version 1");
         case 50:
-            return sxSetComment(r, "ASCII version2");
+            return sxSetComment(r, "ASCII version 2");
         default:
             break;
         }

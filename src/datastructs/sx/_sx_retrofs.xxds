@@ -295,7 +295,7 @@ function sx_retrofs_comment(r, id) {
         break;
     case 0x60650012:
         if (r.name === "two_packed_12bit_links") {
-            s = "First chain link in high12 bits; second in low12 bits; 0 free,1 terminal";
+            s = "First chain link in high 12 bits; second in low 12 bits; 0 free,1 terminal";
         }
         break;
     case 0x60650013:
@@ -328,36 +328,36 @@ function sx_retrofs_comment(r, id) {
         break;
     case 0x60650019:
         if (r.name === "directory_and_locked") {
-            s = "Low7 ASCII directory, bit7 locked";
+            s = "Low 7 ASCII directory, bit7 locked";
         }
         break;
     case 0x6065001A:
         if (r.name === "file_entry_bytes") {
-            s = "Number of files multiplied by8";
+            s = "Number of files multiplied by 8";
         } else if (r.name === "boot_and_sector_high") {
-            s = "Boot bits4..5; high2 total-sector bits0..1";
+            s = "Boot bits 4..5; high 2 total-sector bits 0..1";
         } else if (r.name === "total_sector_low") {
-            s = "Low byte of10-bit sector count";
+            s = "Low byte of 10-bit sector count";
         }
         break;
     case 0x6065001B:
         if (r.name === "load_address_low") {
-            s = "Low16 bits; high2 bits in packed_high";
+            s = "Low 16 bits; high 2 bits in packed_high";
         } else if (r.name === "execution_address_low") {
-            s = "Low16 bits; high2 bits in packed_high";
+            s = "Low 16 bits; high 2 bits in packed_high";
         } else if (r.name === "length_low") {
-            s = "Low16 bits of18-bit byte length";
+            s = "Low 16 bits of 18-bit byte length";
         } else if (r.name === "packed_high") {
-            s = "High2 bits: start0..1,load2..3,length4..5,execution6..7";
+            s = "High 2 bits: start 0..1,load 2..3,length 4..5,execution 6..7";
         } else if (r.name === "start_sector_low") {
-            s = "Low8 bits of10-bit sector number";
+            s = "Low 8 bits of 10-bit sector number";
         }
         break;
     case 0x6065001C:
         if (r.name === "paragraphs_low") {
-            s = "Low16 bits of data size in16-byte paragraphs";
+            s = "Low 16 bits of data size in 16-byte paragraphs";
         } else if (r.name === "paragraphs_high") {
-            s = "High8 bits of24-bit paragraph count";
+            s = "High 8 bits of 24-bit paragraph count";
         }
         break;
     case 0x6065001E:
@@ -367,7 +367,7 @@ function sx_retrofs_comment(r, id) {
         break;
     case 0x6065001F:
         if (r.name === "file_index_and_next_high") {
-            s = "High6 bits directory slot; low2 high sector bits";
+            s = "High 6 bits directory slot; low 2 high sector bits";
         }
         break;
     case 0x60650021:
@@ -377,21 +377,21 @@ function sx_retrofs_comment(r, id) {
         break;
     case 0x60650022:
         if (r.name === "last_sector_bytes") {
-            s = "0 means256; otherwise byte count";
+            s = "0 means 256; otherwise byte count";
         } else if (r.name === "record_count") {
             s = "Little endian even though other FDR words are big endian";
         }
         break;
     case 0x60650023:
         if (r.name === "packed_sector_and_end") {
-            s = "Two12-bit values: physical start sector and inclusive file-sector index";
+            s = "Two 12-bit values: physical start sector and inclusive file-sector index";
         }
         break;
     case 0x60650024:
         if (r.name === "root_fd_sector") {
             s = "256-byte logical sector number";
         } else if (r.name === "creation_ymdhm") {
-            s = "Calendar bytes, year relative1900";
+            s = "Calendar bytes, year relative 1900";
         } else if (r.name === "volume_name") {
             s = "Last character has bit7 set";
         }
@@ -407,9 +407,9 @@ function sx_retrofs_comment(r, id) {
         break;
     case 0x60650026:
         if (r.name === "modification_ymdhm") {
-            s = "Calendar bytes, year relative1900";
+            s = "Calendar bytes, year relative 1900";
         } else if (r.name === "creation_ymd") {
-            s = "Calendar bytes, year relative1900";
+            s = "Calendar bytes, year relative 1900";
         }
         break;
     case 0x60650027:
@@ -433,7 +433,7 @@ function sx_retrofs_comment(r, id) {
         break;
     case 0x6065002A:
         if (r.name === "file_type_flags") {
-            s = "Low3 type, bit6 locked, bit7 closed";
+            s = "Low 3 type, bit6 locked, bit7 closed";
         }
         break;
     case 0x6065002C:
@@ -479,7 +479,7 @@ function sx_retrofs_comment(r, id) {
         } else if (r.name === "bitmap_blocks") {
             s = "512-byte logical block numbers";
         } else if (r.name === "modification_days") {
-            s = "Days since1978-01-01; combine with minutes/ticks";
+            s = "Days since 1978-01-01; combine with minutes/ticks";
         } else if (r.name === "modification_ticks") {
             s = "50Hz ticks";
         } else if (r.name === "volume_modification_ticks") {
@@ -500,21 +500,21 @@ function sx_retrofs_comment(r, id) {
         break;
     case 0x6065003D:
         if (r.name === "modification_days") {
-            s = "Days since1978-01-01";
+            s = "Days since 1978-01-01";
         } else if (r.name === "modification_ticks") {
             s = "50Hz ticks";
         }
         break;
     case 0x6065003E:
         if (r.name === "free_block_bits") {
-            s = "Bit0 is first block in each32-bit group, starting volume block2";
+            s = "Bit0 is first block in each 32-bit group, starting volume block 2";
         }
         break;
     case 0x6065003F:
         if (r.name === "creation_time") {
-            s = "Seconds since1904-01-01";
+            s = "Seconds since 1904-01-01";
         } else if (r.name === "modification_time") {
-            s = "Seconds since1904-01-01";
+            s = "Seconds since 1904-01-01";
         } else if (r.name === "bitmap_start_sector") {
             s = "512-byte sector number";
         } else if (r.name === "allocation_search_pointer") {
@@ -522,7 +522,7 @@ function sx_retrofs_comment(r, id) {
         } else if (r.name === "allocation_start_sector") {
             s = "512-byte sector number";
         } else if (r.name === "backup_time") {
-            s = "Seconds since1904-01-01";
+            s = "Seconds since 1904-01-01";
         } else if (r.name === "volume_cache_or_embedded_signature") {
             s = "Classic drVCSize cache-size word; HFS+ wrapper uses drEmbedSigWord";
         } else if (r.name === "bitmap_cache_or_embedded_start") {
@@ -554,20 +554,20 @@ function sx_retrofs_comment(r, id) {
         break;
     case 0x60650047:
         if (r.name === "creation_time") {
-            s = "Seconds since1904-01-01";
+            s = "Seconds since 1904-01-01";
         } else if (r.name === "modification_time") {
-            s = "Seconds since1904-01-01";
+            s = "Seconds since 1904-01-01";
         } else if (r.name === "backup_time") {
-            s = "Seconds since1904-01-01";
+            s = "Seconds since 1904-01-01";
         }
         break;
     case 0x60650048:
         if (r.name === "creation_time") {
-            s = "Seconds since1904-01-01";
+            s = "Seconds since 1904-01-01";
         } else if (r.name === "modification_time") {
-            s = "Seconds since1904-01-01";
+            s = "Seconds since 1904-01-01";
         } else if (r.name === "backup_time") {
-            s = "Seconds since1904-01-01";
+            s = "Seconds since 1904-01-01";
         } else if (r.name === "data_initial_extents") {
             s = "Three allocation block/count pairs";
         } else if (r.name === "resource_initial_extents") {
