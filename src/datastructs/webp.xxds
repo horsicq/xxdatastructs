@@ -1,0 +1,456 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>
+// SPDX-License-Identifier: MIT
+//
+// WebP (RFC 9649, WebP Container and Lossless Bitstream specifications) and every other RIFF form.
+//
+// xxfclib has no file type of its own for WebP: a WebP file is a RIFF form "WEBP" and is reported as RIFF. This
+// script therefore serves RIFF. A RIFF file whose form is not WEBP (WAVE, AVI, sfbk, ...) is handed to the
+// container schema script (sx/sx_container.xxds) unchanged; its structures and ids are part of this catalog.
+//
+// WebP: the RIFF header, then chunks of FourCC (4), size (4, LE), data and a pad byte to an even size:
+// - VP8  (lossy): the frame tag (key frame, version, show frame, size of the first partition), the start code
+//   and the 14-bit width/height with their 2-bit scales; then the first partition and the DCT token partitions.
+// - VP8L (lossless): signature 0x2F and the 32-bit header (width-1, height-1, alpha_is_used, version); the
+//   entropy-coded image stream stays raw.
+// - VP8X (extended): feature flags (ICC, alpha, Exif, XMP, animation) and the canvas size.
+// - ALPH: the alpha header (pre-processing, filtering, compression) and the alpha bitstream.
+// - ANIM: background colour (B, G, R, A) and loop count. ANMF: frame position, size, duration, blending and
+//   disposal, then the frame's own ALPH/VP8/VP8L/unknown chunks.
+// - ICCP: the ICC profile header (ICC.1:2022, 128 bytes) and its tag table. EXIF: the TIFF directories
+//   (_tiff_ifd.xxds; an "Exif\0\0" prefix some writers add is skipped). XMP : the XML packet as text.
+// - RIFF INFO text chunks (IART, ICMT, ICOP, INAM, ...): the text. Unknown chunks: header and raw data.
+// A chunk that runs past the end of the RIFF data or the file is reported up to its header; the rest is raw.
+//
+// Ids: 0x60020013..0x60020015 (webp_extended_header, webp_animation_header, webp_animation_frame_header) are
+// those of the retired schema engine; the structures added here use 0x60020100 up. The container ids are
+// 0x60020001..0x600200FF.
+
+include("_image_common");
+include("_tiff_ifd");
+include("sx_container");
+
+// include() ran after this script's declarations were hoisted: the RIFF versions are named webp*() and are
+// installed by assignment at the end; fileTypes() stays a declaration because the generator reads it.
+function fileTypes() { return ["RIFF"]; }
+function webpFileTypes() { return ["RIFF"]; }
+
+var WEBP_MAX_CHUNKS = 50000;
+var WEBP_MAX_DEPTH = 2;
+var WEBP_MAX_ICC_TAGS = 4096;
+
+var WEBP_CHUNK_NAMES = { "VP8 ": "Lossy image data (VP8 key frame)", VP8L: "Lossless image data",
+    VP8X: "Extended format header", ALPH: "Alpha channel", ANIM: "Animation parameters", ANMF: "Animation frame",
+    ICCP: "ICC colour profile", EXIF: "Exif metadata", "XMP ": "XMP metadata" };
+
+// RIFF INFO text chunks some writers (the libwebp test vectors among them) put at the top level.
+var WEBP_INFO_NAMES = { IARL: "Archival location", IART: "Artist", ICMS: "Commissioned", ICMT: "Comment",
+    ICOP: "Copyright", ICRD: "Creation date", IENG: "Engineer", IGNR: "Genre", IKEY: "Keywords", IMED: "Medium",
+    INAM: "Name", IPRD: "Product", ISBJ: "Subject", ISFT: "Software", ISRC: "Source", ITCH: "Technician" };
+
+// ------------------------------------------------------------- detection and chunk walk
+
+function webpIsWebp() {
+    return File.valid(0, 12) && File.bytes(0, 4) === "RIFF" && File.bytes(8, 4) === "WEBP";
+}
+
+// End of the RIFF data: 8 + the RIFF size, clipped to the file and at least the end of the RIFF header.
+function webpEnd() {
+    var n = File.u32(4), size = File.size();
+    if (n < 4) return 12;
+    return 8 + n < size ? 8 + n : size;
+}
+
+// Chunks between at and end: { offset, type, size, data, next, complete, depth, children }.
+function webpWalk(at, end, depth, out, total) {
+    var n, t, c;
+    while (at + 8 <= end && total.n < WEBP_MAX_CHUNKS) {
+        t = File.bytes(at, 4);
+        n = File.u32(at + 4);
+        total.n++;
+        if (n > end - at - 8) {
+            out.push({ offset: at, type: t, size: n, data: at + 8, next: end, complete: false, depth: depth, children: [] });
+            return end;
+        }
+        c = { offset: at, type: t, size: n, data: at + 8, next: at + 8 + n + (n & 1), complete: true, depth: depth, children: [] };
+        if (c.next > end) c.next = at + 8 + n;
+        out.push(c);
+        if (t === "ANMF" && n >= 16 && depth < WEBP_MAX_DEPTH) c.childEnd = webpWalk(c.data + 16, c.data + n, depth + 1, c.children, total);
+        at = c.next;
+    }
+    return at;
+}
+
+function webpChunks() {
+    return Format.memo("webp.chunks", function () {
+        var out = [], end = webpEnd(), last = webpWalk(12, end, 0, out, { n: 0 });
+        return { chunks: out, end: end, last: last };
+    });
+}
+
+// The first chunk of a type at the top level, or null.
+function webpFirst(type) {
+    var c = webpChunks().chunks, i;
+    for (i = 0; i < c.length; i++) if (c[i].type === type && c[i].complete) return c[i];
+    return null;
+}
+
+// ------------------------------------------------------------- comments
+
+function webpChunkTypeComment(v) {
+    var t = "" + v, name = WEBP_CHUNK_NAMES[t];
+    if (name) return name;
+    if (WEBP_INFO_NAMES[t]) return "RIFF INFO text: " + WEBP_INFO_NAMES[t];
+    return t === "RIFF" || t === "LIST" ? "Nested RIFF list (not part of WebP)" : "Unknown chunk";
+}
+
+function webpRiffSizeComment(v) {
+    var size = File.size();
+    if (v < 4) return "Invalid (less than 4)";
+    if (v & 1) return "Odd size (RIFF sizes are even)";
+    if (8 + v > size) return "Runs past the end of the file by " + (8 + v - size) + " bytes";
+    if (8 + v < size) return (size - 8 - v) + " bytes after the RIFF data";
+    return undefined;
+}
+
+function webpFlagsComment(v) {
+    return imgFlags(v, [[0x20, "ICC profile"], [0x10, "Alpha"], [0x08, "Exif"], [0x04, "XMP"], [0x02, "Animation"]], 2);
+}
+
+function webpPlusOne(text) { return function (v) { return text + " " + (v + 1); }; }
+
+// "Missing ICCP chunk" and the like when a VP8X flag and the chunks disagree.
+function webpFlagCheck(v) {
+    var out = [], t = [[0x20, "ICCP"], [0x08, "EXIF"], [0x04, "XMP "], [0x02, "ANIM"]], i, has;
+    for (i = 0; i < t.length; i++) {
+        has = webpFirst(t[i][1]) !== null;
+        if ((v & t[i][0]) && !has) out.push("flag set, no " + t[i][1].replace(" ", "") + " chunk");
+        if (!(v & t[i][0]) && has) out.push(t[i][1].replace(" ", "") + " chunk without its flag");
+    }
+    return out.length ? webpFlagsComment(v) + "; " + out.join(", ") : webpFlagsComment(v);
+}
+
+function webpBgraComment(v) {
+    return "B " + (v & 255) + ", G " + ((v >>> 8) & 255) + ", R " + ((v >>> 16) & 255) + ", A " + (v >>> 24);
+}
+
+// ------------------------------------------------------------- variable layouts
+
+var WEBP_SCALES = { 0: "No upscaling", 1: "Upscale by 5/4", 2: "Upscale by 5/3", 3: "Upscale by 2" };
+
+// Comments of a field with a `logical` hook get the logical value.
+function webpScaleComment(v) { return WEBP_SCALES[v]; }
+
+// VP8 frame tag (3 bytes, LE), then for a key frame the start code and the dimensions.
+function webpVp8Fields(ds) {
+    var tag, key, version, show, part, w, h, out;
+    if (ds.totalSize < 3) return [];
+    tag = field("frame_tag", "uint24", 3, FLAGS);
+    tag.description = "Bit 0: frame type (0 = key frame), bits 1-3: version, bit 4: show_frame, bits 5-23: first partition size";
+    tag.comment = function (v) {
+        return ((v & 1) ? "Interframe (not allowed in WebP)" : "Key frame") + ", version " + ((v >>> 1) & 7) +
+            ((v & 0x10) ? ", shown" : ", not shown") + ", first partition " + (v >>> 5) + " bytes";
+    };
+    key = at(0, field("key_frame", "uint24", 3));
+    key.logical = function (v) { return (v & 1) === 0; };
+    version = at(0, field("version", "uint24", 3));
+    version.logical = function (v) { return (v >>> 1) & 7; };
+    version.comment = function (r) {
+        return { 0: "Bicubic reconstruction, normal loop filter", 1: "Bilinear reconstruction, simple loop filter",
+            2: "Bilinear reconstruction, no loop filter", 3: "No reconstruction filter, no loop filter" }[r] || "Unknown version";
+    };
+    show = at(0, field("show_frame", "uint24", 3));
+    show.logical = function (v) { return (v & 0x10) !== 0; };
+    part = at(0, field("first_partition_size", "uint24", 3, SIZE));
+    part.logical = function (v) { return v >>> 5; };
+    out = [ at(0, tag), key, version, show, part ];
+    if (ds.totalSize >= 10) {
+        out.push(at(3, imgDesc(field("start_code", "uint8[3]", 3, SIGNATURE, function (v) {
+            return v === "\x9d\x01\x2a" ? "VP8 start code" : "Damaged start code (must be 9D 01 2A)"; }), "9D 01 2A")));
+        w = at(6, u16("width", NONE));
+        w.logical = function (v) { return v & 0x3FFF; };
+        w.description = "Bits 0-13 of the 16-bit word";
+        out.push(w);
+        w = at(6, u16("horizontal_scale", NONE));
+        w.logical = function (v) { return v >>> 14; };
+        w.comment = webpScaleComment;
+        out.push(w);
+        h = at(8, u16("height", NONE));
+        h.logical = function (v) { return v & 0x3FFF; };
+        h.description = "Bits 0-13 of the 16-bit word";
+        out.push(h);
+        h = at(8, u16("vertical_scale", NONE));
+        h.logical = function (v) { return v >>> 14; };
+        h.comment = webpScaleComment;
+        out.push(h);
+    }
+    return out;
+}
+
+// VP8L: signature byte, then a 32-bit LE word: 14 bits width-1, 14 bits height-1, 1 bit alpha, 3 bits version.
+function webpVp8lFields() {
+    var sig = u8("signature", SIGNATURE, function (v) { return v === 0x2F ? "VP8L signature" : "Damaged signature (must be 0x2F)"; }),
+        packed = u32("header", FLAGS), w, h, a, v;
+    packed.description = "Bits 0-13: width-1, bits 14-27: height-1, bit 28: alpha_is_used, bits 29-31: version";
+    packed.comment = function (x) {
+        return ((x & 0x3FFF) + 1) + " x " + (((x >>> 14) & 0x3FFF) + 1) + ((x & 0x10000000) ? ", alpha used" : ", no alpha") +
+            ", version " + (x >>> 29);
+    };
+    w = at(1, u32("image_width"));
+    w.logical = function (x) { return (x & 0x3FFF) + 1; };
+    w.description = "Bits 0-13 plus one";
+    h = at(1, u32("image_height"));
+    h.logical = function (x) { return ((x >>> 14) & 0x3FFF) + 1; };
+    h.description = "Bits 14-27 plus one";
+    a = at(1, u32("alpha_is_used"));
+    a.logical = function (x) { return (x & 0x10000000) !== 0; };
+    a.description = "Bit 28: a hint only; the decoder reads the alpha values anyway";
+    v = at(1, u32("version"));
+    v.logical = function (x) { return x >>> 29; };
+    v.comment = function (x) { return x === 0 ? undefined : "Invalid (must be 0)"; };
+    return layout([ sig, at(1, packed), w, h, a, v ]);
+}
+
+// ALPH header byte: bits 0-1 compression, 2-3 filtering, 4-5 pre-processing, 6-7 reserved.
+function webpAlphFields() {
+    var b = u8("header", FLAGS), c, f, p, r;
+    b.description = "Bits 0-1: compression, bits 2-3: filtering, bits 4-5: pre-processing, bits 6-7: reserved";
+    c = at(0, u8("compression"));
+    c.logical = function (v) { return v & 3; };
+    c.comment = function (v) { return { 0: "No compression", 1: "WebP lossless (VP8L image stream without header)" }[v] || "Invalid"; };
+    f = at(0, u8("filtering_method"));
+    f.logical = function (v) { return (v >>> 2) & 3; };
+    f.comment = function (v) { return ["None", "Horizontal", "Vertical", "Gradient"][v]; };
+    p = at(0, u8("preprocessing"));
+    p.logical = function (v) { return (v >>> 4) & 3; };
+    p.comment = function (v) { return { 0: "None", 1: "Level reduction" }[v] || "Invalid"; };
+    r = at(0, u8("reserved", RESERVED));
+    r.logical = function (v) { return v >>> 6; };
+    r.comment = function (v) { return v ? "Not zero" : undefined; };
+    return [ b, c, f, p, r ];
+}
+
+function webpInfoFields(ds) {
+    if (ds.totalSize < 1) return [];
+    return layout([ imgDesc(imgTextField("text", ds.totalSize), "Text, usually NUL-terminated") ]);
+}
+
+function webpXmpFields(ds) {
+    if (ds.totalSize < 1) return [];
+    return layout([ imgDesc(imgTextField("xmp_packet", ds.totalSize), "XMP metadata, UTF-8 XML") ]);
+}
+
+// ------------------------------------------------------------- ICC profile
+
+var ICC_CLASSES = { scnr: "Input device", mntr: "Display device", prtr: "Output device", link: "Device link",
+    spac: "Colour space", abst: "Abstract", nmcl: "Named colour" };
+
+function iccSigComment(map) { return function (v) { return map["" + v]; }; }
+
+function iccVersionComment(v) {
+    return "Version " + (v >>> 24) + "." + ((v >>> 20) & 15) + "." + ((v >>> 16) & 15);
+}
+
+function iccS15(v) { return imgNum((v | 0) / 65536); }
+
+function iccHeaderFields() {
+    return layout([ u32("profile_size", SIZE), chars("preferred_cmm", 4, ID), u32("profile_version", NONE, iccVersionComment),
+        chars("device_class", 4, ID), chars("colour_space", 4, ID), chars("pcs", 4, ID),
+        u16("year"), u16("month"), u16("day"), u16("hours"), u16("minutes"),
+        u16("seconds", NONE, function (v, ds) {
+            return File.u16(ds.offset + 24, true) + "-" + File.u16(ds.offset + 26, true) + "-" + File.u16(ds.offset + 28, true) +
+                " " + File.u16(ds.offset + 30, true) + ":" + File.u16(ds.offset + 32, true) + ":" + v + " UTC"; }),
+        chars("signature", 4, SIGNATURE), chars("primary_platform", 4, ID), u32("flags", FLAGS),
+        chars("device_manufacturer", 4, ID), chars("device_model", 4, ID), u64("device_attributes", FLAGS),
+        u32("rendering_intent", ID, imgEnum({ 0: "Perceptual", 1: "Media-relative colorimetric", 2: "Saturation",
+            3: "ICC-absolute colorimetric" })),
+        i32("illuminant_x", NONE, iccS15), i32("illuminant_y", NONE, iccS15), i32("illuminant_z", NONE, iccS15),
+        chars("creator", 4, ID), bytes("profile_id", 16, CHECKSUM), bytes("reserved", 28, RESERVED) ]);
+}
+
+function iccFixComments(fields) {
+    var i;
+    for (i = 0; i < fields.length; i++) {
+        if (fields[i].name === "device_class") fields[i].comment = iccSigComment(ICC_CLASSES);
+        if (fields[i].name === "signature") fields[i].comment = function (v) { return v === "acsp" ? "ICC profile signature" : "Damaged (must be acsp)"; };
+        if (fields[i].name === "profile_id") fields[i].hex = 16;
+        if (fields[i].name === "profile_size") fields[i].comment = function (v, ds) {
+            var c = webpChunkOf(ds.offset);
+            return c && v !== c.size ? "Differs from the chunk size " + c.size : undefined;
+        };
+    }
+    return fields;
+}
+
+// The top-level chunk whose data starts at offset, or null.
+function webpChunkOf(offset) {
+    var c = webpChunks().chunks, i;
+    for (i = 0; i < c.length; i++) if (c[i].data === offset) return c[i];
+    return null;
+}
+
+function webpScanIcc(d, n) {
+    var count, i, k;
+    if (n < 128 || File.bytes(d + 36, 4) !== "acsp") { Structs.add("WEBP_CHUNK_DATA", d, n, RAW); return; }
+    Structs.add("ICC_PROFILE_HEADER", d, 128);
+    if (n < 132) { if (n > 128) Structs.add("ICC_PROFILE_DATA", d + 128, n - 128, RAW); return; }
+    count = File.u32(d + 128, true);
+    Structs.add("ICC_TAG_COUNT", d + 128, 4);
+    k = count <= WEBP_MAX_ICC_TAGS && 132 + count * 12 <= n ? count : 0;
+    if (k) Structs.table("ICC_TAG_ENTRY", d + 132, 12, k);
+    if (n > 132 + k * 12) Structs.add("ICC_PROFILE_DATA", d + 132 + k * 12, n - 132 - k * 12, RAW);
+}
+
+// ------------------------------------------------------------- catalog
+
+function webpOwnStructs() {
+    var chunkHeader = [ imgDesc(field("fourcc", "char[4]", 4, ID, webpChunkTypeComment), "Chunk type"),
+        imgDesc(u32("chunk_size", SIZE, function (v) { return v & 1 ? "Odd: one pad byte follows the data" : undefined; }),
+            "Size of the chunk data, not counting this header and the pad byte") ];
+    return [
+        { id: 0x60020013, name: "webp_extended_header", description: "VP8X: the features the file uses and the canvas size.",
+            fields: [ u8("flags", FLAGS, webpFlagCheck), field("reserved", "uint24", 3, RESERVED, function (v) { return v ? "Not zero" : undefined; }),
+                field("canvas_width_minus_one", "uint24", 3, NONE, webpPlusOne("Canvas width")),
+                field("canvas_height_minus_one", "uint24", 3, NONE, webpPlusOne("Canvas height")) ] },
+        { id: 0x60020014, name: "webp_animation_header", description: "ANIM: global parameters of an animation.",
+            fields: [ imgDesc(u32("background_color", ID, webpBgraComment), "Canvas background in byte order blue, green, red, alpha"),
+                u16("loop_count", COUNT, function (v) { return v === 0 ? "Loop forever" : v + " times"; }) ] },
+        { id: 0x60020015, name: "webp_animation_frame_header", description: "ANMF: one frame of an animation; its image chunks follow.",
+            fields: [ field("frame_x_div2", "uint24", 3, NONE, function (v) { return "X offset " + v * 2; }),
+                field("frame_y_div2", "uint24", 3, NONE, function (v) { return "Y offset " + v * 2; }),
+                field("frame_width_minus_one", "uint24", 3, NONE, webpPlusOne("Frame width")),
+                field("frame_height_minus_one", "uint24", 3, NONE, webpPlusOne("Frame height")),
+                field("duration_ms", "uint24", 3, NONE, function (v) { return imgNum(v / 1000) + " s"; }),
+                u8("flags", FLAGS, function (v) {
+                    return ((v & 2) ? "Do not blend" : "Alpha-blend") + ", " + ((v & 1) ? "dispose to background" : "do not dispose") +
+                        ((v & 0xFC) ? ", reserved bits " + Util.hex(v & 0xFC, 2) : ""); }) ] },
+        { id: 0x60020100, name: "WEBP_RIFF_HEADER", description: "The RIFF header: RIFF, the size of the rest of the file and the form WEBP.",
+            fields: [ chars("riff", 4, SIGNATURE), u32("file_size", SIZE, webpRiffSizeComment),
+                chars("form", 4, SIGNATURE) ] },
+        { id: 0x60020101, name: "WEBP_CHUNK_HEADER", fields: chunkHeader, description: "Chunk FourCC and data size." },
+        { id: 0x60020102, name: "WEBP_VP8_FRAME_HEADER", fields: webpVp8Fields,
+            description: "VP8 frame tag; for a key frame also the start code and the frame size (RFC 6386 9.1)." },
+        { id: 0x60020103, name: "WEBP_VP8_FIRST_PARTITION", description: "VP8 first partition: the frame header and the per-macroblock modes, boolean-coded." },
+        { id: 0x60020104, name: "WEBP_VP8_TOKEN_PARTITIONS", description: "VP8 partition sizes and the DCT token partitions." },
+        { id: 0x60020105, name: "WEBP_VP8L_HEADER", fields: webpVp8lFields(), description: "VP8L signature and image header." },
+        { id: 0x60020106, name: "WEBP_VP8L_DATA", description: "VP8L transforms and entropy-coded image data." },
+        { id: 0x60020107, name: "WEBP_ALPH_HEADER", fields: webpAlphFields(), description: "Alpha chunk header." },
+        { id: 0x60020108, name: "WEBP_ALPHA_DATA", description: "Alpha bitstream: raw values or a headerless VP8L image stream." },
+        { id: 0x60020109, name: "WEBP_XMP", fields: webpXmpFields, description: "XMP metadata packet." },
+        { id: 0x6002010A, name: "WEBP_CHUNK_DATA", description: "Data of a chunk without a decoded layout." },
+        { id: 0x6002010B, name: "WEBP_CHUNK_PADDING", description: "Pad byte after a chunk of odd size." },
+        { id: 0x6002010C, name: "WEBP_TRUNCATED_CHUNK", description: "The part of a chunk that is present when the chunk runs past the end of the data." },
+        { id: 0x6002010D, name: "ICC_PROFILE_HEADER", endian: BE, fields: iccFixComments(iccHeaderFields()),
+            description: "ICC profile header (ICC.1:2022 7.2)." },
+        { id: 0x6002010E, name: "ICC_TAG_COUNT", endian: BE, fields: [ u32("tag_count", COUNT) ], description: "Number of entries in the tag table." },
+        { id: 0x6002010F, name: "ICC_TAG_ENTRY", endian: BE, description: "Tag table entry: signature, offset from the profile start, size.",
+            fields: [ chars("signature", 4, ID), u32("offset", OFFSET), u32("size", SIZE) ] },
+        { id: 0x60020110, name: "ICC_PROFILE_DATA", description: "ICC tag data." },
+        { id: 0x60020111, name: "WEBP_VP8X_EXTRA", description: "Bytes of a VP8X chunk after its 10 defined bytes." },
+        { id: 0x60020112, name: "WEBP_INFO_TEXT", fields: webpInfoFields, description: "A RIFF INFO text chunk (IART, ICMT, ...)." }
+    ];
+}
+
+function webpStructs() {
+    var base = structs_container(), out = [], i;
+    for (i = 0; i < base.length; i++) if (base[i].id < 0x60020013 || base[i].id > 0x60020015) out.push(base[i]);
+    return out.concat(webpOwnStructs(), tiffStructs());
+}
+
+// EXIF chunks hold a TIFF structure (offsets relative to the TIFF header).
+function tiffBases() {
+    var c = webpChunks().chunks, out = [], i, b;
+    for (i = 0; i < c.length; i++) {
+        if (c[i].type !== "EXIF" || !c[i].complete || c[i].size < 8) continue;
+        b = c[i].data;
+        if (c[i].size >= 14 && File.bytes(b, 6) === "Exif\x00\x00") b += 6;
+        out.push({ base: b, limit: c[i].data + c[i].size });
+    }
+    return out;
+}
+
+// ------------------------------------------------------------- scan
+
+function webpScanVp8(d, n) {
+    var tag, part;
+    if (n < 3) { Structs.add("WEBP_CHUNK_DATA", d, n, RAW); return; }
+    tag = File.u8(d) | (File.u8(d + 1) << 8) | (File.u8(d + 2) << 16);
+    if ((tag & 1) === 0 && n >= 10) {
+        Structs.add("WEBP_VP8_FRAME_HEADER", d, 10);
+        part = tag >>> 5;
+        if (part > 0 && part <= n - 10) {
+            Structs.add("WEBP_VP8_FIRST_PARTITION", d + 10, part, RAW);
+            if (n - 10 - part > 0) Structs.add("WEBP_VP8_TOKEN_PARTITIONS", d + 10 + part, n - 10 - part, RAW);
+        } else if (n > 10) Structs.add("WEBP_CHUNK_DATA", d + 10, n - 10, RAW);
+        return;
+    }
+    Structs.add("WEBP_VP8_FRAME_HEADER", d, 3);
+    if (n > 3) Structs.add("WEBP_CHUNK_DATA", d + 3, n - 3, RAW);
+}
+
+function webpScanData(c) {
+    var t = c.type, n = c.size, d = c.data, w, i;
+    if (!n) return;
+    if (t === "VP8 ") { webpScanVp8(d, n); return; }
+    if (t === "VP8L" && n >= 5 && File.u8(d) === 0x2F) {
+        Structs.add("WEBP_VP8L_HEADER", d, 5);
+        if (n > 5) Structs.add("WEBP_VP8L_DATA", d + 5, n - 5, RAW);
+        return;
+    }
+    if (t === "VP8X" && n >= 10) {
+        Structs.add("webp_extended_header", d, 10);
+        if (n > 10) Structs.add("WEBP_VP8X_EXTRA", d + 10, n - 10, RAW);
+        return;
+    }
+    if (t === "ANIM" && n >= 6) {
+        Structs.add("webp_animation_header", d, 6);
+        if (n > 6) Structs.add("WEBP_CHUNK_DATA", d + 6, n - 6, RAW);
+        return;
+    }
+    if (t === "ANMF" && n >= 16) {
+        Structs.add("webp_animation_frame_header", d, 16);
+        if (c.depth < WEBP_MAX_DEPTH) {
+            for (i = 0; i < c.children.length; i++) webpScanChunk(c.children[i]);
+            if (c.childEnd < d + n) Structs.add("WEBP_CHUNK_DATA", c.childEnd, d + n - c.childEnd, RAW);
+        } else if (n > 16) Structs.add("WEBP_CHUNK_DATA", d + 16, n - 16, RAW);
+        return;
+    }
+    if (t === "ALPH") {
+        Structs.add("WEBP_ALPH_HEADER", d, 1);
+        if (n > 1) Structs.add("WEBP_ALPHA_DATA", d + 1, n - 1, RAW);
+        return;
+    }
+    if (t === "ICCP") { webpScanIcc(d, n); return; }
+    if (t === "XMP ") { Structs.add("WEBP_XMP", d, n); return; }
+    if (WEBP_INFO_NAMES[t]) { Structs.add("WEBP_INFO_TEXT", d, n); return; }
+    if (t === "EXIF") {
+        w = tiffWalkOf(n >= 14 && File.bytes(d, 6) === "Exif\x00\x00" ? d + 6 : d);
+        if (w) { tiffScanWalk(w); return; }
+    }
+    Structs.add("WEBP_CHUNK_DATA", d, n, RAW);
+}
+
+function webpScanChunk(c) {
+    var size = File.size(), left;
+    Structs.add("WEBP_CHUNK_HEADER", c.offset, 8);
+    if (!c.complete) {
+        left = (c.next < size ? c.next : size) - c.data;
+        if (left > 0) Structs.add("WEBP_TRUNCATED_CHUNK", c.data, left, RAW);
+        return;
+    }
+    webpScanData(c);
+    if (c.next > c.data + c.size) Structs.add("WEBP_CHUNK_PADDING", c.data + c.size, c.next - c.data - c.size, RAW);
+}
+
+function webpScan() {
+    var w, i, size = File.size();
+    if (!webpIsWebp()) return scan_container();
+    Structs.add("WEBP_RIFF_HEADER", 0, 12);
+    w = webpChunks();
+    for (i = 0; i < w.chunks.length; i++) webpScanChunk(w.chunks[i]);
+    if (w.last < w.end) Structs.add("WEBP_CHUNK_DATA", w.last, w.end - w.last, RAW);
+    if (w.end < size) Structs.raw(w.end, size - w.end);
+    return true;
+}
+
+var structs_container = structs, scan_container = scan;
+fileTypes = webpFileTypes; structs = webpStructs; scan = webpScan;
