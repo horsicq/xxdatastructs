@@ -130,6 +130,15 @@ if(XXDATASTRUCTS_BUILD_TESTS)
     set_tests_properties(xxdatastructs.unit PROPERTIES LABELS unit)
     # The embedded scripts must match the .xxds sources and xxfclib's file types.
     find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_Interpreter_FOUND)
+        add_executable(xxdatastructs_profile_probe tests/profile_probe.c)
+        target_link_libraries(xxdatastructs_profile_probe PRIVATE xxdatastructs::xxdatastructs)
+        _xxds_copy_shared_xxfclib(xxdatastructs_profile_probe)
+        add_test(NAME xxdatastructs.profile
+            COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_LIST_DIR}/tests/profile.py"
+                $<TARGET_FILE:xxdatastructs_profile_probe>)
+        set_tests_properties(xxdatastructs.profile PROPERTIES LABELS unit TIMEOUT 120)
+    endif()
     # Needs the xxfclib sources (its file-type enum): the target's source
     # directory, or XXDATASTRUCTS_XXFCLIB_SOURCE_DIR for an imported xxfclib.
     get_target_property(_xxds_xxfclib_dir ${XXDATASTRUCTS_XXFCLIB_TARGET} SOURCE_DIR)

@@ -1501,7 +1501,7 @@ static int xxds_profile_level(void)
     char first;
     if (!value) return 0;
     first = value[0];
-    return first == '3' ? 3 : first == '2' ? 2 : 1;
+    return first == '0' ? 0 : first == '3' ? 3 : first == '2' ? 2 : 1;
 }
 
 static void xxds_profile_report(void)
