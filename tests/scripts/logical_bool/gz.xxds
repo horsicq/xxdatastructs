@@ -1,0 +1,16 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>. SPDX-License-Identifier: MIT
+function fileTypes() { return ["GZ"]; }
+function logicalFlag(v) { return (v & 1) !== 0; }
+function structs() {
+    var flag = u8("flag"), displayFlag = u8("display_flag");
+    flag.logical = logicalFlag;
+    flag.comment = function (v) { return typeof v + " " + v; };
+    displayFlag.logical = logicalFlag;
+    displayFlag.display = function (v) { return typeof v + " " + v; };
+    displayFlag.comment = function (v) { return v === true ? "yes" : v === false ? "no" : "wrong type"; };
+    return [{ id: 1, name: "ROW", fields: [flag, displayFlag] }];
+}
+function scan() {
+    Structs.add("ROW", 0, 2);
+    Structs.add("ROW", 2, 2);
+}
