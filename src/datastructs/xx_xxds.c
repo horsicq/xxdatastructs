@@ -1737,6 +1737,7 @@ static JSVal xxds_record_value(JSCtx *ctx, const xx_data_struct_record *record)
     size_t size = 0;
     const void *bytes;
     switch (xx_var_get_type(&record->value)) {
+        case XX_VAR_TYPE_BOOL: return js_bool(xx_var_get_bool(&record->value));
         case XX_VAR_TYPE_INT8:
         case XX_VAR_TYPE_INT16:
         case XX_VAR_TYPE_INT32:

@@ -128,6 +128,19 @@ if(XXDATASTRUCTS_BUILD_TESTS)
     _xxds_copy_shared_xxfclib(xxdatastructs_unit)
     add_test(NAME xxdatastructs.unit COMMAND xxdatastructs_unit "${CMAKE_CURRENT_BINARY_DIR}/unit_work")
     set_tests_properties(xxdatastructs.unit PROPERTIES LABELS unit)
+    add_executable(xxdatastructs_logical_bool tests/logical_bool.c)
+    target_link_libraries(xxdatastructs_logical_bool PRIVATE xxdatastructs::xxdatastructs)
+    _xxds_copy_shared_xxfclib(xxdatastructs_logical_bool)
+    add_test(NAME xxdatastructs.logical_bool COMMAND xxdatastructs_logical_bool
+        "${CMAKE_CURRENT_LIST_DIR}/tests/scripts/logical_bool")
+    set_tests_properties(xxdatastructs.logical_bool PROPERTIES LABELS unit TIMEOUT 30)
+    add_executable(xxdatastructs_image_numbers tests/image_numbers.c)
+    target_link_libraries(xxdatastructs_image_numbers PRIVATE xxdatastructs::xxdatastructs)
+    _xxds_copy_shared_xxfclib(xxdatastructs_image_numbers)
+    add_test(NAME xxdatastructs.image_numbers COMMAND xxdatastructs_image_numbers
+        "${CMAKE_CURRENT_LIST_DIR}/src/datastructs/_image_common.xxds"
+        "${CMAKE_CURRENT_LIST_DIR}/tests/fixtures/image_scale.tif")
+    set_tests_properties(xxdatastructs.image_numbers PROPERTIES LABELS unit TIMEOUT 30)
     # The embedded scripts must match the .xxds sources and xxfclib's file types.
     find_package(Python3 COMPONENTS Interpreter QUIET)
     if(Python3_Interpreter_FOUND)

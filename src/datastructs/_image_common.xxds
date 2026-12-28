@@ -84,7 +84,7 @@ function imgF64(hi, lo) {
 function imgNum(x) {
     if (x !== x) return "NaN";
     if (x === Math.floor(x) && Math.abs(x) < 1e15) return "" + x;
-    return "" + Math.round(x * 1000000) / 1000000;
+    return "" + Number(x.toPrecision(6));
 }
 
 // True when [offset, offset+size) lies in the file.
