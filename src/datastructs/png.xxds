@@ -240,12 +240,27 @@ function pngScalFields(ds) {
 }
 
 function pngPcalFields(ds) {
-    var z = pngKeyword(ds.offset, ds.totalSize), out;
+    var z = pngKeyword(ds.offset, ds.totalSize), out, p, count, i, n;
     if (z === null || ds.totalSize < z + 10) return [];
     out = [ imgTextField("calibration_name", z), i32("original_zero"), i32("original_max"),
         u8("equation_type", ID, { 0: "Linear", 1: "Base-e exponential", 2: "Arbitrary-base exponential", 3: "Hyperbolic" }),
         u8("parameter_count", COUNT) ];
-    if (ds.totalSize > z + 10) out.push(imgTextField("unit_and_parameters", ds.totalSize - z - 10));
+    p = z + 10;
+    count = File.u8(ds.offset + z + 9);
+    for (i = 0; i <= count && p < ds.totalSize; i++) {
+        n = File.cstrSize(ds.offset + p, ds.totalSize - p);
+        if (n < 0) {
+            if (i < count) {
+                out.push(imgDesc(imgHexField("incomplete_strings", ds.totalSize - p), "Missing NUL separator before the remaining calibration parameters"));
+                p = ds.totalSize;
+                break;
+            }
+            n = ds.totalSize - p;
+        }
+        out.push(imgTextField(i === 0 ? "unit" : "parameter_" + (i - 1), n));
+        p += n;
+    }
+    if (p < ds.totalSize) out.push(imgHexField("trailing_data", ds.totalSize - p));
     return layout(out);
 }
 

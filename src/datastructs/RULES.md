@@ -50,6 +50,11 @@ one `return` of string literals:
 
     function fileTypes() { return ["PE32", "PE64"]; }
 
+The generator and directory discovery recognize this literal declaration without
+executing it. Whitespace and comments may separate tokens; single or double
+quotes and a trailing comma are accepted. Nested functions and declarations
+inside comments or strings do not register types.
+
 ### `structs()`
 
 Returns **every structure this file type can contain** - the catalog. It is
@@ -72,11 +77,11 @@ Catalog entry:
 | key      | meaning |
 |----------|---------|
 | `id`     | Structure id, unique in the script, 1..0xFFFEFFFF. Ids are public API: never renumber or reuse one. `0xFFFF0001` is the built-in `RAW_DATA`. |
-| `name`   | Canonical name, unique in the script (`IMAGE_DOS_HEADER`, `MEMBER_HEADER`). |
+| `name`   | Canonical name, unique among all names and aliases in the script (`IMAGE_DOS_HEADER`, `MEMBER_HEADER`). |
 | `fields` | An array of fields, or a function `(ds)` returning one for layouts that depend on the occurrence (see 4). Omit for structures without decoded fields. |
 | `endian` | `LE`, `BE` or `FILE` (the reader's byte order). Default `LE`. |
 | `sizedFields` | Optional `true` for a `fields` function whose result depends only on `entrySize` and `totalSize` (see 4). |
-| `aliases` | Optional array of further names that a name lookup resolves to this id. |
+| `aliases` | Optional array of further names that a name lookup resolves to this id. Names and aliases must be unique, even within one entry; `RAW_DATA` is reserved. |
 | `description` | Optional: what the structure is, one or two plain sentences ("The first structure in every PE file. A leftover from MS-DOS compatibility."). |
 | `specHandle` | Optional function `(ds)` for a special structure (see 4a); replaces `fields`. |
 
@@ -97,7 +102,7 @@ A field is an object:
 | `offset`  | Byte offset inside the structure. |
 | `size`    | Size in bytes. Scalars are 1..8 bytes. |
 | `role`    | Bitwise OR of role constants (see 6). Default `NONE`. |
-| `comment` | Optional: a string, a map `{ value: "NAME" }`, or a function `(value, ds)` returning a string or `undefined`. |
+| `comment` | Optional: a string, a map `{ value: "NAME" }` (own keys only), or a function `(value, ds)` returning a string or `undefined`. |
 | `display` | Optional function `(value, ds)` returning the display string, replacing the standard one. |
 | `hex`     | Optional number N for a `uint8[N]` field: the host shows the first N bytes as `AB CD ...` (then ` ...` when there are more) without calling the script. Prefer it to a `display` function that formats bytes: it is many times faster. A `display` function, when also given, wins. |
 | `logical` | Optional function `(value, ds)` for a bit field of a packed word: returns the field's own value (number or boolean). The raw value stays the packed word; the record value, the standard display and the location formatting use the returned value, and the standard comment is dropped. |
@@ -127,6 +132,12 @@ display as padded hexadecimal locations, `SIZE` gets a byte-count comment.
 A script `comment` replaces the standard comment (a hook returning `null`
 removes it); a script `display` replaces
 the standard display value.
+
+Integer results from `logical` and integer `SPEC` rows use the same hexadecimal
+roles. The field size sets the minimum display width. Wider decoded values
+keep all digits. Negative values show the bits of the signed logical type.
+Booleans still display as `true` or `false`. An explicit display overrides
+this formatting. The raw column keeps the original bytes.
 
 ## 4. Occurrence-dependent layouts
 
@@ -167,6 +178,10 @@ instead of `fields`. It returns an array of decoded rows:
 | `comment` | optional string |
 | `utf8`    | optional `true` when a string `value` is UTF-8 |
 
+Numeric rows follow their declared field type. `float32` values round to single
+precision and display up to 9 significant digits; `float64` retains JavaScript's
+double precision and displays up to 17. Integer rows retain their integer conversion.
+
 The raw column still shows the bytes; `value` shows what they mean. Rows may repeat names, so prefix them
 with an index (`[3] ProdId`). `specHandle` reads the file like a `fields` function: it validates what it
 reads, and it is called for every occurrence (its rows are never cached).
@@ -187,6 +202,8 @@ Offsets are relative to the start of the format inside its device.
     File.cstr(o, max)                bytes up to (not including) the first NUL
     File.cstrSize(o, max)            length including the NUL, -1 if none
     File.find(o, n, bytes)           offset of a byte string in [o, o+n), or -1
+        File.find imposes no additional pattern length limit; it returns the first match, including embedded NULs.
+        Empty strings and invalid ranges return -1; allocation or read errors abort the call.
     File.crc32(o, n)                 CRC-32 (IEEE) of n bytes, for self-checking structures
 
 A read outside the file throws, and a throw makes the whole call fail. Check
@@ -313,5 +330,10 @@ occurrence and every record. `--xxds-dir` loads scripts from disk, so a script
 can be edited and re-run without rebuilding. In that mode the host also reads
 `fileTypes()` of every script in the directory (names not starting with `_`,
 stubs skipped), so a new script serves its file types before it is embedded;
-directory scripts take precedence over embedded ones. A ported script is correct when
+directory scripts take precedence over embedded ones. A standalone line comment
+beginning with `XXDS-STUB` marks a placeholder and is skipped during discovery,
+including at byte zero. Indentation and horizontal whitespace after `//` are
+ignored; the marker must end or be followed by whitespace. Quoted text and
+block comments mentioning the marker do not mark a stub.
+A ported script is correct when
 its dumps equal the reference dumps for the corpus of its format.

@@ -29,6 +29,8 @@ const StreamDataStructs *xx_xxds_get_stream_datastructs(Abstractformat *format);
 void xx_xxds_set_script_directory(const char *path);
 
 /* Message of the most recent script failure on any thread ("" when none).
+ * A successful struct/record creation clears it. Cached load failures restore
+ * their own diagnostic. Directory resets and shutdown also clear it.
  * Diagnostic only; valid until the next DataStructs call. */
 const char *xx_xxds_last_error(void);
 

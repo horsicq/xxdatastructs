@@ -34,6 +34,7 @@
 #define XXDS_MAX_FIELDS 70000U
 #define XXDS_MAX_SCRIPT (8U * 1024U * 1024U)
 #define XXDS_MAX_TEXT 4096U
+#define XXDS_ERROR_CAPACITY 512U
 
 typedef struct xxds_embedded {
     const char *name;
@@ -84,6 +85,7 @@ typedef struct xxds_script {
     char name[64];
     JSCtx *ctx;
     bool failed;
+    char load_error[XXDS_ERROR_CAPACITY];
     xxds_entry *entries;
     size_t entry_count;
     xxds_layout *layouts; /* XXDS_LAYOUT_SLOTS reusable field lists, allocated on first use */
@@ -138,7 +140,7 @@ typedef struct xxds_prepared_field {
     wchar_t *name, *type, *comment, *display, *description;
     bool big_endian;
     bool no_comment; /* the comment hook returned null: drop the standard comment */
-    int logical;     /* 0 none, 1 bool, 2 unsigned, 3 signed: the value is a bit field */
+    int logical;     /* 0 none, 1 bool, 2 unsigned, 3 signed, 4 float, 5 double */
     double logical_value;
 } xxds_prepared_field;
 
@@ -166,7 +168,7 @@ static size_t g_xxds_route_count;
 static xx_mutex_t *g_xxds_mutex;
 static xxds_script *g_xxds_scripts;
 static char g_xxds_directory[1024];
-static char g_xxds_error[512];
+static char g_xxds_error[XXDS_ERROR_CAPACITY];
 
 /* The reader whose base info failed last, so that a reader that rejects a damaged file is parsed once, not once
  * for every record list (one failed parse can cost as much as listing the whole file: a truncated OpenEXR
@@ -225,7 +227,7 @@ static const char xxds_boot[] =
     "}\n"
     "function __xxds_note(c, v, ds) {\n"
     "    if (typeof c === 'function') c = c(v, ds);\n"
-    "    else if (c !== null && typeof c === 'object') c = c[v];\n"
+    "    else if (c !== null && typeof c === 'object') c = Object.prototype.hasOwnProperty.call(c, v) ? c[v] : undefined;\n"
     "    return c === undefined ? undefined : c === null ? null : '' + c;\n"
     "}\n";
 
@@ -510,6 +512,13 @@ static const xxds_entry *xxds_entry_by_name(const xxds_script *script, const cha
     return NULL;
 }
 
+static bool xxds_unique_name(const xxds_script *script, const char *name, char error[256])
+{
+    if (xx_rt_strcmp(name, "RAW_DATA") && !xxds_entry_by_name(script, name)) return true;
+    xx_rt_snprintf(error, 256, "structs() names and aliases must be unique (conflict '%s')", name);
+    return false;
+}
+
 static char *xxds_copy_text(const char *text, size_t size)
 {
     char *copy = (char *)xx_mem_alloc(size + 1U);
@@ -520,8 +529,9 @@ static char *xxds_copy_text(const char *text, size_t size)
 }
 
 /* Reads the optional `aliases` array of a catalog entry. */
-static bool xxds_read_aliases(JSCtx *ctx, JSVal entry, xxds_entry *slot)
+static bool xxds_read_aliases(xxds_script *script, JSVal entry, xxds_entry *slot, char error[256])
 {
+    JSCtx *ctx = script->ctx;
     JSVal aliases = js_get(ctx, entry, "aliases");
     int64_t count = js_is_array(aliases) ? js_array_length(ctx, aliases) : 0;
     bool ok = count >= 0 && count <= 16;
@@ -532,6 +542,7 @@ static bool xxds_read_aliases(JSCtx *ctx, JSVal entry, xxds_entry *slot)
     for (int64_t i = 0; ok && i < count; ++i) {
         JSVal alias = js_get_index(ctx, aliases, i);
         ok = alias.tag == JT_STR && js_str_len(alias) > 0 && js_str_len(alias) < 128U;
+        if (ok) ok = xxds_unique_name(script, js_str_data(alias), error);
         if (ok) ok = (slot->aliases[slot->alias_count] = xxds_copy_text(js_str_data(alias), js_str_len(alias))) != NULL;
         if (ok) ++slot->alias_count;
         js_release(ctx, alias);
@@ -701,27 +712,52 @@ static JSVal xxds_file(JSCtx *ctx, JSVal this_value, int argc, JSVal *argv, void
             int64_t size = xxds_arg_i64(ctx, argc, argv, 1, 0), position;
             JSVal needle = argc > 2 ? js_to_string(ctx, argv[2]) : js_undefined();
             size_t needle_size = needle.tag == JT_STR ? js_str_len(needle) : 0U;
+            size_t local_prefix[256], *prefix = local_prefix, matched = 0;
+            const uint8_t *pattern;
             uint8_t window[4096];
             double found = -1.0;
-            if (!needle_size || needle_size > 256U || !xxds_range(call, offset, size)) {
+            if (js_has_exception(ctx)) {
+                js_release(ctx, needle);
+                return js_undefined();
+            }
+            if (!needle_size || !xxds_range(call, offset, size) || needle_size > (uint64_t)size) {
                 js_release(ctx, needle);
                 return js_num(-1.0);
             }
-            for (position = offset; found < 0 && position + (int64_t)needle_size <= offset + size;) {
+            if (needle_size > sizeof(local_prefix) / sizeof(*local_prefix)) {
+                if (needle_size > SIZE_MAX / sizeof(*prefix) || !(prefix = (size_t *)xx_mem_alloc(needle_size * sizeof(*prefix)))) {
+                    js_release(ctx, needle);
+                    return js_throw(ctx, "File.find: out of memory");
+                }
+            }
+            pattern = (const uint8_t *)js_str_data(needle);
+            /* KMP carries the matching prefix across read windows, without rescanning repeated bytes. */
+            prefix[0] = 0;
+            for (size_t i = 1; i < needle_size; ++i) {
+                while (matched && pattern[i] != pattern[matched]) matched = prefix[matched - 1U];
+                if (pattern[i] == pattern[matched]) ++matched;
+                prefix[i] = matched;
+            }
+            matched = 0;
+            for (position = offset; found < 0 && position < offset + size;) {
                 int64_t left = offset + size - position;
                 size_t part = (size_t)(left < (int64_t)sizeof(window) ? left : (int64_t)sizeof(window));
                 if (!xxds_read(ctx, call, position, window, part)) {
+                    if (prefix != local_prefix) xx_mem_free(prefix);
                     js_release(ctx, needle);
                     return js_undefined();
                 }
-                for (size_t i = 0; i + needle_size <= part; ++i) {
-                    if (!xx_mem_compare(window + i, js_str_data(needle), needle_size)) {
-                        found = (double)(position + (int64_t)i);
+                for (size_t i = 0; i < part; ++i) {
+                    while (matched && window[i] != pattern[matched]) matched = prefix[matched - 1U];
+                    if (window[i] == pattern[matched]) ++matched;
+                    if (matched == needle_size) {
+                        found = (double)(position + (int64_t)i - (int64_t)needle_size + 1);
                         break;
                     }
                 }
-                position += (int64_t)(part - needle_size + 1U);
+                position += (int64_t)part;
             }
+            if (prefix != local_prefix) xx_mem_free(prefix);
             js_release(ctx, needle);
             return js_num(found);
         }
@@ -1219,6 +1255,7 @@ static void xxds_script_release(xxds_script *script)
     xx_mem_free(script->entries);
     script->entries = NULL;
     script->entry_count = 0;
+    script->load_error[0] = '\0';
 }
 
 /* Reads the catalog the boot code stored in __xxds_cat into the C index. */
@@ -1226,6 +1263,7 @@ static bool xxds_read_catalog(xxds_script *script)
 {
     JSCtx *ctx = script->ctx;
     JSVal global = js_global(ctx), catalog = js_get(ctx, global, "__xxds_cat");
+    char error[256] = "";
     int64_t count = js_is_array(catalog) ? js_array_length(ctx, catalog) : -1;
     bool ok = count >= 0 && count <= (int64_t)XXDS_MAX_ITEMS;
     if (ok && count) {
@@ -1234,10 +1272,22 @@ static bool xxds_read_catalog(xxds_script *script)
     }
     for (int64_t i = 0; ok && i < count; ++i) {
         JSVal entry = js_get_index(ctx, catalog, i), name = js_get(ctx, entry, "name");
-        int64_t id = xxds_get_i64(ctx, entry, "id", 0);
+        JSVal id_value = js_get(ctx, entry, "id");
+        double id_number = js_to_number(ctx, id_value);
+        int64_t id = 0;
         xxds_entry *slot = &script->entries[script->entry_count];
-        ok = name.tag == JT_STR && js_str_len(name) > 0 && js_str_len(name) < 128U && id > 0 && id < (int64_t)XX_DATA_STRUCT_ID_RAW_DATA &&
-             xx_rt_strcmp(js_str_data(name), "RAW_DATA") && !xxds_entry_by_id(script, (uint32_t)id, NULL) && !xxds_entry_by_name(script, js_str_data(name));
+        js_release(ctx, id_value);
+        ok = name.tag == JT_STR && js_str_len(name) > 0 && js_str_len(name) < 128U;
+        if (ok) ok = xxds_unique_name(script, js_str_data(name), error);
+        if (ok) {
+            ok = id_number >= 1.0 && id_number <= 0xFFFEFFFFu;
+            if (ok) {
+                id = (int64_t)id_number;
+                ok = (double)id == id_number;
+            }
+            if (!ok) xx_rt_snprintf(error, sizeof(error), "structs() id must be an integer in 1..0xFFFEFFFF");
+            else ok = !xxds_entry_by_id(script, (uint32_t)id, NULL);
+        }
         if (ok) {
             size_t size = js_str_len(name);
             slot->name = (char *)xx_mem_alloc(size + 1U);
@@ -1255,7 +1305,7 @@ static bool xxds_read_catalog(xxds_script *script)
                     js_release(ctx, fields);
                 }
                 ++script->entry_count;
-                ok = xxds_read_aliases(ctx, entry, slot);
+                ok = xxds_read_aliases(script, entry, slot, error);
                 if (ok) {
                     JSVal description = js_get(ctx, entry, "description");
                     if (description.tag == JT_STR && js_str_len(description) <= XXDS_MAX_TEXT)
@@ -1269,7 +1319,7 @@ static bool xxds_read_catalog(xxds_script *script)
     }
     js_release(ctx, catalog);
     js_release(ctx, global);
-    if (!ok) xxds_set_error(script->name, "structs() must return entries with a unique id and name");
+    if (!ok) xxds_set_error(script->name, error[0] ? error : "structs() must return entries with a unique id and name");
     return ok;
 }
 
@@ -1290,7 +1340,6 @@ static bool xxds_load(xxds_script *script)
     static const int util_ops[] = {XU_UTC, XU_HEX, XU_INDEXOF, XU_CRC, XU_HEAPSORT};
     JSCtx *ctx;
     if (script->ctx) return true;
-    if (script->failed) return false;
     script->failed = true;
     ctx = script->ctx = js_new();
     if (!ctx) {
@@ -1333,7 +1382,13 @@ static xxds_script *xxds_get_script(const char *name)
         script->next = g_xxds_scripts;
         g_xxds_scripts = script;
     }
-    return xxds_load(script) ? script : NULL;
+    if (script->failed) {
+        xx_rt_snprintf(g_xxds_error, sizeof(g_xxds_error), "%s", script->load_error);
+        return NULL;
+    }
+    if (xxds_load(script)) return script;
+    xx_rt_snprintf(script->load_error, sizeof(script->load_error), "%s", g_xxds_error);
+    return NULL;
 }
 
 /* XX_FILE_TYPE_ suffixes, the names fileTypes() uses. Only the script
@@ -1348,13 +1403,13 @@ static const xxds_type_name xxds_type_names[] = {
 #include "xx_xxds_types.inc"
 };
 
-static xx_file_type_t xxds_type_by_name(const char *name, size_t size)
+static const xxds_type_name *xxds_type_by_name(const char *name, size_t size)
 {
     for (size_t i = 0; i < sizeof(xxds_type_names) / sizeof(xxds_type_names[0]); ++i) {
         const char *known = xxds_type_names[i].name;
-        if (xx_rt_strlen(known) == size && !xx_mem_compare(known, name, size)) return xxds_type_names[i].type;
+        if (xx_rt_strlen(known) == size && !xx_mem_compare(known, name, size)) return &xxds_type_names[i];
     }
-    return XX_FILE_TYPE_UNKNOWN;
+    return NULL;
 }
 
 /* The XX_FILE_TYPE_ suffix of a type ("PNG"); "UNKNOWN" when it has none. */
@@ -1366,39 +1421,156 @@ static const char *xxds_type_name_of(xx_file_type_t type)
     return "UNKNOWN";
 }
 
-static const char *xxds_find_text(const char *text, const char *needle)
+typedef struct xxds_token {
+    const char *text;
+    size_t size;
+    int kind; /* 0 end, 1 word, 2 string, 3 punctuation, -1 malformed */
+} xxds_token;
+
+typedef struct xxds_lexer {
+    const char *cursor, *line;
+    bool stub;
+} xxds_lexer;
+
+static bool xxds_space(char c)
 {
-    size_t size = xx_rt_strlen(needle);
-    for (; *text; ++text) {
-        if (*text == *needle && !xx_mem_compare(text, needle, size)) return text;
-    }
-    return NULL;
+    return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\v' || c == '\f';
 }
 
-/* Adds the types one directory script declares in its fileTypes(), read
- * textually like tools/generate_xxds_registry.py does. A type already
- * claimed keeps its first script. */
+static bool xxds_word(char c)
+{
+    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_' || c == '$';
+}
+
+static void xxds_check_stub(xxds_lexer *lexer, const char *start, const char *end)
+{
+    const char *body = start + 2;
+    for (const char *p = lexer->line; p < start; ++p) if (!xxds_space(*p)) return;
+    while (body < end && xxds_space(*body)) ++body;
+    if (end - body >= 9 && !xx_mem_compare(body, "XXDS-STUB", 9) && (end - body == 9 || xxds_space(body[9]))) lexer->stub = true;
+}
+
+/* Discovery tokenizes only the literal registration grammar. Strings and
+ * comments are skipped as units, never evaluated as script code. */
+static xxds_token xxds_next_token(xxds_lexer *lexer)
+{
+    const char *p = lexer->cursor, *start;
+    xxds_token token = {p, 0, 0};
+    for (;;) {
+        while (*p && xxds_space(*p)) {
+            if (*p == '\r' || *p == '\n') lexer->line = p + 1;
+            ++p;
+        }
+        if (p[0] == '/' && p[1] == '/') {
+            start = p;
+            while (*p && *p != '\r' && *p != '\n') ++p;
+            xxds_check_stub(lexer, start, p);
+        } else if (p[0] == '/' && p[1] == '*') {
+            p += 2;
+            while (*p && !(p[0] == '*' && p[1] == '/')) {
+                if (*p == '\r' || *p == '\n') lexer->line = p + 1;
+                ++p;
+            }
+            if (!*p) { token.kind = -1; break; }
+            p += 2;
+        } else break;
+    }
+    token.text = start = p;
+    if (!token.kind && *p) {
+        if (*p == '\'' || *p == '"') {
+            char quote = *p++;
+            while (*p && *p != quote) {
+                if (*p == '\\' && !*++p) break;
+                if (*p == '\r' || *p == '\n') lexer->line = p + 1;
+                ++p;
+            }
+            token.kind = *p ? 2 : -1;
+            if (*p) ++p;
+        } else if (xxds_word(*p)) {
+            while (xxds_word(*p) || (*p >= '0' && *p <= '9')) ++p;
+            token.kind = 1;
+        } else {
+            ++p;
+            token.kind = 3;
+        }
+    }
+    token.size = (size_t)(p - start);
+    lexer->cursor = p;
+    return token;
+}
+
+static bool xxds_token_is(xxds_token token, const char *text)
+{
+    return token.size == xx_rt_strlen(text) && !xx_mem_compare(token.text, text, token.size);
+}
+
+static bool xxds_literal_types(xxds_lexer *lexer, const xxds_type_name **types, size_t *count)
+{
+    static const char *const prefix[] = {"(", ")", "{", "return", "["};
+    xxds_token token;
+    for (size_t i = 0; i < sizeof(prefix) / sizeof(prefix[0]); ++i)
+        if (!xxds_token_is(xxds_next_token(lexer), prefix[i])) return false;
+    token = xxds_next_token(lexer);
+    while (!xxds_token_is(token, "]")) {
+        const xxds_type_name *type;
+        if (token.kind != 2 || token.size < 3) return false;
+        for (size_t i = 1; i + 1 < token.size; ++i) {
+            char c = token.text[i];
+            if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_')) return false;
+        }
+        type = xxds_type_by_name(token.text + 1, token.size - 2);
+        if (!type || *count >= sizeof(xxds_type_names) / sizeof(xxds_type_names[0])) return false;
+        for (size_t i = 0; i < *count; ++i) if (types[i] == type) return false;
+        types[(*count)++] = type;
+        token = xxds_next_token(lexer);
+        if (xxds_token_is(token, ",")) token = xxds_next_token(lexer);
+        else if (!xxds_token_is(token, "]")) return false;
+    }
+    token = xxds_next_token(lexer);
+    if (xxds_token_is(token, ";")) token = xxds_next_token(lexer);
+    return xxds_token_is(token, "}");
+}
+
+static bool xxds_type_routed(xx_file_type_t type)
+{
+    for (size_t i = 0; i < g_xxds_route_count; ++i) if (g_xxds_routes[i].type == type) return true;
+    return type == XX_FILE_TYPE_UNKNOWN;
+}
+
+/* Match the generator's global, literal fileTypes() registration and real
+ * line-comment stub directive. A type already claimed keeps its first script. */
 static void xxds_route_script(const char *name, const char *text)
 {
-    const char *cursor = xxds_find_text(text, "function fileTypes");
-    const char *end;
-    if (xxds_find_text(text, "\n// XXDS-STUB") || !cursor || !(cursor = xxds_find_text(cursor, "[")) || !(end = xxds_find_text(cursor, "]"))) return;
-    while (cursor < end) {
-        const char *open = xxds_find_text(cursor, "\""), *close;
-        xx_file_type_t type;
-        bool known = false;
-        if (!open || open >= end || !(close = xxds_find_text(open + 1, "\"")) || close > end) break;
-        cursor = close + 1;
-        type = xxds_type_by_name(open + 1, (size_t)(close - open - 1));
-        for (size_t i = 0; i < g_xxds_route_count && !known; ++i) known = g_xxds_routes[i].type == type;
-        if (type != XX_FILE_TYPE_UNKNOWN && !known) {
-            void *grown = xx_mem_realloc(g_xxds_routes, (g_xxds_route_count + 1U) * sizeof(*g_xxds_routes));
-            if (!grown) return;
-            g_xxds_routes = (xxds_directory_route *)grown;
-            g_xxds_routes[g_xxds_route_count].type = type;
-            xx_rt_memcpy(g_xxds_routes[g_xxds_route_count].name, name, xx_rt_strlen(name) + 1U);
-            ++g_xxds_route_count;
-        }
+    const xxds_type_name *types[sizeof(xxds_type_names) / sizeof(xxds_type_names[0])];
+    xxds_lexer lexer = {text, text, false};
+    xxds_token token;
+    size_t count = 0, added = 0;
+    int depth = 0;
+    bool found = false;
+    bool possible_stub = xx_rt_strstr(text, "XXDS-STUB") != NULL;
+    void *grown;
+    while ((token = xxds_next_token(&lexer)).kind) {
+        if (token.kind < 0) return;
+        if (xxds_token_is(token, "{")) ++depth;
+        else if (xxds_token_is(token, "}")) --depth;
+        if (depth || found || !xxds_token_is(token, "function")) continue;
+        if (!xxds_token_is(xxds_next_token(&lexer), "fileTypes")) continue;
+        if (!xxds_literal_types(&lexer, types, &count)) return;
+        found = true;
+        /* Like the generator, do not interpret unrelated script code after
+         * the registration unless a possible stub directive needs checking. */
+        if (!possible_stub) break;
+    }
+    if (!found || lexer.stub) return;
+    for (size_t i = 0; i < count; ++i) if (!xxds_type_routed(types[i]->type)) ++added;
+    if (!added) return;
+    grown = xx_mem_realloc(g_xxds_routes, (g_xxds_route_count + added) * sizeof(*g_xxds_routes));
+    if (!grown) return;
+    g_xxds_routes = (xxds_directory_route *)grown;
+    for (size_t i = 0; i < count; ++i) if (!xxds_type_routed(types[i]->type)) {
+        g_xxds_routes[g_xxds_route_count].type = types[i]->type;
+        xx_rt_memcpy(g_xxds_routes[g_xxds_route_count].name, name, xx_rt_strlen(name) + 1U);
+        ++g_xxds_route_count;
     }
 }
 
@@ -1445,10 +1617,10 @@ static const char *xxds_script_name(Abstractformat *format)
     const char *name = xx_xxds_reader_script(format);
     const xxds_embedded *embedded;
     xx_file_type_t type = xx_xxds_reader_alias_type(format->file_type);
-    if (name) return (embedded = xxds_find_embedded(name)) && (!embedded->stub || g_xxds_directory[0]) ? name : NULL;
     for (size_t i = 0; i < g_xxds_route_count; ++i) {
         if (g_xxds_routes[i].type == type) return g_xxds_routes[i].name;
     }
+    if (name) return (embedded = xxds_find_embedded(name)) && (!embedded->stub || g_xxds_directory[0]) ? name : NULL;
     for (size_t i = 0; i < sizeof(xxds_embedded_scripts) / sizeof(xxds_embedded_scripts[0]); ++i) {
         if (xxds_embedded_scripts[i].stub && !g_xxds_directory[0]) continue;
         for (size_t t = 0; t < xxds_embedded_scripts[i].type_count; ++t) {
@@ -1806,6 +1978,10 @@ static bool xxds_apply_logical(xx_data_struct_record *record, const xxds_prepare
     if (field->logical == 1) {
         xx_var_set_bool(&record->value, field->logical_value != 0.0);
         length = xx_rt_snprintf(ascii, sizeof(ascii), "%s", field->logical_value != 0.0 ? "true" : "false");
+    } else if (field->logical == 4 || field->logical == 5) {
+        if (field->logical == 4) xx_var_set_float(&record->value, (float)field->logical_value);
+        else xx_var_set_double(&record->value, field->logical_value);
+        length = xx_rt_snprintf(ascii, sizeof(ascii), field->logical == 4 ? "%.9g" : "%.17g", xx_var_get_double(&record->value));
     } else if (field->logical == 3) {
         int64_t value = (int64_t)field->logical_value;
         if (width == 8U) xx_var_set_i8(&record->value, (int8_t)value);
@@ -1820,6 +1996,19 @@ static bool xxds_apply_logical(xx_data_struct_record *record, const xxds_prepare
         else if (width == 32U) xx_var_set_u32(&record->value, (uint32_t)value);
         else xx_var_set_u64(&record->value, value);
         length = xx_rt_snprintf(ascii, sizeof(ascii), "%llu", (unsigned long long)xx_var_get_u64(&record->value));
+    }
+    if ((field->logical == 2 || field->logical == 3) &&
+        (field->desc.property & (XX_DATA_STRUCT_RECORD_PROPERTY_ID | XX_DATA_STRUCT_RECORD_PROPERTY_FLAGS |
+                                 XX_DATA_STRUCT_RECORD_PROPERTY_SIGNATURE | XX_DATA_STRUCT_RECORD_PROPERTY_CHECKSUM))) {
+        uint64_t value;
+        int digits = (int)(field->desc.size >= 1 && field->desc.size <= 8 ? field->desc.size * 2 : 8);
+        if (field->logical == 3) {
+            int64_t signed_value = xx_var_get_i64(&record->value);
+            value = (uint64_t)signed_value;
+            /* Remove sign extension, retaining the logical integer's bits. */
+            if (signed_value < 0 && width > 0U && width < 64U) value &= (UINT64_C(1) << width) - 1U;
+        } else value = xx_var_get_u64(&record->value);
+        length = xx_rt_snprintf(ascii, sizeof(ascii), "0x%0*llX", digits, (unsigned long long)value);
     }
     if (length < 0 || (size_t)length >= sizeof(ascii)) return false;
     for (int i = 0; i <= length; ++i) wide[i] = (wchar_t)(unsigned char)ascii[i];
@@ -1870,6 +2059,7 @@ static xx_data_struct_record_state *xxds_create_records(Abstractformat *outer, c
 static bool xxds_layout_field_read(JSCtx *ctx, JSVal field, xxds_layout_field *out)
 {
     JSVal name = js_get(ctx, field, "name"), type = js_get(ctx, field, "type"), endian = js_get(ctx, field, "endian"), description;
+    JSVal utf8 = js_get(ctx, field, "utf8");
     out->name = xxds_wide_value(ctx, name);
     out->type = xxds_wide_value(ctx, type);
     out->has_endian = !js_is_undefined(endian);
@@ -1888,7 +2078,8 @@ static bool xxds_layout_field_read(JSCtx *ctx, JSVal field, xxds_layout_field *o
     out->comment = js_has(ctx, field, "comment") != 0;
     out->display = js_has(ctx, field, "display") != 0;
     out->logical = js_has(ctx, field, "logical") != 0;
-    out->utf8 = js_has(ctx, field, "utf8") != 0;
+    out->utf8 = js_to_bool(ctx, utf8) != 0;
+    js_release(ctx, utf8);
     out->field = out->comment || out->display || out->logical ? js_dup(field) : js_undefined();
     return out->name && out->type && out->rel_offset >= 0 && out->size >= 0;
 }
@@ -2032,7 +2223,8 @@ static bool xxds_prepare_field(xxds_call *call, const xxds_entry *entry, Abstrac
             prepared->logical = 1;
             prepared->logical_value = result.u.b ? 1.0 : 0.0;
         } else if (result.tag == JT_NUM) {
-            prepared->logical = prepared->type[0] == L'i' ? 3 : 2;
+            xx_var_type_t type = xx_var_get_type(&record.value);
+            prepared->logical = type == XX_VAR_TYPE_FLOAT ? 4 : type == XX_VAR_TYPE_DOUBLE ? 5 : prepared->type[0] == L'i' ? 3 : 2;
             prepared->logical_value = result.u.n;
         }
         js_release(ctx, result);
@@ -2211,6 +2403,7 @@ void xx_xxds_set_script_directory(const char *path)
             xxds_script_release(script);
             script->failed = false;
         }
+        g_xxds_error[0] = '\0';
         xxds_scan_directory();
     }
     xxds_unlock();
@@ -2231,5 +2424,6 @@ void xx_xxds_shutdown(void)
         xxds_script_release(script);
         xx_mem_free(script);
     }
+    g_xxds_error[0] = '\0';
     xxds_unlock();
 }
