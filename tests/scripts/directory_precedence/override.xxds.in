@@ -1,0 +1,3 @@
+function fileTypes() { return ["@_xxds_override_type@"]; }
+function structs() { return [{id:1, name:"@_xxds_override_name@", fields:[u8("code")]}]; }
+function scan() { Structs.add("@_xxds_override_name@",0,1); }

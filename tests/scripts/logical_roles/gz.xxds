@@ -1,0 +1,63 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>. SPDX-License-Identifier: MIT
+function fileTypes() { return ["GZ"]; }
+var roleCaseCount = 0, roleSpecFirst = 0;
+function nibble(v) { return v & 15; }
+function fifteen() { return 15; }
+function minusOne() { return -1; }
+function roleField(entries, f, logical, display, comment) {
+    f.offset = 0;
+    if (logical !== undefined) f.logical = logical;
+    if (display !== undefined) f.display = display;
+    if (comment !== undefined) f.comment = comment;
+    entries.push({ id: entries.length + 1, name: "ROW_" + (entries.length + 1), fields: [f] });
+}
+function roleSpec(entries, type, size, role, value) {
+    entries.push({ id: entries.length + 1, name: "ROW_" + (entries.length + 1), specHandle: function () {
+        return [{ name: "field", type: type, offset: 0, size: size, role: role, value: value }];
+    } });
+}
+function structs() {
+    var entries = [], roles = [FLAGS, ID, CHECKSUM, SIGNATURE], i;
+    for (i = 0; i < roles.length; i++) roleField(entries, u8("field", roles[i]), nibble);
+    roleField(entries, u8("field", FLAGS | ID | SIZE), fifteen);
+    roleField(entries, u8("field"), fifteen);
+    roleField(entries, u8("field", SIZE), fifteen);
+    roleField(entries, u8("field", COUNT), fifteen);
+    roleField(entries, u16("field", FLAGS), fifteen);
+    roleField(entries, u32("field", FLAGS), function () { return 0x89abcdef; });
+    roleField(entries, u64("field", FLAGS), function () { return 0x123456789ab; });
+    roleField(entries, u64("field", CHECKSUM), minusOne);
+    roleField(entries, i8("field", FLAGS), minusOne);
+    roleField(entries, i16("field", ID), function () { return -129; });
+    roleField(entries, i32("field", SIGNATURE), minusOne);
+    roleField(entries, i64("field", CHECKSUM), minusOne);
+    roleField(entries, i8("field"), minusOne);
+    roleField(entries, u8("field", FLAGS), function (v) { return (v & 1) !== 0; });
+    roleField(entries, u8("field", ID), function () { return false; });
+    roleField(entries, u8("field", FLAGS), function () { return 0; });
+    roleField(entries, u8("field", FLAGS), minusOne);
+    roleField(entries, u8("field", FLAGS), fifteen, function (v) { return "decimal " + v; }, function (v) { return typeof v + " " + v; });
+    roleField(entries, u16("field", ID), fifteen, "custom 15");
+    roleField(entries, u32("field", SIGNATURE), fifteen, function () { return undefined; });
+    roleField(entries, u8("field", CHECKSUM), fifteen, undefined, {15: "Fifteen"});
+    roleField(entries, u8("field", FLAGS));
+    roleField(entries, u16("field", ID));
+    roleField(entries, field("field", "uint64", 1, FLAGS), function (v) { return v * 1000; });
+    roleField(entries, field("field", "int24", 3, FLAGS), minusOne);
+    roleField(entries, field("field", "int40", 5, CHECKSUM), minusOne);
+    roleField(entries, field("field", "int48", 6, ID), minusOne);
+    roleField(entries, field("field", "int56", 7, SIGNATURE), minusOne);
+    roleSpecFirst = entries.length + 1;
+    roleSpec(entries, "uint8", 1, FLAGS, 15);
+    roleSpec(entries, "uint16", 2, ID, 15);
+    roleSpec(entries, "uint32", 4, CHECKSUM, 15);
+    roleSpec(entries, "uint64", 8, SIGNATURE, 15);
+    roleSpec(entries, "uint8", 1, FLAGS, "spec label");
+    roleSpec(entries, "int16", 2, ID, -129);
+    roleCaseCount = entries.length;
+    return entries;
+}
+function scan() {
+    for (var id = 1; id <= roleCaseCount; id++) Structs.add(id, 0, File.size(), id >= roleSpecFirst ? SPEC : STRUCT);
+    for (var again = 1; again <= 4; again++) Structs.add(again, 1, 1);
+}

@@ -1,0 +1,32 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>. SPDX-License-Identifier: MIT
+function fileTypes() { return ["GZ"]; }
+function displayBytes(kind) { return File.bytes(kind === 0 ? 10 : kind === 1 ? 12 : 13, kind === 0 ? 2 : 1); }
+function utf8Option(field, option) {
+    if (option !== 0) field.utf8 = option === 2;
+    return field;
+}
+function displayField(kind, option, callback) {
+    var f = u8("text");
+    f.offset = 0;
+    f.display = callback ? function () { return displayBytes(kind); } : displayBytes(kind);
+    return utf8Option(f, option);
+}
+function testEntry(id, mode, kind, option) {
+    var e = { id: id, name: "CASE_" + id };
+    if (mode === 0) e.fields = [displayField(kind, option, true)];
+    else if (mode === 1) e.fields = function () { return [displayField(kind, option, false)]; };
+    else e.specHandle = function () {
+        return [utf8Option({ name: "text", type: "u8", offset: 0, size: 1, value: displayBytes(kind) }, option)];
+    };
+    return e;
+}
+function structs() {
+    var entries = [], mode, kind, option;
+    for (mode = 0; mode < 3; mode++)
+        for (kind = 0; kind < 3; kind++)
+            for (option = 0; option < 3; option++) entries.push(testEntry(entries.length + 1, mode, kind, option));
+    return entries;
+}
+function scan() {
+    for (var id = 1; id <= 27; id++) Structs.add(id, 0, File.size());
+}

@@ -1,0 +1,51 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>. SPDX-License-Identifier: MIT
+function fileTypes() { return ["GZ"]; }
+function textField(key, comment) {
+    var keys = ["toString", "a", "missing", "constructor", "hasOwnProperty", "valueOf", "inherited", "normal"], offset = 15, i;
+    for (i = 0; i < keys.length && keys[i] !== key; i++) offset += keys[i].length + 1;
+    var f = chars("field", key.length);
+    f.offset = offset;
+    if (comment !== undefined) f.comment = comment;
+    return f;
+}
+function addEntry(entries, field) { entries.push({ id: entries.length + 1, name: "ROW_" + (entries.length + 1), fields: [field] }); }
+function ParentMap() {}
+ParentMap.prototype.inherited = "Prototype comment";
+function structs() {
+    var entries = [], custom = new ParentMap(), f;
+    custom.normal = "Own normal";
+    if (custom.inherited !== "Prototype comment") throw "prototype fixture is unavailable";
+    addEntry(entries, textField("toString", {a: "Alpha"}));
+    addEntry(entries, textField("toString", {toString: "Own toString"}));
+    addEntry(entries, textField("a", {}));
+    addEntry(entries, textField("a", {a: "Alpha"}));
+    addEntry(entries, textField("missing", {a: "Alpha"}));
+    addEntry(entries, textField("constructor", {a: "Alpha"}));
+    addEntry(entries, textField("constructor", {constructor: "Own constructor"}));
+    addEntry(entries, textField("hasOwnProperty", {a: "Alpha"}));
+    addEntry(entries, textField("hasOwnProperty", {hasOwnProperty: "Own hasOwnProperty"}));
+    addEntry(entries, textField("valueOf", {a: "Alpha"}));
+    addEntry(entries, textField("valueOf", {valueOf: "Own valueOf"}));
+    addEntry(entries, textField("toString", {hasOwnProperty: "shadowed", toString: "Own shadow"}));
+    addEntry(entries, textField("inherited", custom));
+    addEntry(entries, textField("normal", custom));
+    addEntry(entries, textField("normal", {normal: false}));
+    addEntry(entries, textField("normal", {normal: 0}));
+    addEntry(entries, textField("toString", {toString: undefined}));
+    addEntry(entries, textField("toString", {toString: null}));
+    addEntry(entries, textField("toString", "Literal comment"));
+    addEntry(entries, textField("toString", function (v, ds) { return v === "toString" && ds.offset === 0 ? "Hook comment" : "wrong hook arguments"; }));
+    addEntry(entries, textField("toString", function () { return undefined; }));
+    addEntry(entries, textField("toString", function () { return null; }));
+    addEntry(entries, textField("toString"));
+    f = u8("field"); f.offset = 0; f.comment = {31: "Numeric key"}; addEntry(entries, f);
+    f = u8("field"); f.offset = 0; f.logical = function (v) { return (v & 1) !== 0; };
+    f.comment = {"true": "Boolean true", "false": "Boolean false"}; addEntry(entries, f);
+    f = u8("field"); f.offset = 2; f.logical = function (v) { return (v & 1) !== 0; };
+    f.comment = {"true": "Boolean true", "false": "Boolean false"}; addEntry(entries, f);
+    f = u8("field"); f.offset = 3; f.comment = ["Array zero", "Array one"]; addEntry(entries, f);
+    f = textField("toString", {a: "Alpha"}); f.display = function () { return "Hook display"; }; addEntry(entries, f);
+    f = textField("toString", {toString: "Own toString"}); f.display = "Literal display"; addEntry(entries, f);
+    return entries;
+}
+function scan() { for (var id = 1; id <= 29; id++) Structs.add(id, 0, File.size()); }

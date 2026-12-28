@@ -1,0 +1,35 @@
+// Copyright (c) 2026 hors<horsicq@gmail.com>. SPDX-License-Identifier: MIT
+function fileTypes() { return ["GZ"]; }
+function row(name, type, size, value, role) {
+    return {name:name, type:type, offset:12, size:size, value:value, role:role === undefined ? NONE : role};
+}
+function specRows() {
+    var first = row("pos32", "float32", 4, 1.5);
+    first.comment = "decoded fraction"; first.description = "SPEC fraction";
+    return [first, row("neg32", "float32", 4, -2.25), row("round32", "float32", 4, 0.1),
+        row("precise32", "float32", 4, 1 + 1 / 8388608), row("tie32", "float32", 4, 1 + 1 / 16777216),
+        row("integer32", "float32", 4, 2), row("pos64", "float64", 8, 1.5), row("neg64", "float64", 8, -2.25),
+        row("round64", "float64", 8, 0.1), row("precise64", "float64", 8, 1.0000000000000002),
+        row("negative_precise64", "float64", 8, -1.0000000000000002), row("negative_zero64", "float64", 8, -0),
+        row("float_alias", "float", 4, 1.5), row("double_alias", "double", 8, -2.25),
+        row("flags32", "float32", 4, 3.5, FLAGS), row("unsigned", "uint32", 4, 42), row("signed", "int32", 4, -42),
+        row("unsigned_fraction", "uint16", 2, 7.75), row("signed_fraction", "int16", 2, -7.75),
+        row("true_value", "uint8", 1, true), row("false_value", "uint8", 1, false),
+        row("string_display", "float32", 4, "supplied"), row("raw64", "float64", 8), row("raw32", "float32", 4),
+        row("integer64", "float64", 8, 2)];
+}
+function fields() {
+    var a = row("hook32", "float32", 4), b = row("hook64", "float64", 8), c = row("rounded_hook", "float32", 4);
+    a.logical = function () { return 1.5; };
+    a.comment = function (v) { return typeof v + " " + v; };
+    b.logical = function () { return -2.25; };
+    b.comment = function (v) { return typeof v + " " + v; };
+    b.display = function (v) { return "custom " + v; };
+    c.logical = function () { return 0.1; };
+    c.comment = function (v) { return v > 0.1 && v < 0.10000001 ? "float32 rounded" : "wrong"; };
+    return [a, b, c];
+}
+function structs() {
+    return [{id:1, name:"SPEC_FLOATS", specHandle:specRows}, {id:2, name:"LOGICAL_FLOATS", fields:fields}];
+}
+function scan() { Structs.add(1, 0, File.size(), SPEC); Structs.add(2, 0, File.size()); }
